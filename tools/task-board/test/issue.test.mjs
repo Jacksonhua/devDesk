@@ -13,6 +13,7 @@ import {
   withStatus,
   WorkflowError,
 } from '../issue.mjs';
+import { sourceIssue } from './fixture.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '../../..');
@@ -53,7 +54,7 @@ test('parses real issues without touching their text', () => {
     assert.equal(issue.raw, text);
     assert.ok(issue.criteria.length >= 7);
     assert.ok(issue.summary.length > 20);
-    assert.equal(issue.criteria.every((criterion) => criterion.checked === false), true);
+    assert.equal(issue.criteria.every((criterion) => typeof criterion.checked === 'boolean'), true);
   }
 });
 
@@ -71,7 +72,7 @@ test('validates the full real issue graph and identifies derived names', () => {
 });
 
 test('round-trips CRLF and changes only the intended status and checkbox lines', () => {
-  const original = read('0003-confirm-local-git-project.md').replace(/\n/g, '\r\n');
+  const original = sourceIssue('0003').text.replace(/\n/g, '\r\n');
   const started = withStatus(original, 'in_progress', new Date('2026-12-19T01:00:00.000Z'));
   assert.equal(started.includes('\r\n'), true);
   assert.equal(/(^|[^\r])\n/.test(started), false);
@@ -86,7 +87,7 @@ test('round-trips CRLF and changes only the intended status and checkbox lines',
 });
 
 test('status is monotonic and timestamps are added by the transition', () => {
-  const original = read('0001-desktop-walking-skeleton.md');
+  const original = sourceIssue('0001').text;
   const started = withStatus(original, 'in_progress', new Date('2026-12-19T01:02:03.000Z'));
   const done = withStatus(started, 'done', new Date('2026-12-19T02:03:04.000Z'));
   assert.match(done, /^status: done$/m);
@@ -98,7 +99,7 @@ test('status is monotonic and timestamps are added by the transition', () => {
 });
 
 test('criterion changes require in_progress and validate index', () => {
-  const original = read('0003-confirm-local-git-project.md');
+  const original = sourceIssue('0003').text;
   assert.throws(() => withCriterion(original, 0, true), (error) => error.code === 'TASK_NOT_IN_PROGRESS');
   const started = withStatus(original, 'in_progress');
   assert.throws(() => withCriterion(started, -1, true), (error) => error.code === 'INVALID_CRITERION');
@@ -158,7 +159,7 @@ test('issue-set validation catches duplicate ids, missing blockers, self-blocker
     miniIssue({ blocked_by: [2] }),
     miniIssue({ id: 2, slug: 'second', filename: '0002-second.md', blocked_by: [1] }),
   ]), (error) => error.code === 'BLOCKER_CYCLE');
-  assert.throws(() => parseIssue(read('0001-desktop-walking-skeleton.md').replace('status: open', 'status: unknown'), '0001-desktop-walking-skeleton.md'), (error) => error.code === 'INVALID_ISSUE');
+  assert.throws(() => parseIssue(sourceIssue('0001').text.replace('status: open', 'status: unknown'), '0001-desktop-walking-skeleton.md'), (error) => error.code === 'INVALID_ISSUE');
 });
 
 test('index is derived from the issues and includes status and blockers', () => {

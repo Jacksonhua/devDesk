@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runGit } from '../git.mjs';
 import { createWorkflow } from '../workflow.mjs';
+import { writeFixture } from './fixture.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const sourceIssues = path.resolve(here, '../../../issues');
@@ -22,10 +23,7 @@ function makeRepo(t, ids = ['0001', '0002', '0003']) {
   const root = path.join(tmp, 'repo');
   fs.mkdirSync(path.join(root, 'issues'), { recursive: true });
   fs.writeFileSync(path.join(root, '.gitignore'), '.worktrees/\n');
-  for (const id of ids) {
-    const filename = fs.readdirSync(sourceIssues).find((name) => name.startsWith(`${id}-`));
-    fs.copyFileSync(path.join(sourceIssues, filename), path.join(root, 'issues', filename));
-  }
+  writeFixture(path.join(root, 'issues'), ids);
   git(root, ['init', '-b', 'main']);
   git(root, ['config', 'user.name', 'Board Test']);
   git(root, ['config', 'user.email', 'board-test@example.invalid']);
@@ -164,8 +162,7 @@ test('start failure after the tracker commit rolls back main, worktree and branc
   const root = path.join(tmp, 'repo');
   fs.mkdirSync(path.join(root, 'issues'), { recursive: true });
   fs.writeFileSync(path.join(root, '.gitignore'), '.worktrees/\n');
-  const filename = fs.readdirSync(sourceIssues).find((name) => name.startsWith('0001-'));
-  fs.copyFileSync(path.join(sourceIssues, filename), path.join(root, 'issues', filename));
+  writeFixture(path.join(root, 'issues'), ['0001']);
   git(root, ['init', '-b', 'main']);
   git(root, ['config', 'user.name', 'Board Test']);
   git(root, ['config', 'user.email', 'board-test@example.invalid']);
