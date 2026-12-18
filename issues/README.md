@@ -28,7 +28,7 @@
 |---|---|---|---|---|---|
 | 0001 | [Tauri 桌面壳、SQLite 初始化与重启持久化](0001-desktop-walking-skeleton.md) | M0 | AFK | open | 无 |
 | 0002 | [Windows 可安装包与脱敏诊断日志](0002-windows-install-diagnostics.md) | M0 | AFK | open | 0001 |
-| 0003 | [确认本地 Git 工作副本为 Project](0003-confirm-local-git-project.md) | M1 | AFK | open | 0001 |
+| 0003 | [确认本地 Git 工作副本为 Project](0003-confirm-local-git-project.md) | M1 | AFK | open | 0001, 0037 |
 | 0004 | [ProjectPath 身份、共享根、失联与归档](0004-project-path-identity-and-lifecycle.md) | M1 | AFK | open | 0003 |
 | 0005 | [从本地 remote 证据确认 ProjectRepo 关联](0005-project-repo-association.md) | M1 | AFK | open | 0003 |
 | 0006 | [Task 看板与原子活动写入](0006-task-kanban-slice.md) | M1 | AFK | open | 0003 |
