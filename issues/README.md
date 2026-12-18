@@ -1,6 +1,6 @@
 # DevDesk V1 本地工单
 
-本目录是 2026-12-19 经用户批准的 V1 开发任务分解，也是当前唯一工单跟踪入口。共 5 个里程碑、35 个纵向切片。它是本地 Markdown，不是 GitHub Issues、Jira 或任何在线发布；没有指定负责人、日期或工时估算。
+本目录是 2026-12-19 经用户批准的 V1 开发任务分解，也是当前唯一工单跟踪入口。共 5 个里程碑、36 个纵向切片（原 V1 范围 35 项，0036 是本次工作流工具）。它是本地 Markdown，不是 GitHub Issues、Jira 或任何在线发布；没有指定负责人、日期或工时估算。
 
 范围以 [V1 基线决定](../DevDesk_Documentation/README.md) 为准，术语以 [GLOSSARY](../GLOSSARY.md) 为准，阶段目标以 [开发计划](../DevDesk_Documentation/development/DEVELOPMENT_PLAN.md) 为准。工单不重新定义这些范围；若实现与它们冲突，应先指出并更新权威文档／ADR，而不是在代码或本目录静默改规则。
 
@@ -17,7 +17,7 @@
 
 | 里程碑 | 目标 | 工单 | 完成标志 |
 |---|---|---|---|
-| M0 — 可靠桌面地基 | 可启动、持久化、可安装的 Windows 桌面壳 | [0001](0001-desktop-walking-skeleton.md), [0002](0002-windows-install-diagnostics.md) | 重启仍有数据，有可安装构建，日志不泄密 |
+| M0 — 可靠桌面地基 | 可启动、持久化、可安装的 Windows 桌面壳 | [0001](0001-desktop-walking-skeleton.md), [0002](0002-windows-install-diagnostics.md), [0036](0036-task-board-workflow.md) | 重启仍有数据，有可安装构建，日志不泄密；任务看板工作流可用 |
 | M1 — 首个可用纵向切片 | Project／Git／Task／Activity／Overview 的真实闭环 | [0003](0003-confirm-local-git-project.md) – [0016](0016-git-branch-worktree-activity.md) | 不接 Agent／GitHub 也能真实使用；首要交付目标 |
 | M2 — Agent 元数据 | Codex → OpenCode → Claude Code 逐个接入同一链路 | [0017](0017-codex-agent-metadata-slice.md) – [0022](0022-claude-code-adapter.md) | 仅采集来源明确提供的元数据，证据状态与关联可用 |
 | M3 — GitHub 只读 | 单 github.com 账号、用户选定仓库的 Repo／PR／Issue | [0023](0023-github-app-readonly-prerequisites.md) – [0031](0031-task-link-github-objects.md) | 只读同步、部分覆盖、语义时间、Project 关联、TaskLink |
@@ -62,6 +62,7 @@
 | 0033 | [跨来源故障、升级与恢复演练](0033-cross-source-failure-drills.md) | M4 | AFK | 0031 |
 | 0034 | [性能、资源与 TTL／周期校准](0034-performance-ttl-calibration.md) | M4 | AFK | 0031 |
 | 0035 | [V1 候选版人工验收与签署](0035-v1-human-acceptance.md) | M4 | HITL | 0032, 0033, 0034 |
+| 0036 | [任务看板与 Git worktree 工作流](0036-task-board-workflow.md) | M0 | AFK | 无 |
 
 ## 不在工单中
 
