@@ -1,0 +1,14 @@
+{
+  "name": "devdesk",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "board": "node tools/task-board/server.mjs",
+    "board:build": "node tools/task-board/cli.mjs build",
+    "test:board": "node --test tools/task-board/test/*.test.mjs"
+  }
+}
