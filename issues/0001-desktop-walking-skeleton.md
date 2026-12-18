@@ -4,8 +4,9 @@ title: Tauri 桌面壳、SQLite 初始化与重启持久化
 milestone: M0
 type: AFK
 label: ready-for-agent
-status: open
+status: in_progress
 blocked_by: []
+started_at: 2026-12-18T17:57:21.049Z
 ---
 
 # 0001 — Tauri 桌面壳、SQLite 初始化与重启持久化
