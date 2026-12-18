@@ -1,0 +1,3225 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="dark" />
+  <title>DevDesk · V1 任务看板</title>
+  <style>
+:root{color-scheme:dark;--canvas:#010102;--surface-1:#0f1011;--surface-2:#141516;--surface-3:#18191a;--surface-4:#191a1b;--ink:#f7f8f8;--ink-muted:#d0d6e0;--ink-subtle:#8a8f98;--ink-tertiary:#62666d;--hairline:#23252a;--hairline-strong:#34343a;--primary:#5e6ad2;--primary-hover:#828fff;--primary-focus:#5e69d1;--success:#27a644;--radius:12px;--mono:"JetBrains Mono","Cascadia Code",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;--sans:"Geist","Segoe UI Variable Display","Segoe UI",system-ui,-apple-system,sans-serif}
+*{box-sizing:border-box}html{background:var(--canvas);scroll-behavior:smooth}body{margin:0;background:var(--canvas);color:var(--ink);font-family:var(--sans);font-size:15px;line-height:1.5;-webkit-font-smoothing:antialiased}a{color:var(--primary-hover);text-decoration:none}a:hover{text-decoration:underline}button,input,select,textarea{font:inherit}button{cursor:pointer}button:disabled{cursor:not-allowed}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible{outline:2px solid var(--primary-hover);outline-offset:3px}[hidden]{display:none!important}.mono{font-family:var(--mono)}
+.topbar{border-bottom:1px solid var(--hairline);background:var(--canvas)}.topbar-inner,.shell{max-width:1280px;margin:0 auto;padding-left:32px;padding-right:32px}.topbar-inner{height:62px;display:flex;align-items:center;justify-content:space-between;gap:20px}.brand{display:flex;align-items:center;gap:11px;color:var(--ink);font-size:15px;font-weight:600;letter-spacing:-.02em}.brand-mark{width:25px;height:25px;border-radius:7px;background:var(--primary);display:grid;place-items:center;color:#fff;font-weight:700;font-size:13px;letter-spacing:-.08em}.brand-sub{color:var(--ink-subtle);font-weight:400;margin-left:3px}.nav-right{display:flex;align-items:center;gap:16px}.mode-chip{display:inline-flex;align-items:center;gap:7px;font-size:12px;color:var(--ink-subtle);white-space:nowrap}.dot{width:6px;height:6px;border-radius:50%;background:var(--ink-tertiary);display:inline-block}.mode-live .dot{background:var(--success)}.nav-link{font-size:13px;color:var(--ink-subtle)}.nav-link:hover{color:var(--ink)}
+.shell{padding-top:58px;padding-bottom:72px}.hero{display:grid;grid-template-columns:minmax(0,1.12fr) minmax(360px,.88fr);align-items:end;gap:56px;margin-bottom:52px}.eyebrow,.panel-label{font-family:var(--mono);font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.11em;color:var(--ink-subtle)}.eyebrow{display:flex;align-items:center;gap:10px;margin:0 0 19px}.eyebrow b{color:var(--ink-muted);font-weight:500}.eyebrow:before{content:"";display:block;width:23px;height:1px;background:var(--primary)}h1{font-size:clamp(44px,5.5vw,76px);font-weight:600;line-height:1.03;letter-spacing:-.055em;margin:0;max-width:760px}.h1-muted{color:var(--ink-subtle)}.lede{max-width:510px;color:var(--ink-subtle);font-size:16px;line-height:1.65;margin:24px 0 0}.progress-card{border:1px solid var(--hairline);border-radius:16px;background:var(--surface-1);padding:25px 26px 22px;box-shadow:inset 0 1px 0 rgba(255,255,255,.035);min-width:0}.pc-top{display:flex;justify-content:space-between;align-items:center;margin-bottom:9px}.pc-top span:last-child{font-family:var(--mono);font-size:11px;color:var(--ink-tertiary)}.progress-number{display:flex;align-items:baseline;gap:10px;line-height:1;margin:12px 0 20px;font-variant-numeric:tabular-nums}.progress-number strong{font-size:78px;font-weight:600;letter-spacing:-.07em;color:var(--ink)}.progress-number .total{font-size:26px;font-weight:500;letter-spacing:-.04em;color:var(--ink-subtle)}.progress-number .percent{margin-left:auto;font-family:var(--mono);font-size:15px;color:var(--ink-subtle)}.bar{height:7px;background:var(--surface-3);border-radius:99px;overflow:hidden}.bar>span{display:block;height:100%;background:var(--primary);border-radius:inherit}.pc-stats{display:flex;flex-wrap:wrap;gap:18px;border-top:1px solid var(--hairline);margin-top:21px;padding-top:15px}.stat-pill{display:flex;align-items:center;justify-content:space-between;gap:8px;flex:1;min-width:100px}.stat-pill strong{font-family:var(--mono);font-weight:400;font-size:13px;color:var(--ink-muted)}.status{display:inline-flex;align-items:center;gap:6px;font-size:12px;white-space:nowrap}.status i{display:block;width:6px;height:6px;border-radius:50%;background:var(--ink-tertiary)}.status-open{color:var(--ink-subtle)}.status-in_progress{color:#aab1ff}.status-in_progress i{background:var(--primary-hover)}.status-done{color:#7fcb8f}.status-done i{background:var(--success)}
+.milestones{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin-bottom:54px}.milestone-card{border:1px solid var(--hairline);border-radius:10px;background:var(--surface-1);padding:16px 16px 14px;min-width:0}.mc-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:11px}.mc-code{font-family:var(--mono);font-size:12px;color:var(--ink-subtle);font-weight:600;letter-spacing:.04em}.mc-fraction{font-family:var(--mono);font-size:11px;color:var(--ink-tertiary)}.mc-name{font-size:13px;color:var(--ink-muted);margin:0 0 15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.mc-bar{height:3px;background:var(--surface-3);border-radius:99px;overflow:hidden;margin-bottom:9px}.mc-bar span{display:block;height:100%;background:var(--ink-tertiary);border-radius:inherit}.milestone-card.is-complete .mc-bar span{background:var(--success)}
+.ledger-head{display:flex;justify-content:space-between;align-items:flex-end;gap:24px;margin-bottom:17px}.ledger-head h2{font-size:26px;font-weight:600;letter-spacing:-.035em;margin:0}.ledger-sub{color:var(--ink-subtle);font-size:13px;margin:5px 0 0}.ledger-count{font-family:var(--mono);font-size:12px;color:var(--ink-subtle);white-space:nowrap}.ledger-count strong{color:var(--ink-muted);font-weight:400}.toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:9px;border-top:1px solid var(--hairline);border-bottom:1px solid var(--hairline);padding:12px 0;margin-bottom:2px}.segmented{display:flex;gap:3px;padding:3px;background:var(--surface-1);border:1px solid var(--hairline);border-radius:8px}.segmented button{border:0;border-radius:5px;background:transparent;color:var(--ink-subtle);font-size:12px;padding:5px 11px;line-height:1.4}.segmented button:hover{color:var(--ink)}.segmented button[aria-pressed="true"]{background:var(--surface-3);color:var(--ink)}.field{border:1px solid var(--hairline);border-radius:8px;background:var(--surface-1);color:var(--ink);font-size:12px;padding:7px 10px;line-height:1.4;min-height:34px}.field>option{background:var(--surface-1);color:var(--ink)}.field::placeholder{color:var(--ink-tertiary)}#filter-query{flex:1;min-width:150px}.toolbar-spacer{flex:1}.text-button{border:0;background:transparent;color:var(--ink-subtle);padding:6px 5px;font-size:12px}.text-button:hover{color:var(--ink)}.milestone-group{padding-top:32px}.group-head{display:flex;justify-content:space-between;align-items:end;margin-bottom:11px;gap:16px}.group-title-wrap{display:flex;align-items:baseline;gap:11px;min-width:0}.group-code{font-family:var(--mono);font-size:12px;font-weight:600;color:var(--primary-hover);white-space:nowrap}.group-title{font-size:15px;font-weight:500;letter-spacing:-.01em;margin:0}.group-desc{font-size:12px;color:var(--ink-tertiary);margin:2px 0 0}.group-visible{font-family:var(--mono);font-size:11px;color:var(--ink-tertiary);white-space:nowrap}.task-list{display:flex;flex-direction:column;gap:6px}
+.task-card{border:1px solid var(--hairline);border-radius:10px;background:var(--surface-1);transition:border-color .16s ease,background .16s ease}.task-card:hover{border-color:var(--hairline-strong);background:var(--surface-2)}.task-card details[open]{border-color:var(--hairline-strong)}.task-row{list-style:none;display:grid;grid-template-columns:58px minmax(0,1fr) 45px 42px 47px 78px 20px;align-items:center;column-gap:14px;padding:15px 18px;cursor:pointer;border-radius:10px}.task-row::-webkit-details-marker{display:none}.task-details[open] .task-row{border-bottom:1px solid var(--hairline);border-bottom-left-radius:0;border-bottom-right-radius:0}.task-id{font-family:var(--mono);font-size:12px;color:var(--ink-tertiary);letter-spacing:.01em}.task-main{display:flex;flex-direction:column;min-width:0}.task-title{font-size:14px;font-weight:500;color:var(--ink);letter-spacing:-.01em;line-height:1.45}.task-meta-mobile{display:none}.type-badge{font-family:var(--mono);font-size:10px;letter-spacing:.03em;color:var(--ink-subtle);border:1px solid var(--hairline);background:var(--surface-2);border-radius:4px;text-align:center;padding:2px 0;width:43px}.task-milestone{font-family:var(--mono);font-size:11px;color:var(--ink-tertiary)}.criteria-fraction{font-family:var(--mono);font-size:11px;color:var(--ink-muted);text-align:right}.criteria-fraction span{color:var(--ink-tertiary)}.chevron{color:var(--ink-tertiary);display:grid;place-items:center;transition:transform .18s ease}.task-details[open] .chevron{transform:rotate(180deg)}.task-panel{padding:25px 24px 26px 26px;display:grid;grid-template-columns:minmax(0,1fr) 310px;gap:40px}.panel-label{margin-bottom:11px}.summary-copy{color:var(--ink-muted);font-size:14px;line-height:1.75;max-width:780px}.summary-copy p{margin:0 0 11px}.summary-copy code,.criterion code{font-family:var(--mono);font-size:.9em;color:#c5c9ff;background:var(--surface-3);border:1px solid var(--hairline);border-radius:4px;padding:1px 4px;overflow-wrap:anywhere}.summary-copy strong{font-weight:600;color:var(--ink)}.criteria-heading{display:flex;justify-content:space-between;align-items:baseline;margin-top:27px}.criteria-heading .panel-label{margin-bottom:9px}.criteria-count{font-family:var(--mono);font-size:11px;color:var(--ink-tertiary)}.criteria-progress{height:2px;background:var(--surface-3);margin-bottom:15px;border-radius:99px;overflow:hidden}.criteria-progress span{display:block;height:100%;background:var(--success)}.criterion-list{list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:3px}.criterion label{display:grid;grid-template-columns:18px minmax(0,1fr);align-items:start;gap:10px;padding:6px 7px;margin:0 -7px;border-radius:6px;color:var(--ink-muted);font-size:13px;line-height:1.62}.criterion label:has(input:not(:disabled)){cursor:pointer}.criterion label:has(input:not(:disabled)):hover{background:var(--surface-3);color:var(--ink)}.criterion input{appearance:none;-webkit-appearance:none;margin:4px 0 0;width:15px;height:15px;flex:none;border:1px solid var(--hairline-tertiary);border-radius:4px;background:var(--surface-2);position:relative;cursor:inherit}.criterion input:checked{background:var(--success);border-color:var(--success)}.criterion input:checked:after{content:"";position:absolute;left:4px;top:1px;width:5px;height:9px;border:solid #07140b;border-width:0 1.7px 1.7px 0;transform:rotate(44deg)}.criterion input:disabled{opacity:.7}.criterion input:checked+span{color:var(--ink-subtle);text-decoration:line-through;text-decoration-color:var(--ink-tertiary)}.detail-foot{display:flex;flex-wrap:wrap;gap:8px 21px;border-top:1px solid var(--hairline);margin-top:19px;padding-top:14px;color:var(--ink-tertiary);font-size:11px}.detail-foot a{font-family:var(--mono);font-size:11px}.action-area{min-width:0;padding-top:1px}.path-box,.branch-preview{border:1px solid var(--hairline);border-radius:8px;background:var(--surface-2);padding:12px 22px 12px 13px;margin-bottom:13px;position:relative}.field-label{display:block;font-family:var(--mono);font-size:10px;color:var(--ink-tertiary);text-transform:uppercase;letter-spacing:.05em;margin-bottom:5px}.path-box code,.branch-preview code{font-family:var(--mono);font-size:10.5px;line-height:1.6;color:var(--ink-subtle);display:block;overflow-wrap:anywhere}.copy-button{position:absolute!important;right:7px;top:7px}.reason-list,.reasons{margin:0 0 12px;padding:0 0 0 16px;color:var(--ink-subtle);font-size:12px;line-height:1.65}.reasons li::marker{color:var(--ink-tertiary)}.action-row{display:flex;gap:8px}.primary-button{display:inline-flex;align-items:center;gap:7px;justify-content:center;border:1px solid transparent;border-radius:8px;background:var(--primary);color:#fff;font-size:13px;font-weight:500;padding:8px 14px;min-height:37px;line-height:1.2;transition:background .16s ease}.primary-button:hover:not(:disabled){background:var(--primary-hover)}.primary-button:active:not(:disabled){background:var(--primary-focus)}.primary-button:disabled{background:var(--surface-3);color:var(--ink-tertiary)}.ghost-button{border:1px solid var(--hairline);border-radius:6px;background:var(--surface-1);color:var(--ink-muted);font-size:11px;padding:4px 8px;min-height:28px}.ghost-button:hover{color:var(--ink);border-color:var(--hairline-strong)}.inline-error,.form-error{font-size:12px;color:#ffb2ad;background:#2a1515;border:1px solid #5c2b2b;border-radius:7px;padding:9px 11px;margin-top:10px;overflow-wrap:anywhere}.done-stamp{display:inline-flex;align-items:center;color:#7fcb8f;font-size:12px;gap:6px}.done-stamp:before{content:"✓";font-weight:600}.empty-filter{border:1px dashed var(--hairline-strong);border-radius:10px;padding:36px 20px;text-align:center;color:var(--ink-subtle);margin-top:30px;font-size:14px}.footer{margin-top:64px;display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap;border-top:1px solid var(--hairline);padding-top:18px;color:var(--ink-tertiary);font-size:11px}.footer code{font-family:var(--mono);color:var(--ink-subtle)}
+.snapshot-note,.live-note{border:1px solid var(--hairline);background:var(--surface-1);border-radius:8px;padding:10px 13px;font-size:12px;color:var(--ink-subtle);margin-bottom:28px}.snapshot-note code{font-family:var(--mono);color:var(--ink-muted)}.live-note{display:flex;align-items:center;gap:8px}.live-note:before{content:"";width:5px;height:5px;border-radius:50%;background:var(--success)}
+dialog{color:var(--ink);background:var(--surface-1);border:1px solid var(--hairline-strong);border-radius:16px;padding:0;width:min(680px,calc(100vw - 28px));max-height:calc(100vh - 40px);box-shadow:0 24px 90px rgba(0,0,0,.65)}dialog::backdrop{background:rgba(0,0,0,.75)}.dialog-head{display:flex;justify-content:space-between;align-items:center;padding:22px 24px 15px;border-bottom:1px solid var(--hairline)}.dialog-head h2{font-size:20px;font-weight:600;letter-spacing:-.03em;margin:0}.dialog-close{border:0;background:transparent;color:var(--ink-subtle);font-size:21px;line-height:1;padding:4px 8px}.form-body{padding:20px 24px 23px;display:grid;grid-template-columns:1fr 1fr;gap:14px}.form-field{display:flex;flex-direction:column;gap:6px}.form-field.wide{grid-column:1/-1}.form-field label,.form-field .form-label{font-size:12px;color:var(--ink-muted)}.form-field input,.form-field select,.form-field textarea{width:100%;border:1px solid var(--hairline-strong);border-radius:8px;background:var(--canvas);color:var(--ink);padding:9px 10px;font-size:13px;min-height:38px}.form-field textarea{resize:vertical;min-height:90px;line-height:1.55}.form-hint{font-size:11px;color:var(--ink-tertiary);line-height:1.45}.form-error{grid-column:1/-1;margin-top:0}.dialog-foot{grid-column:1/-1;display:flex;justify-content:flex-end;gap:8px;padding-top:3px}
+@media(max-width:1000px){.hero{gap:30px}.milestones{grid-template-columns:repeat(3,minmax(0,1fr))}.task-panel{grid-template-columns:minmax(0,1fr) 260px;gap:25px}.task-row{grid-template-columns:50px minmax(0,1fr) 42px 40px 45px 70px 16px;column-gap:9px;padding-left:14px;padding-right:14px}}
+@media(max-width:820px){.topbar-inner,.shell{padding-left:18px;padding-right:18px}.hero{grid-template-columns:1fr;gap:28px;margin-bottom:33px}.lede{font-size:14px}.progress-number strong{font-size:62px}.milestones{grid-template-columns:repeat(2,minmax(0,1fr));margin-bottom:38px}.ledger-head{align-items:start;flex-direction:column;gap:7px}.task-row{grid-template-columns:42px minmax(0,1fr) 78px 16px;column-gap:9px;padding:13px 12px}.task-row .task-milestone,.task-row .type-badge,.task-row .criteria-fraction{display:none}.task-meta-mobile{display:block;font-family:var(--mono);font-size:10px;color:var(--ink-tertiary);margin-top:3px}.task-id{font-size:11px;align-self:start;margin-top:3px}.task-title{font-size:13px}.task-panel{display:block;padding:19px 15px 20px}.action-area{margin-top:22px;padding-top:17px;border-top:1px solid var(--hairline)}.nav-link{display:none}.toolbar{align-items:stretch}.segmented{flex:1;justify-content:space-between}#filter-query{flex-basis:100%;order:5}.toolbar-spacer{display:none}.dialog-head{padding:18px}.form-body{padding:17px;grid-template-columns:1fr}.footer{margin-top:45px}.criterion label{font-size:12px}.group-desc{display:none}.shell{padding-top:36px}}
+@media(max-width:460px){.milestones{grid-template-columns:1fr 1fr}.mc-name{font-size:12px}.hero{gap:22px}.topbar-inner{height:56px}.mode-chip{font-size:11px}.brand-sub{display:none}h1{font-size:44px}.progress-card{padding:21px}.pc-stats{gap:10px}.stat-pill{min-width:85px}.task-row{grid-template-columns:39px minmax(0,1fr) 72px 14px;padding-left:9px;padding-right:9px}.status{font-size:11px}.group-title-wrap{gap:7px}.toolbar{gap:6px}.segmented button{padding-left:8px;padding-right:8px}}
+@media(prefers-reduced-motion:reduce){*,*:before,*:after{scroll-behavior:auto!important;transition:none!important}}
+</style>
+</head>
+<body class="mode-snapshot" data-live="false">
+  <header class="topbar"><div class="topbar-inner"><a class="brand" href="#top" aria-label="DevDesk 任务看板"><span class="brand-mark">D</span><span>DevDesk</span><span class="brand-sub">/ Task ledger</span></a><div class="nav-right"><span class="mode-chip"><i class="dot"></i>静态快照 · 只读</span><span class="nav-link">V1 · LOCAL-FIRST</span></div></div></header>
+  <main class="shell" id="top">
+    <div class="snapshot-note">这是生成的静态快照。运行 <code>pnpm board</code> 打开可写看板；离线文件不会修改任何任务。</div>
+    <section class="hero" aria-labelledby="board-title">
+      <div><p class="eyebrow"><b>DEV DESK</b> / V1 DELIVERY LEDGER</p><h1 id="board-title">把每个切片，<br /><span class="h1-muted">推进到已完成。</span></h1><p class="lede">一个从 Markdown 工单生长出来的本地看板。每条进度都有证据，每个实现都在自己的分支与 worktree 里。</p></div>
+      <div class="progress-card" aria-label="总体进度"><div class="pc-top"><span class="panel-label">Overall progress</span><span>36 TASKS</span></div><div class="progress-number"><strong>0</strong><span class="total">/ 36</span><span class="percent">0%</span></div><div class="bar" role="progressbar" aria-valuenow="0" aria-valuemin="0" aria-valuemax="36" aria-label="已完成任务数"><span style="width:0%"></span></div><div class="pc-stats"><div class="stat-pill"><span class="status status-open"><i aria-hidden="true"></i>待开始</span><strong>35</strong></div><div class="stat-pill"><span class="status status-in_progress"><i aria-hidden="true"></i>进行中</span><strong>1</strong></div><div class="stat-pill"><span class="status status-done"><i aria-hidden="true"></i>已完成</span><strong>0</strong></div></div></div>
+    </section>
+    <section class="milestones" aria-label="里程碑进度"><div class="milestone-card"><div class="mc-head"><span class="mc-code">M0</span><span class="mc-fraction">0 / 3</span></div><p class="mc-name">可靠桌面地基</p><div class="mc-bar"><span style="width:0%"></span></div></div><div class="milestone-card"><div class="mc-head"><span class="mc-code">M1</span><span class="mc-fraction">0 / 14</span></div><p class="mc-name">首个可用纵向切片</p><div class="mc-bar"><span style="width:0%"></span></div></div><div class="milestone-card"><div class="mc-head"><span class="mc-code">M2</span><span class="mc-fraction">0 / 6</span></div><p class="mc-name">Agent 元数据</p><div class="mc-bar"><span style="width:0%"></span></div></div><div class="milestone-card"><div class="mc-head"><span class="mc-code">M3</span><span class="mc-fraction">0 / 9</span></div><p class="mc-name">GitHub 只读</p><div class="mc-bar"><span style="width:0%"></span></div></div><div class="milestone-card"><div class="mc-head"><span class="mc-code">M4</span><span class="mc-fraction">0 / 4</span></div><p class="mc-name">V1 加固与验收</p><div class="mc-bar"><span style="width:0%"></span></div></div></section>
+    <section aria-labelledby="ledger-title">
+      <div class="ledger-head"><div><h2 id="ledger-title">任务账本</h2><p class="ledger-sub">按里程碑推进，按证据验收。展开任何一行查看验收条件与该任务的工作区。</p></div><span class="ledger-count">显示 <strong id="visible-count">36</strong> / 36 个任务</span></div>
+      <div class="toolbar" role="search" aria-label="筛选任务">
+        <div class="segmented" role="group" aria-label="按状态筛选"><button type="button" data-status-filter="all" aria-pressed="true">全部</button><button type="button" data-status-filter="open" aria-pressed="false">待开始</button><button type="button" data-status-filter="in_progress" aria-pressed="false">进行中</button><button type="button" data-status-filter="done" aria-pressed="false">已完成</button></div>
+        <select id="filter-milestone" class="field" aria-label="按里程碑筛选"><option value="all">全部里程碑</option><option value="M0">M0 · 可靠桌面地基</option><option value="M1">M1 · 首个可用纵向切片</option><option value="M2">M2 · Agent 元数据</option><option value="M3">M3 · GitHub 只读</option><option value="M4">M4 · V1 加固与验收</option></select>
+        <select id="filter-type" class="field" aria-label="按类型筛选"><option value="all">全部类型</option><option value="AFK">AFK</option><option value="HITL">HITL</option></select>
+        <input id="filter-query" class="field" type="search" placeholder="筛选编号、标题或内容…" autocomplete="off" aria-label="搜索任务" />
+        <button class="text-button" id="reset-filters" type="button">重置</button>
+      </div>
+      <section class="milestone-group" data-group="M0">
+      <div class="group-head"><div class="group-title-wrap"><span class="group-code">M0</span><div><h3 class="group-title">可靠桌面地基</h3><p class="group-desc">桌面运行、数据与开发工作流的最底层保障</p></div></div><span class="group-visible">0 / 3 完成</span></div>
+      <div class="task-list"><article class="task-card" id="task-0001" data-task="0001" data-status="open" data-milestone="M0" data-type="AFK" data-search="0001 tauri 桌面壳、sqlite 初始化与重启持久化 一个可启动的 windows tauri 2 桌面应用：前端使用 react + typescript，后端使用 rust + sqlx + sqlite。首次启动在 tauri 应用数据目录初始化数据库并执行 migration；应用能通过 tauri ipc 读取实际数据库位置／migration 状态并显示最小健康页，输入可持久化数据后关闭并重新打开仍存在。配置启用外键与 wal；数据库路径不硬编码。建立最基本的测试与格式／构建检查。 m0 afk open">
+    <details class="task-details">
+      <summary class="task-row">
+        <span class="task-id">0001</span>
+        <span class="task-main">
+          <span class="task-title">Tauri 桌面壳、SQLite 初始化与重启持久化</span>
+          <span class="task-meta-mobile">M0 · AFK</span>
+        </span>
+        <span class="type-badge" title="可直接实现与测试">AFK</span>
+        <span class="task-milestone">M0</span>
+        <span class="criteria-fraction" title="0 / 8 条验收项已完成">0<span>/8</span></span>
+        <span class="status status-open"><i aria-hidden="true"></i>待开始</span>
+        <span class="chevron" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+      </summary>
+      <div class="task-panel">
+        <div class="task-panel-main">
+          <div class="panel-label">What to build</div>
+          <div class="summary-copy"><p>一个可启动的 Windows Tauri 2 桌面应用：前端使用 React + TypeScript，后端使用 Rust + SQLx + SQLite。首次启动在 Tauri 应用数据目录初始化数据库并执行 Migration；应用能通过 Tauri IPC 读取实际数据库位置／Migration 状态并显示最小健康页，输入可持久化数据后关闭并重新打开仍存在。配置启用外键与 WAL；数据库路径不硬编码。建立最基本的测试与格式／构建检查。</p></div>
+          <div class="criteria-heading"><span class="panel-label">Acceptance criteria</span><span class="criteria-count">0 / 8</span></div>
+          <div class="criteria-progress"><span style="width:0%"></span></div>
+          <ol class="criterion-list">
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0001" data-index="0"
+           disabled />
+        <span>全新环境首次启动自动创建应用数据目录中的 SQLite 数据库并成功执行 Migration，数据库版本被记录。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0001" data-index="1"
+           disabled />
+        <span>外键与 WAL 配置生效；数据库不在硬编码绝对路径或项目源码目录中。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0001" data-index="2"
+           disabled />
+        <span>刷新页面或完全退出后重新启动，应用与已保存的验证数据仍存在。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0001" data-index="3"
+           disabled />
+        <span>UI 不直接访问数据库；数据经 Tauri IPC → Application → Repository → SQLite。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0001" data-index="4"
+           disabled />
+        <span>最小健康页显示真实数据库路径／健康／Migration 版本，不展示占位业务统计或虚假数据。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0001" data-index="5"
+           disabled />
+        <span>未配置任何外部来源时，窗口能正常启动且不崩溃；日志不泄露凭据或原始对话。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0001" data-index="6"
+           disabled />
+        <span>本地开发、测试、格式化和构建命令可重复执行，并有 Migration／重启持久化自动化测试。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0001" data-index="7"
+           disabled />
+        <span>本工单不实现业务模块、通知、外部来源采集或后续里程碑能力。</span>
+      </label>
+    </li></ol>
+          <div class="detail-foot">
+            <span>Blocked by: 无</span>
+            
+            
+          </div>
+        </div>
+        <div class="action-area">
+      <div class="branch-preview"><span class="field-label">开始后创建</span><code>feature/M0/0001-desktop-walking-skeleton</code></div>
+      
+      
+    </div>
+      </div>
+    </details>
+  </article><article class="task-card" id="task-0002" data-task="0002" data-status="open" data-milestone="M0" data-type="AFK" data-search="0002 windows 可安装包与脱敏诊断日志 从干净的可重复构建产出可安装并启动的 windows devdesk 包；建立结构化日志、可读的启动失败界面与脱敏边界。安装／升级不得误清用户数据。诊断日志有定位所需上下文，但不含 token、凭据、agent 正文、工具输出、摘要或完整敏感路径。 m0 afk open">
+    <details class="task-details">
+      <summary class="task-row">
+        <span class="task-id">0002</span>
+        <span class="task-main">
+          <span class="task-title">Windows 可安装包与脱敏诊断日志</span>
+          <span class="task-meta-mobile">M0 · AFK</span>
+        </span>
+        <span class="type-badge" title="可直接实现与测试">AFK</span>
+        <span class="task-milestone">M0</span>
+        <span class="criteria-fraction" title="0 / 6 条验收项已完成">0<span>/6</span></span>
+        <span class="status status-open"><i aria-hidden="true"></i>待开始</span>
+        <span class="chevron" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+      </summary>
+      <div class="task-panel">
+        <div class="task-panel-main">
+          <div class="panel-label">What to build</div>
+          <div class="summary-copy"><p>从干净的可重复构建产出可安装并启动的 Windows DevDesk 包；建立结构化日志、可读的启动失败界面与脱敏边界。安装／升级不得误清用户数据。诊断日志有定位所需上下文，但不含 Token、凭据、Agent 正文、工具输出、摘要或完整敏感路径。</p></div>
+          <div class="criteria-heading"><span class="panel-label">Acceptance criteria</span><span class="criteria-count">0 / 6</span></div>
+          <div class="criteria-progress"><span style="width:0%"></span></div>
+          <ol class="criterion-list">
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0002" data-index="0"
+           disabled />
+        <span>在干净 Windows 环境按文档完成构建、安装、启动；应用数据目录中的数据库被正确使用。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0002" data-index="1"
+           disabled />
+        <span>卸载、重新安装与普通升级不导致应用写入错误位置，也不静默删除用户历史数据；数据保留／清理的未决政策不被临时实现。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0002" data-index="2"
+           disabled />
+        <span>日志是结构化的，包含可定位的上下文与错误原因；测试证明凭据字段和 Agent 正文／工具输出不进入日志。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0002" data-index="3"
+           disabled />
+        <span>数据库打开或 Migration 失败时显示可执行的恢复提示和可复制的脱敏诊断，不白屏、不吞错。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0002" data-index="4"
+           disabled />
+        <span>启动失败不会伪造“初始化成功”或健康状态。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0002" data-index="5"
+           disabled />
+        <span>相关构建／测试命令重复执行稳定；本工单不引入自动更新、云服务或分析上报。</span>
+      </label>
+    </li></ol>
+          <div class="detail-foot">
+            <span>Blocked by: <a href="#task-0001">0001</a></span>
+            
+            
+          </div>
+        </div>
+        <div class="action-area">
+      <div class="branch-preview"><span class="field-label">开始后创建</span><code>feature/M0/0002-windows-install-diagnostics</code></div>
+      <ul class="reasons"><li>先完成任务 0001：Tauri 桌面壳、SQLite 初始化与重启持久化</li></ul>
+      
+    </div>
+      </div>
+    </details>
+  </article><article class="task-card" id="task-0036" data-task="0036" data-status="in_progress" data-milestone="M0" data-type="AFK" data-search="0036 任务看板与 git worktree 工作流 按已批准设计交付本地任务看板与工作流工具：以 main 上的 issues markdown 为唯一事实源，提供本地服务和静态 `board.html` 快照，支持新建任务、开始任务、逐项验收和完成任务。任务开始必须创建命名一致的 feature 分支和独立 worktree，完成必须通过验收、干净工作区和已合入 main 的校验。 m0 afk in_progress">
+    <details class="task-details">
+      <summary class="task-row">
+        <span class="task-id">0036</span>
+        <span class="task-main">
+          <span class="task-title">任务看板与 Git worktree 工作流</span>
+          <span class="task-meta-mobile">M0 · AFK</span>
+        </span>
+        <span class="type-badge" title="可直接实现与测试">AFK</span>
+        <span class="task-milestone">M0</span>
+        <span class="criteria-fraction" title="0 / 8 条验收项已完成">0<span>/8</span></span>
+        <span class="status status-in_progress"><i aria-hidden="true"></i>进行中</span>
+        <span class="chevron" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+      </summary>
+      <div class="task-panel">
+        <div class="task-panel-main">
+          <div class="panel-label">What to build</div>
+          <div class="summary-copy"><p>按已批准设计交付本地任务看板与工作流工具：以 main 上的 issues Markdown 为唯一事实源，提供本地服务和静态 <code>board.html</code> 快照，支持新建任务、开始任务、逐项验收和完成任务。任务开始必须创建命名一致的 feature 分支和独立 worktree，完成必须通过验收、干净工作区和已合入 main 的校验。</p></div>
+          <div class="criteria-heading"><span class="panel-label">Acceptance criteria</span><span class="criteria-count">0 / 8</span></div>
+          <div class="criteria-progress"><span style="width:0%"></span></div>
+          <ol class="criterion-list">
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0036" data-index="0"
+           disabled />
+        <span>Issue Store 可解析并写回现有工单、验收项与索引；拒绝非法状态、slug、重复编号和缺失或自指的阻塞关系，HTML 转义用户输入。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0036" data-index="1"
+           disabled />
+        <span>新建任务表单产生递增编号的 Markdown 工单，初始为 open，不创建分支；索引与看板立即反映变更。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0036" data-index="2"
+           disabled />
+        <span>开始任务检查前置阻塞与干净 main，写入 in_progress 与开始时间，创建 <code>feature/M0/0036-task-board-workflow</code> 这类分支与 <code>.worktrees/&lt;里程碑&gt;/&lt;编号&gt;-&lt;slug&gt;</code>，失败会回滚。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0036" data-index="3"
+           disabled />
+        <span>验收项只能逐项勾选／取消并同步写回 issue；全部勾选、worktree 干净、分支已合入 main 后才可完成，失败时状态保持 in_progress。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0036" data-index="4"
+           disabled />
+        <span>静态 <code>board.html</code> 为真实只读快照；本地服务的看板提供状态、验收与里程碑进度、过滤与新建／开始／勾选／完成操作，错误可读。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0036" data-index="5"
+           disabled />
+        <span>UI 统一依据 Awesome Design MD 的 linear.app 风格，无外部字体、脚本或 CDN，桌面和窄屏均可读可操作。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0036" data-index="6"
+           disabled />
+        <span>AGENTS、DESIGN、工作流说明与脚本入口清楚规定每个新会话在对应 worktree 中工作，main 不开发，feature 分支不改 tracker。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0036" data-index="7"
+           disabled />
+        <span>自动化测试覆盖流程前置条件、失败回滚、幂等与 HTTP 接口，并在浏览器实际走查；合入 main 后由看板自身标记完成。</span>
+      </label>
+    </li></ol>
+          <div class="detail-foot">
+            <span>Blocked by: 无</span>
+            <span>Started <time datetime="2026-12-18T17:12:00Z">2026-12-18 17:12:00Z</time></span>
+            
+          </div>
+        </div>
+        <div class="action-area">
+      <div class="path-box">
+        <span class="field-label">新会话从这里开始</span>
+        <code>F:\AI_space\devdesk\.worktrees\M0\0036-task-board-workflow</code>
+        
+      </div>
+      <ul class="reasons"><li>还有 8 条验收项未勾选</li></ul>
+      
+    </div>
+      </div>
+    </details>
+  </article></div>
+    </section>
+<section class="milestone-group" data-group="M1">
+      <div class="group-head"><div class="group-title-wrap"><span class="group-code">M1</span><div><h3 class="group-title">首个可用纵向切片</h3><p class="group-desc">从 Project 到 Task、Activity 与 Overview 的首个真实闭环</p></div></div><span class="group-visible">0 / 14 完成</span></div>
+      <div class="task-list"><article class="task-card" id="task-0003" data-task="0003" data-status="open" data-milestone="M1" data-type="AFK" data-search="0003 确认本地 git 工作副本为 project 用户指定一个本地扫描目录，devdesk 只读发现其中的 git 工作副本并提出 candidate project。用户确认后才成为 project；项目列表与详情显示规范化工作副本根、当前分支、工作区状态、观察到的时间与 remote 信息。相同 remote 只提出合并建议，不静默合并；重复扫描不重复创建 project／path。首次发现只建立基线，不生成 activityevent。git 读取采用最小副作用的只读方式，不改变源码、暂存区、引用、分支或远端。 m1 afk open">
+    <details class="task-details">
+      <summary class="task-row">
+        <span class="task-id">0003</span>
+        <span class="task-main">
+          <span class="task-title">确认本地 Git 工作副本为 Project</span>
+          <span class="task-meta-mobile">M1 · AFK</span>
+        </span>
+        <span class="type-badge" title="可直接实现与测试">AFK</span>
+        <span class="task-milestone">M1</span>
+        <span class="criteria-fraction" title="0 / 7 条验收项已完成">0<span>/7</span></span>
+        <span class="status status-open"><i aria-hidden="true"></i>待开始</span>
+        <span class="chevron" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+      </summary>
+      <div class="task-panel">
+        <div class="task-panel-main">
+          <div class="panel-label">What to build</div>
+          <div class="summary-copy"><p>用户指定一个本地扫描目录，DevDesk 只读发现其中的 Git 工作副本并提出 Candidate Project。用户确认后才成为 Project；项目列表与详情显示规范化工作副本根、当前分支、工作区状态、观察到的时间与 remote 信息。相同 remote 只提出合并建议，不静默合并；重复扫描不重复创建 Project／Path。首次发现只建立基线，不生成 ActivityEvent。Git 读取采用最小副作用的只读方式，不改变源码、暂存区、引用、分支或远端。</p></div>
+          <div class="criteria-heading"><span class="panel-label">Acceptance criteria</span><span class="criteria-count">0 / 7</span></div>
+          <div class="criteria-progress"><span style="width:0%"></span></div>
+          <ol class="criterion-list">
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0003" data-index="0"
+           disabled />
+        <span>用户能通过界面指定目录、触发扫描、看到候选；确认前候选不是已确认 Project，不能悄悄进入正式列表。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0003" data-index="1"
+           disabled />
+        <span>每个候选只来自一个实际发现的本地工作副本；两个相同 remote 的副本仍是两个候选，最多显示合并建议。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0003" data-index="2"
+           disabled />
+        <span>Git 来源的 ProjectPath 是规范化工作树顶层，不是 monorepo 子目录；对同一工作副本重复扫描不新增记录。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0003" data-index="3"
+           disabled />
+        <span>详情显示真实分支、工作区状态、最近提交摘要和读到的 remote；不可读取时说明原因，不编造值。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0003" data-index="4"
+           disabled />
+        <span>扫描前后可验证 Git 语义状态未变化；已知的允许工具缓存副作用与避免方式有记录和测试。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0003" data-index="5"
+           disabled />
+        <span>扫描失败不删除已有 Project／历史；首次确认不产生伪造的“刚发现／刚提交”活动。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0003" data-index="6"
+           disabled />
+        <span>本工单不实现跨 Project 共享根、worktree 纠正、远程同步、Agent 或 GitHub 采集。</span>
+      </label>
+    </li></ol>
+          <div class="detail-foot">
+            <span>Blocked by: <a href="#task-0001">0001</a></span>
+            
+            
+          </div>
+        </div>
+        <div class="action-area">
+      <div class="branch-preview"><span class="field-label">开始后创建</span><code>feature/M1/0003-confirm-local-git-project</code></div>
+      <ul class="reasons"><li>先完成任务 0001：Tauri 桌面壳、SQLite 初始化与重启持久化</li></ul>
+      
+    </div>
+      </div>
+    </details>
+  </article><article class="task-card" id="task-0004" data-task="0004" data-status="open" data-milestone="M1" data-type="AFK" data-search="0004 projectpath 身份、共享根、失联与归档 让 projectpath 的合并、移动与生命周期符合已确认模型：git 工作树顶层、每个 linked worktree 独立、非 git 根仅由用户确认；同一 project 不重复登记同一根，一个目录可由用户显式加入多个 project；路径可访问性与用户归档意图分开。支持归档／恢复、移除关联，不因目录消失自动删除或归档。 m1 afk open">
+    <details class="task-details">
+      <summary class="task-row">
+        <span class="task-id">0004</span>
+        <span class="task-main">
+          <span class="task-title">ProjectPath 身份、共享根、失联与归档</span>
+          <span class="task-meta-mobile">M1 · AFK</span>
+        </span>
+        <span class="type-badge" title="可直接实现与测试">AFK</span>
+        <span class="task-milestone">M1</span>
+        <span class="criteria-fraction" title="0 / 7 条验收项已完成">0<span>/7</span></span>
+        <span class="status status-open"><i aria-hidden="true"></i>待开始</span>
+        <span class="chevron" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+      </summary>
+      <div class="task-panel">
+        <div class="task-panel-main">
+          <div class="panel-label">What to build</div>
+          <div class="summary-copy"><p>让 ProjectPath 的合并、移动与生命周期符合已确认模型：Git 工作树顶层、每个 linked worktree 独立、非 Git 根仅由用户确认；同一 Project 不重复登记同一根，一个目录可由用户显式加入多个 Project；路径可访问性与用户归档意图分开。支持归档／恢复、移除关联，不因目录消失自动删除或归档。</p></div>
+          <div class="criteria-heading"><span class="panel-label">Acceptance criteria</span><span class="criteria-count">0 / 7</span></div>
+          <div class="criteria-progress"><span style="width:0%"></span></div>
+          <ol class="criterion-list">
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0004" data-index="0"
+           disabled />
+        <span>ProjectPath 以规范化根路径与真实文件系统身份去重，唯一性是“Project＋根”，不是全局路径唯一；大小写、软链接／junction 的测试覆盖真实身份归一。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0004" data-index="1"
+           disabled />
+        <span>同一 Project 不得重复添加同一根；用户可显式把已登记目录加入另一个 Project。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0004" data-index="2"
+           disabled />
+        <span>Git worktree 顶层和主工作树分别登记；创建／登记 linked worktree 不会把两者当作同一 ProjectPath，也不单凭共享 common Git dir 合并 Project。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0004" data-index="3"
+           disabled />
+        <span>monorepo 子目录不创建新 ProjectPath；用户可通过明确的非 Git 根操作确认独立 ProjectPath，而不是自动猜测。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0004" data-index="4"
+           disabled />
+        <span>外置盘或目录暂时不存在时只显示路径不可访问；下次成功验证可恢复，不改变 ACTIVE／ARCHIVED，不删 Project、Task 或历史。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0004" data-index="5"
+           disabled />
+        <span>归档／取消归档只切换用户意图与默认列表可见性，全部数据保留；移除 ProjectPath 关联不删 Session、Task 或 Activity。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0004" data-index="6"
+           disabled />
+        <span>V1 不提供 Project 硬删除、级联删除或清空历史入口。</span>
+      </label>
+    </li></ol>
+          <div class="detail-foot">
+            <span>Blocked by: <a href="#task-0003">0003</a></span>
+            
+            
+          </div>
+        </div>
+        <div class="action-area">
+      <div class="branch-preview"><span class="field-label">开始后创建</span><code>feature/M1/0004-project-path-identity-and-lifecycle</code></div>
+      <ul class="reasons"><li>先完成任务 0003：确认本地 Git 工作副本为 Project</li></ul>
+      
+    </div>
+      </div>
+    </details>
+  </article><article class="task-card" id="task-0005" data-task="0005" data-status="open" data-milestone="M1" data-type="AFK" data-search="0005 从本地 remote 证据确认 projectrepo 关联 在项目详情中把本地 git 观察到的 remote url 作为证据，向用户提出 projectrepo 候选，由用户确认、修正或解除 project 与远程仓库的关联。一个 project 可关联多个远程仓库，同一远程仓库也可被多个 project 关联。这个工单只管理内部关联，不实现任何远程同步；url 不作为 project 身份，也不能单独作为稳定远程仓库身份。 m1 afk open">
+    <details class="task-details">
+      <summary class="task-row">
+        <span class="task-id">0005</span>
+        <span class="task-main">
+          <span class="task-title">从本地 remote 证据确认 ProjectRepo 关联</span>
+          <span class="task-meta-mobile">M1 · AFK</span>
+        </span>
+        <span class="type-badge" title="可直接实现与测试">AFK</span>
+        <span class="task-milestone">M1</span>
+        <span class="criteria-fraction" title="0 / 7 条验收项已完成">0<span>/7</span></span>
+        <span class="status status-open"><i aria-hidden="true"></i>待开始</span>
+        <span class="chevron" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+      </summary>
+      <div class="task-panel">
+        <div class="task-panel-main">
+          <div class="panel-label">What to build</div>
+          <div class="summary-copy"><p>在项目详情中把本地 Git 观察到的 remote URL 作为证据，向用户提出 ProjectRepo 候选，由用户确认、修正或解除 Project 与远程仓库的关联。一个 Project 可关联多个远程仓库，同一远程仓库也可被多个 Project 关联。这个工单只管理内部关联，不实现任何远程同步；URL 不作为 Project 身份，也不能单独作为稳定远程仓库身份。</p></div>
+          <div class="criteria-heading"><span class="panel-label">Acceptance criteria</span><span class="criteria-count">0 / 7</span></div>
+          <div class="criteria-progress"><span style="width:0%"></span></div>
+          <ol class="criterion-list">
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0005" data-index="0"
+           disabled />
+        <span>项目详情区分显示“本地观察到的 remote URL”与用户确认的 ProjectRepo 关联，不把前者自动当后者。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0005" data-index="1"
+           disabled />
+        <span>用户可确认多个 remote 候选、修正关联或解除关联；重复同一关联不产生重复记录，同一 Repo 可关联多个 Project。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0005" data-index="2"
+           disabled />
+        <span>SSH／HTTPS 等 URL 规范化形式可用于提出候选，但提示这是候选证据；不从 URL 相同推导 Project 合并或远程对象身份。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0005" data-index="3"
+           disabled />
+        <span>无 remote 或 remote 不可访问时能保持无关联，不报伪造关联；失败不删除现有 ProjectRepo。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0005" data-index="4"
+           disabled />
+        <span>解除关联只删内部关联，不删除 Project、历史 Activity 或其他 Project 的关联。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0005" data-index="5"
+           disabled />
+        <span>界面明确标注尚未远程同步；不加入 GitHub API 或其他远程读取。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0005" data-index="6"
+           disabled />
+        <span>测试覆盖多 remote、不同 URL 形式、重复确认、解除与复杂子模块场景；不将普通文件夹猜测为远程仓库。</span>
+      </label>
+    </li></ol>
+          <div class="detail-foot">
+            <span>Blocked by: <a href="#task-0003">0003</a></span>
+            
+            
+          </div>
+        </div>
+        <div class="action-area">
+      <div class="branch-preview"><span class="field-label">开始后创建</span><code>feature/M1/0005-project-repo-association</code></div>
+      <ul class="reasons"><li>先完成任务 0003：确认本地 Git 工作副本为 Project</li></ul>
+      
+    </div>
+      </div>
+    </details>
+  </article><article class="task-card" id="task-0006" data-task="0006" data-status="open" data-milestone="M1" data-type="AFK" data-search="0006 task 看板与原子活动写入 个人 task 的第一个可用看板：用户可以创建、编辑标题与描述、选择至多一个 project（或未关联），并在 `backlog`、`todo`、`in_progress`、`review`、`done`、`cancelled` 六列间移动。按既定语义维护 `completed_at` 并记录真实 task 活动。它是 devdesk 内部工作项，不是 agentsession 或 github issue。 m1 afk open">
+    <details class="task-details">
+      <summary class="task-row">
+        <span class="task-id">0006</span>
+        <span class="task-main">
+          <span class="task-title">Task 看板与原子活动写入</span>
+          <span class="task-meta-mobile">M1 · AFK</span>
+        </span>
+        <span class="type-badge" title="可直接实现与测试">AFK</span>
+        <span class="task-milestone">M1</span>
+        <span class="criteria-fraction" title="0 / 8 条验收项已完成">0<span>/8</span></span>
+        <span class="status status-open"><i aria-hidden="true"></i>待开始</span>
+        <span class="chevron" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+      </summary>
+      <div class="task-panel">
+        <div class="task-panel-main">
+          <div class="panel-label">What to build</div>
+          <div class="summary-copy"><p>个人 Task 的第一个可用看板：用户可以创建、编辑标题与描述、选择至多一个 Project（或未关联），并在 <code>BACKLOG</code>、<code>TODO</code>、<code>IN_PROGRESS</code>、<code>REVIEW</code>、<code>DONE</code>、<code>CANCELLED</code> 六列间移动。按既定语义维护 <code>completed_at</code> 并记录真实 Task 活动。它是 DevDesk 内部工作项，不是 AgentSession 或 GitHub Issue。</p></div>
+          <div class="criteria-heading"><span class="panel-label">Acceptance criteria</span><span class="criteria-count">0 / 8</span></div>
+          <div class="criteria-progress"><span style="width:0%"></span></div>
+          <ol class="criterion-list">
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0006" data-index="0"
+           disabled />
+        <span>用户从看板创建 Task，打开并可修改标题、描述、Project 归属；Task 直接归属至多一个 Project，未关联合法。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0006" data-index="1"
+           disabled />
+        <span>六个固定状态均有真实列／详情控制，箭头只是建议顺序；普通 Task 可以移动到任意状态。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0006" data-index="2"
+           disabled />
+        <span>进入 DONE 写入 <code>completed_at</code>，DONE → 任意非 DONE 状态清空；CANCELLED 不写完成时间，也不视为完成。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0006" data-index="3"
+           disabled />
+        <span>创建、状态变更、完成生成对应内部 <code>TASK_*</code> ActivityEvent；Task 当前状态写入、事件与必要关联校验在同一数据库事务提交。注入任一写入失败时两者一起回滚，不出现单边更新。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0006" data-index="4"
+           disabled />
+        <span>Task 活动发生时间为 DevDesk 直接确认的用户操作时间，<code>collected_at</code> 另存确认时间；不靠定时扫描 Task 表生成事件。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0006" data-index="5"
+           disabled />
+        <span>新 Task 的优先级／截止日期为未设置；刷新或重启后看板数据、状态与完成时间保持。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0006" data-index="6"
+           disabled />
+        <span>无外部 Agent 或 GitHub 数据时页面也可用；不根据 Session／PR 状态自动改 Task，不实现逻辑删除（由 0008 负责）或 TaskLink（由 0020 开始）。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0006" data-index="7"
+           disabled />
+        <span>覆盖创建、编辑、归属、任意流转、重复流转、完成时间与事务回滚测试；界面有基本 Loading／Empty／Error。</span>
+      </label>
+    </li></ol>
+          <div class="detail-foot">
+            <span>Blocked by: <a href="#task-0003">0003</a></span>
+            
+            
+          </div>
+        </div>
+        <div class="action-area">
+      <div class="branch-preview"><span class="field-label">开始后创建</span><code>feature/M1/0006-task-kanban-slice</code></div>
+      <ul class="reasons"><li>先完成任务 0003：确认本地 Git 工作副本为 Project</li></ul>
+      
+    </div>
+      </div>
+    </details>
+  </article><article class="task-card" id="task-0007" data-task="0007" data-status="open" data-milestone="M1" data-type="AFK" data-search="0007 task 优先级、本机截止日期与排序 为现有 task 增加可选重要程度与可选本机日历截止日期，并在列表／看板中解释与排序。优先级只有 `low`、`medium`、`high`、`urgent`；空值为未设置，不是 low。`due_date` 是独立的本地日历日期，不是 utc 瞬间；v1 不提供截止提醒。 m1 afk open">
+    <details class="task-details">
+      <summary class="task-row">
+        <span class="task-id">0007</span>
+        <span class="task-main">
+          <span class="task-title">Task 优先级、本机截止日期与排序</span>
+          <span class="task-meta-mobile">M1 · AFK</span>
+        </span>
+        <span class="type-badge" title="可直接实现与测试">AFK</span>
+        <span class="task-milestone">M1</span>
+        <span class="criteria-fraction" title="0 / 7 条验收项已完成">0<span>/7</span></span>
+        <span class="status status-open"><i aria-hidden="true"></i>待开始</span>
+        <span class="chevron" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+      </summary>
+      <div class="task-panel">
+        <div class="task-panel-main">
+          <div class="panel-label">What to build</div>
+          <div class="summary-copy"><p>为现有 Task 增加可选重要程度与可选本机日历截止日期，并在列表／看板中解释与排序。优先级只有 <code>LOW</code>、<code>MEDIUM</code>、<code>HIGH</code>、<code>URGENT</code>；空值为未设置，不是 LOW。<code>due_date</code> 是独立的本地日历日期，不是 UTC 瞬间；V1 不提供截止提醒。</p></div>
+          <div class="criteria-heading"><span class="panel-label">Acceptance criteria</span><span class="criteria-count">0 / 7</span></div>
+          <div class="criteria-progress"><span style="width:0%"></span></div>
+          <ol class="criterion-list">
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0007" data-index="0"
+           disabled />
+        <span>界面允许设置或清空优先级；存储只接受允许值及空值，默认新建为未设置，没有自定义优先级。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0007" data-index="1"
+           disabled />
+        <span>排序／权重稳定为 <code>URGENT &gt; HIGH &gt; MEDIUM &gt; LOW &gt; 未设置</code>，同权时有可预测的次序；测试覆盖空值与各级。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0007" data-index="2"
+           disabled />
+        <span>界面允许设置或清空本机日历日期；存储和编辑均不含具体时刻，不把日期当 UTC 午夜，也不因查看时区变化而漂移。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0007" data-index="3"
+           disabled />
+        <span><code>due_at</code> 不作为日历截止字段；累计至今仍以本机日历日期展示，日期本身的语义与事件 UTC Unix 毫秒分开。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0007" data-index="4"
+           disabled />
+        <span>修改优先级／日期能保存并在重启后保留；无效日期和越界值有明确错误，不存部分更新。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0007" data-index="5"
+           disabled />
+        <span>本工单不产生通知、不显示“临近截止”警示、不新增后台提醒规则；Needs Attention 的逾期规则由 0013 实现。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0007" data-index="6"
+           disabled />
+        <span>编辑与空值／时区边界有自动测试，新能力进入真实 Task 列表或看板控制。</span>
+      </label>
+    </li></ol>
+          <div class="detail-foot">
+            <span>Blocked by: <a href="#task-0006">0006</a></span>
+            
+            
+          </div>
+        </div>
+        <div class="action-area">
+      <div class="branch-preview"><span class="field-label">开始后创建</span><code>feature/M1/0007-task-priority-and-due-date</code></div>
+      <ul class="reasons"><li>先完成任务 0006：Task 看板与原子活动写入</li></ul>
+      
+    </div>
+      </div>
+    </details>
+  </article><article class="task-card" id="task-0008" data-task="0008" data-status="open" data-milestone="M1" data-type="AFK" data-search="0008 task 逻辑删除、恢复与历史保留 task 删除成为可撤销的逻辑删除。用户从默认看板与列表隐藏 task 后可在恢复入口找回；原数据、链接与活动历史仍保留并随 task 隐藏／重新显示。v1 没有物理删除或清空历史入口。 m1 afk open">
+    <details class="task-details">
+      <summary class="task-row">
+        <span class="task-id">0008</span>
+        <span class="task-main">
+          <span class="task-title">Task 逻辑删除、恢复与历史保留</span>
+          <span class="task-meta-mobile">M1 · AFK</span>
+        </span>
+        <span class="type-badge" title="可直接实现与测试">AFK</span>
+        <span class="task-milestone">M1</span>
+        <span class="criteria-fraction" title="0 / 7 条验收项已完成">0<span>/7</span></span>
+        <span class="status status-open"><i aria-hidden="true"></i>待开始</span>
+        <span class="chevron" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+      </summary>
+      <div class="task-panel">
+        <div class="task-panel-main">
+          <div class="panel-label">What to build</div>
+          <div class="summary-copy"><p>Task 删除成为可撤销的逻辑删除。用户从默认看板与列表隐藏 Task 后可在恢复入口找回；原数据、链接与活动历史仍保留并随 Task 隐藏／重新显示。V1 没有物理删除或清空历史入口。</p></div>
+          <div class="criteria-heading"><span class="panel-label">Acceptance criteria</span><span class="criteria-count">0 / 7</span></div>
+          <div class="criteria-progress"><span style="width:0%"></span></div>
+          <ol class="criterion-list">
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0008" data-index="0"
+           disabled />
+        <span>删除写入逻辑删除时间／标记而不是物理移除；Task 行仍在 SQLite 中。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0008" data-index="1"
+           disabled />
+        <span>默认看板、列表、待办计数、后续 Overview 与 Needs Attention 一致排除逻辑删除 Task；不出现一个页面隐藏而另一个计数仍包含的漂移。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0008" data-index="2"
+           disabled />
+        <span>有可发现的已删除 Task 恢复入口；恢复保留原状态、归属、优先级、日期、完成时间与关联历史，不生成重复 Task。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0008" data-index="3"
+           disabled />
+        <span>与 Task 相关的 Activity 历史继续存储；默认时间线随 Task 隐藏，恢复后同一历史可重新看到，不修改原发生时间。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0008" data-index="4"
+           disabled />
+        <span>删除／恢复若产生内部 <code>TASK_*</code> 事件，与状态修改原子提交；测试覆盖事务失败。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0008" data-index="5"
+           disabled />
+        <span>重复删除、重复恢复幂等且有明确结果；不提供硬删除、清空或自动保留期清理。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0008" data-index="6"
+           disabled />
+        <span>后续新增的 TaskLink 查询必须遵守同一隐藏／恢复语义；本工单不提前创建 TaskLink 目标类型。</span>
+      </label>
+    </li></ol>
+          <div class="detail-foot">
+            <span>Blocked by: <a href="#task-0006">0006</a></span>
+            
+            
+          </div>
+        </div>
+        <div class="action-area">
+      <div class="branch-preview"><span class="field-label">开始后创建</span><code>feature/M1/0008-task-soft-delete-restore</code></div>
+      <ul class="reasons"><li>先完成任务 0006：Task 看板与原子活动写入</li></ul>
+      
+    </div>
+      </div>
+    </details>
+  </article><article class="task-card" id="task-0009" data-task="0009" data-status="open" data-milestone="M1" data-type="AFK" data-search="0009 task 活动时间线 用户可浏览由真实 task 操作生成的只读时间线，看到创建、状态变更、完成等事项及来源／项目上下文，并能区分事项发生时间与 devdesk 检测／确认时间。按 today、yesterday、this week 和自定义日期范围浏览；初始接入 task 事件，为 0010 的 git 事件与后续来源复用同一时间线。 m1 afk open">
+    <details class="task-details">
+      <summary class="task-row">
+        <span class="task-id">0009</span>
+        <span class="task-main">
+          <span class="task-title">Task 活动时间线</span>
+          <span class="task-meta-mobile">M1 · AFK</span>
+        </span>
+        <span class="type-badge" title="可直接实现与测试">AFK</span>
+        <span class="task-milestone">M1</span>
+        <span class="criteria-fraction" title="0 / 7 条验收项已完成">0<span>/7</span></span>
+        <span class="status status-open"><i aria-hidden="true"></i>待开始</span>
+        <span class="chevron" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+      </summary>
+      <div class="task-panel">
+        <div class="task-panel-main">
+          <div class="panel-label">What to build</div>
+          <div class="summary-copy"><p>用户可浏览由真实 Task 操作生成的只读时间线，看到创建、状态变更、完成等事项及来源／项目上下文，并能区分事项发生时间与 DevDesk 检测／确认时间。按 Today、Yesterday、This Week 和自定义日期范围浏览；初始接入 Task 事件，为 0010 的 Git 事件与后续来源复用同一时间线。</p></div>
+          <div class="criteria-heading"><span class="panel-label">Acceptance criteria</span><span class="criteria-count">0 / 7</span></div>
+          <div class="criteria-progress"><span style="width:0%"></span></div>
+          <ol class="criterion-list">
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0009" data-index="0"
+           disabled />
+        <span>时间线只读展示真实 <code>TASK_*</code> 事件，包含可理解标题、来源／项目（有则）、发生时间与采集／确认时间；不明来源不编造。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0009" data-index="1"
+           disabled />
+        <span>已确认发生时间的事件按 <code>occurred_at</code> 进入相应本地日期／范围；未知 <code>occurred_at</code> 的事件不会放入“已确认发生于今天”的分组，而是有独立“检测到”表达。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0009" data-index="2"
+           disabled />
+        <span>Task 事件的 <code>occurred_at</code> 与 <code>collected_at</code> 分别显示（详情可找到采集时间）；不会用采集时间填充发生时间。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0009" data-index="3"
+           disabled />
+        <span>状态变更前后的含义可理解，重复查询不生成重复事件；逻辑删除 Task 的历史按 0008 约定隐藏并可恢复。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0009" data-index="4"
+           disabled />
+        <span>空状态说明没有符合证据／范围的记录，不等于“没有发生”；Loading／Error 有真实恢复／说明。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0009" data-index="5"
+           disabled />
+        <span>这一工单不把 Project 首次确认、未变化扫描、首次导入当活动，也不添加 AI 摘要／优先级评分。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0009" data-index="6"
+           disabled />
+        <span>排序、日期分桶、空值与去重有测试；时间线读取不直接访问 SQLite。</span>
+      </label>
+    </li></ol>
+          <div class="detail-foot">
+            <span>Blocked by: <a href="#task-0006">0006</a></span>
+            
+            
+          </div>
+        </div>
+        <div class="action-area">
+      <div class="branch-preview"><span class="field-label">开始后创建</span><code>feature/M1/0009-task-activity-timeline</code></div>
+      <ul class="reasons"><li>先完成任务 0006：Task 看板与原子活动写入</li></ul>
+      
+    </div>
+      </div>
+    </details>
+  </article><article class="task-card" id="task-0010" data-task="0010" data-status="open" data-milestone="M1" data-type="AFK" data-search="0010 git 提交回填与新提交活动 从只读本地 git 提交记录产生有证据的 `git_commit_created` 活动，并进入已有 activity 时间线。首次为仓库导入提交历史时，只回填有限的最近窗口，明确标成 historical backfill；发生时间用 commit 的 committer 时间，而不是 author 时间。后续同步能识别有证据的新出现提交，不重复旧事件。 m1 afk open">
+    <details class="task-details">
+      <summary class="task-row">
+        <span class="task-id">0010</span>
+        <span class="task-main">
+          <span class="task-title">Git 提交回填与新提交活动</span>
+          <span class="task-meta-mobile">M1 · AFK</span>
+        </span>
+        <span class="type-badge" title="可直接实现与测试">AFK</span>
+        <span class="task-milestone">M1</span>
+        <span class="criteria-fraction" title="0 / 7 条验收项已完成">0<span>/7</span></span>
+        <span class="status status-open"><i aria-hidden="true"></i>待开始</span>
+        <span class="chevron" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+      </summary>
+      <div class="task-panel">
+        <div class="task-panel-main">
+          <div class="panel-label">What to build</div>
+          <div class="summary-copy"><p>从只读本地 Git 提交记录产生有证据的 <code>GIT_COMMIT_CREATED</code> 活动，并进入已有 Activity 时间线。首次为仓库导入提交历史时，只回填有限的最近窗口，明确标成 Historical Backfill；发生时间用 commit 的 committer 时间，而不是 author 时间。后续同步能识别有证据的新出现提交，不重复旧事件。</p></div>
+          <div class="criteria-heading"><span class="panel-label">Acceptance criteria</span><span class="criteria-count">0 / 7</span></div>
+          <div class="criteria-progress"><span style="width:0%"></span></div>
+          <ol class="criterion-list">
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0010" data-index="0"
+           disabled />
+        <span>首次成功采集某仓库提交历史时只回填有界窗口／条数内的可达提交；限制为明确的内部声明值，不无界导入全部历史。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0010" data-index="1"
+           disabled />
+        <span>回填的 <code>occurred_at</code> 是 committer 时间，<code>collected_at</code> 是首次导入时间；在数据与界面中标记历史回填，旧提交不显示为“刚刚发生”。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0010" data-index="2"
+           disabled />
+        <span>author 时间较新／较旧、committer 时间不同、时区偏移的 fixture 都按 committer 时间解释；不凭 author 时间猜测提交何时进入仓库。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0010" data-index="3"
+           disabled />
+        <span>后续重复扫描幂等，不重复事件；能记录新观察到的真实提交；成功但无新提交只推进确认信息，不产生活动。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0010" data-index="4"
+           disabled />
+        <span>时间线可显示这些提交，按发生日期分桶并说明历史证据；未知时间规则仍适用，未来分支／工作区变化不在此工单配额。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0010" data-index="5"
+           disabled />
+        <span>失败或中断的写入回滚批次且不推进游标；后续重试不丢不重；不修改源码、暂存、引用、分支或远端。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0010" data-index="6"
+           disabled />
+        <span>解析器、窗口边界、committer／author 差异、回填标记、幂等与中断测试完整；数据来自合成 Git 仓库。</span>
+      </label>
+    </li></ol>
+          <div class="detail-foot">
+            <span>Blocked by: <a href="#task-0003">0003</a> <a href="#task-0009">0009</a></span>
+            
+            
+          </div>
+        </div>
+        <div class="action-area">
+      <div class="branch-preview"><span class="field-label">开始后创建</span><code>feature/M1/0010-git-commit-history-events</code></div>
+      <ul class="reasons"><li>先完成任务 0003：确认本地 Git 工作副本为 Project</li><li>先完成任务 0009：Task 活动时间线</li></ul>
+      
+    </div>
+      </div>
+    </details>
+  </article><article class="task-card" id="task-0011" data-task="0011" data-status="open" data-milestone="M1" data-type="AFK" data-search="0011 source 健康、同步结果、覆盖与鲜度 一个可解释的 source 诊断体验：project scanner、git 等独立采集身份各有一个唯一 source 实例，用户能启用／停用、手动刷新，并看到健康、最近同步的结果与覆盖范围，以及数据鲜度。三个维度可同时成立、分别展示；先服务首个切片，后续 agent／github 来源复用同一模型。 m1 afk open">
+    <details class="task-details">
+      <summary class="task-row">
+        <span class="task-id">0011</span>
+        <span class="task-main">
+          <span class="task-title">Source 健康、同步结果、覆盖与鲜度</span>
+          <span class="task-meta-mobile">M1 · AFK</span>
+        </span>
+        <span class="type-badge" title="可直接实现与测试">AFK</span>
+        <span class="task-milestone">M1</span>
+        <span class="criteria-fraction" title="0 / 8 条验收项已完成">0<span>/8</span></span>
+        <span class="status status-open"><i aria-hidden="true"></i>待开始</span>
+        <span class="chevron" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+      </summary>
+      <div class="task-panel">
+        <div class="task-panel-main">
+          <div class="panel-label">What to build</div>
+          <div class="summary-copy"><p>一个可解释的 Source 诊断体验：Project Scanner、Git 等独立采集身份各有一个唯一 Source 实例，用户能启用／停用、手动刷新，并看到健康、最近同步的结果与覆盖范围，以及数据鲜度。三个维度可同时成立、分别展示；先服务首个切片，后续 Agent／GitHub 来源复用同一模型。</p></div>
+          <div class="criteria-heading"><span class="panel-label">Acceptance criteria</span><span class="criteria-count">0 / 8</span></div>
+          <div class="criteria-progress"><span style="width:0%"></span></div>
+          <ol class="criterion-list">
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0011" data-index="0"
+           disabled />
+        <span>每个独立采集身份恰有一个唯一 Source 实例；启用配置、Source Health、Sync Result、同步历史与 Data Freshness 都由它持有。Provider 静态注册信息不重复保存运行状态。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0011" data-index="1"
+           disabled />
+        <span>启用／停用是独立配置标记：可叠加在最后已知健康上，允许停用来源保留诊断，不把 <code>DISABLED</code> 写入健康枚举；停用不删除历史。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0011" data-index="2"
+           disabled />
+        <span>Source Health 仅取 <code>AVAILABLE</code>、<code>UNAVAILABLE</code>、<code>PERMISSION_DENIED</code>、<code>UNSUPPORTED</code>、<code>ERROR</code>、<code>UNKNOWN</code>；瞬时检测 <code>DETECTED</code> 不持久化成健康值，未安装／不可达显示 <code>UNAVAILABLE</code> 并附原因。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0011" data-index="3"
+           disabled />
+        <span>同步可记录完整成功、部分完成、失败／取消及实际覆盖范围；部分完成只刷新成功覆盖对象，未刷新对象保留旧确认时间并指出缺口。请求／限流失败属于 Sync Result，不自动改写健康；只有健康检查也确认不可访问才改变健康。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0011" data-index="4"
+           disabled />
+        <span>Data Freshness 仅取 <code>UNVERIFIED</code>／<code>FRESH</code>／<code>STALE</code>，由“当前时间－最近一次成功确认时间”与来源声明的内部 TTL 比较；无确认、边界内、超界均有用可注入时钟的测试。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0011" data-index="5"
+           disabled />
+        <span>成功但未变化的扫描重置确认时间与覆盖信息，不推进内容变化时间，不生成 ActivityEvent；同步失败本身不会立即让仍在 TTL 内的数据变 <code>STALE</code>。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0011" data-index="6"
+           disabled />
+        <span>V1 只提供启用／停用和手动刷新，TTL／刷新周期是内部固定默认值；不出现可编辑频率／TTL 设置，不把轮询建议当 TTL／SLA。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0011" data-index="7"
+           disabled />
+        <span>界面分别展示健康、失败／部分完成、未覆盖范围、最后成功确认与鲜度；无来源数据时不以“正常／最新”伪装。</span>
+      </label>
+    </li></ol>
+          <div class="detail-foot">
+            <span>Blocked by: <a href="#task-0003">0003</a></span>
+            
+            
+          </div>
+        </div>
+        <div class="action-area">
+      <div class="branch-preview"><span class="field-label">开始后创建</span><code>feature/M1/0011-source-health-sync-freshness</code></div>
+      <ul class="reasons"><li>先完成任务 0003：确认本地 Git 工作副本为 Project</li></ul>
+      
+    </div>
+      </div>
+    </details>
+  </article><article class="task-card" id="task-0012" data-task="0012" data-status="open" data-milestone="M1" data-type="AFK" data-search="0012 overview 使用真实 project、task 与 activity dashboard／overview 作为信息入口，从真实本地数据汇总：需要处理的事项优先、最近变化、个人 task 与少量有意义概览。首版使用已存在的 project、git 提交活动、task 和时间线；agent／github 区域在来源未接入时如实说明未连接或暂无数据，不显示假统计。之后接入的新来源应复用同一展示，而不是另建平行 overview。 m1 afk open">
+    <details class="task-details">
+      <summary class="task-row">
+        <span class="task-id">0012</span>
+        <span class="task-main">
+          <span class="task-title">Overview 使用真实 Project、Task 与 Activity</span>
+          <span class="task-meta-mobile">M1 · AFK</span>
+        </span>
+        <span class="type-badge" title="可直接实现与测试">AFK</span>
+        <span class="task-milestone">M1</span>
+        <span class="criteria-fraction" title="0 / 7 条验收项已完成">0<span>/7</span></span>
+        <span class="status status-open"><i aria-hidden="true"></i>待开始</span>
+        <span class="chevron" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+      </summary>
+      <div class="task-panel">
+        <div class="task-panel-main">
+          <div class="panel-label">What to build</div>
+          <div class="summary-copy"><p>Dashboard／Overview 作为信息入口，从真实本地数据汇总：需要处理的事项优先、最近变化、个人 Task 与少量有意义概览。首版使用已存在的 Project、Git 提交活动、Task 和时间线；Agent／GitHub 区域在来源未接入时如实说明未连接或暂无数据，不显示假统计。之后接入的新来源应复用同一展示，而不是另建平行 Overview。</p></div>
+          <div class="criteria-heading"><span class="panel-label">Acceptance criteria</span><span class="criteria-count">0 / 7</span></div>
+          <div class="criteria-progress"><span style="width:0%"></span></div>
+          <ol class="criterion-list">
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0012" data-index="0"
+           disabled />
+        <span>最近项目来自真实已确认 Project 与其活动证据；不把失联、归档或仅候选对象伪装为活跃已确认项目。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0012" data-index="1"
+           disabled />
+        <span>今日 Task 与状态分布来自事实源，逻辑删除 Task 不被计入；无 Task／无活动时有可行动的空状态。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0012" data-index="2"
+           disabled />
+        <span>最近活动来自 0009／0010 的真实时间线，保留发生／检测区分，不把旧回填显示成刚刚发生，也不重复计数。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0012" data-index="3"
+           disabled />
+        <span>未接入 Agent／GitHub 时显示诚实的未连接／空状态，不创建假 Session、假 PR、假 Needs Attention 或占位指标。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0012" data-index="4"
+           disabled />
+        <span>后续 Task／活动变更和手动同步会反映到 Overview；界面 Loading／Error 不覆盖已有真实数据成误导性默认值。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0012" data-index="5"
+           disabled />
+        <span>信息密度克制，优先待关注与最近变化，不堆砌无意义统计卡；Needs Attention 容器留给 0013 接入。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0012" data-index="6"
+           disabled />
+        <span>查询经 Application Service／Repository，不让 React 直读 SQLite；对排序和聚合有测试。</span>
+      </label>
+    </li></ol>
+          <div class="detail-foot">
+            <span>Blocked by: <a href="#task-0006">0006</a> <a href="#task-0009">0009</a> <a href="#task-0010">0010</a></span>
+            
+            
+          </div>
+        </div>
+        <div class="action-area">
+      <div class="branch-preview"><span class="field-label">开始后创建</span><code>feature/M1/0012-overview-real-data</code></div>
+      <ul class="reasons"><li>先完成任务 0006：Task 看板与原子活动写入</li><li>先完成任务 0009：Task 活动时间线</li><li>先完成任务 0010：Git 提交回填与新提交活动</li></ul>
+      
+    </div>
+      </div>
+    </details>
+  </article><article class="task-card" id="task-0013" data-task="0013" data-status="open" data-milestone="M1" data-type="AFK" data-search="0013 needs attention 两类确定规则 dashboard 上一个被动的 needs attention 列表，精确实现两类可证明事项：已启用 source 的异常／部分同步／ttl 过期，以及超过本机截止日期的活跃 task。每项带来源、原因、时间，条件解除即消失；不做通知或自动动作。 m1 afk open">
+    <details class="task-details">
+      <summary class="task-row">
+        <span class="task-id">0013</span>
+        <span class="task-main">
+          <span class="task-title">Needs Attention 两类确定规则</span>
+          <span class="task-meta-mobile">M1 · AFK</span>
+        </span>
+        <span class="type-badge" title="可直接实现与测试">AFK</span>
+        <span class="task-milestone">M1</span>
+        <span class="criteria-fraction" title="0 / 7 条验收项已完成">0<span>/7</span></span>
+        <span class="status status-open"><i aria-hidden="true"></i>待开始</span>
+        <span class="chevron" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+      </summary>
+      <div class="task-panel">
+        <div class="task-panel-main">
+          <div class="panel-label">What to build</div>
+          <div class="summary-copy"><p>Dashboard 上一个被动的 Needs Attention 列表，精确实现两类可证明事项：已启用 Source 的异常／部分同步／TTL 过期，以及超过本机截止日期的活跃 Task。每项带来源、原因、时间，条件解除即消失；不做通知或自动动作。</p></div>
+          <div class="criteria-heading"><span class="panel-label">Acceptance criteria</span><span class="criteria-count">0 / 7</span></div>
+          <div class="criteria-progress"><span style="width:0%"></span></div>
+          <ol class="criterion-list">
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0013" data-index="0"
+           disabled />
+        <span>Source 类只包含已启用 Source 的 <code>PERMISSION_DENIED</code>、<code>UNSUPPORTED</code>、<code>ERROR</code>、<code>UNAVAILABLE</code>，最近同步部分完成，或数据 <code>STALE</code>；<code>UNKNOWN</code>、TTL 内 FRESH、仅一次请求失败未证实不可达不触发源警报。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0013" data-index="1"
+           disabled />
+        <span>已停用 Source 不产生任何 Needs Attention；停用／解决原因后对应条目从结果消失，恢复后可重新出现，不依赖持久化通知实体。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0013" data-index="2"
+           disabled />
+        <span>Task 类仅包含：未逻辑删除、状态不是 DONE 或 CANCELLED，且本机 <code>due_date</code> 早于本机今天的 Task；due_date 为空、今天到期或未来到期不算逾期。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0013" data-index="3"
+           disabled />
+        <span>逾期判定纯用本机日历日期，不用 UTC 时间戳换算；测试今天边界、跨日、时区变化、删除／恢复、取消／完成与清空日期。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0013" data-index="4"
+           disabled />
+        <span>每项呈现来源／涉及 Project 或 Task、可理解原因及时间；同一事实不重复刷多条，原始来源可追溯。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0013" data-index="5"
+           disabled />
+        <span>此工单不做 AI 推断、PR 优先级评分、待处理积压预测、临近截止提醒、任意逾期通知、系统通知或后台推送。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0013" data-index="6"
+           disabled />
+        <span>预留通用接入点让后续 Agent／GitHub Source 自动遵守同一规则；不写 Provider 特判。</span>
+      </label>
+    </li></ol>
+          <div class="detail-foot">
+            <span>Blocked by: <a href="#task-0007">0007</a> <a href="#task-0011">0011</a> <a href="#task-0012">0012</a></span>
+            
+            
+          </div>
+        </div>
+        <div class="action-area">
+      <div class="branch-preview"><span class="field-label">开始后创建</span><code>feature/M1/0013-needs-attention-rules</code></div>
+      <ul class="reasons"><li>先完成任务 0007：Task 优先级、本机截止日期与排序</li><li>先完成任务 0011：Source 健康、同步结果、覆盖与鲜度</li><li>先完成任务 0012：Overview 使用真实 Project、Task 与 Activity</li></ul>
+      
+    </div>
+      </div>
+    </details>
+  </article><article class="task-card" id="task-0014" data-task="0014" data-status="open" data-milestone="M1" data-type="AFK" data-search="0014 project 非破坏性合并与拆分 让用户纠正误分的 project：合并时选择保留的 project，被合并者成为可解析的归档别名，不物理删除；关联和当前工作项转入保留者，历史归因不改写。拆分时用户只勾选要移动的关联／条目，其余不动。 m1 afk open">
+    <details class="task-details">
+      <summary class="task-row">
+        <span class="task-id">0014</span>
+        <span class="task-main">
+          <span class="task-title">Project 非破坏性合并与拆分</span>
+          <span class="task-meta-mobile">M1 · AFK</span>
+        </span>
+        <span class="type-badge" title="可直接实现与测试">AFK</span>
+        <span class="task-milestone">M1</span>
+        <span class="criteria-fraction" title="0 / 7 条验收项已完成">0<span>/7</span></span>
+        <span class="status status-open"><i aria-hidden="true"></i>待开始</span>
+        <span class="chevron" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+      </summary>
+      <div class="task-panel">
+        <div class="task-panel-main">
+          <div class="panel-label">What to build</div>
+          <div class="summary-copy"><p>让用户纠正误分的 Project：合并时选择保留的 Project，被合并者成为可解析的归档别名，不物理删除；关联和当前工作项转入保留者，历史归因不改写。拆分时用户只勾选要移动的关联／条目，其余不动。</p></div>
+          <div class="criteria-heading"><span class="panel-label">Acceptance criteria</span><span class="criteria-count">0 / 7</span></div>
+          <div class="criteria-progress"><span style="width:0%"></span></div>
+          <ol class="criterion-list">
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0014" data-index="0"
+           disabled />
+        <span>合并前明确选择保留者、展示将迁移的关联，并经确认执行；被合并者显示为归档别名而非消失或重复活跃项目。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0014" data-index="1"
+           disabled />
+        <span>已确认 ProjectPath、ProjectRepo 与当前 Task／AgentSession 转入保留者；旧 Project 身份仍可解析到保留者。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0014" data-index="2"
+           disabled />
+        <span>同一保留项目内不会因合并产生重复的有意义关联；合并保留 Task 的状态、优先级、日期、完成／删除时间，不删除也不重开 Task。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0014" data-index="3"
+           disabled />
+        <span>既有 ActivityEvent 的原始 Project 归因保持不变，通过别名从保留者下可访问全部历史；不伪造它“一直属于保留者”。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0014" data-index="4"
+           disabled />
+        <span>拆分只移动明确勾选的关联或条目，未选项保持原归属；Task 的单个直接 Project 归属更新后其 Activity 历史仍可追溯，不删除历史。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0014" data-index="5"
+           disabled />
+        <span>路径／仓库唯一性、别名链／归档状态一致、跨事务失败回滚；不删除 Session、Task、Activity 或产生孤立引用。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0014" data-index="6"
+           disabled />
+        <span>后续实现的 TaskLink、Session 归属与 Overview 查询遵守别名与归档规则；V1 不提供硬删除、历史清除或与 0008 冲突的物理操作。</span>
+      </label>
+    </li></ol>
+          <div class="detail-foot">
+            <span>Blocked by: <a href="#task-0003">0003</a> <a href="#task-0004">0004</a> <a href="#task-0006">0006</a> <a href="#task-0009">0009</a></span>
+            
+            
+          </div>
+        </div>
+        <div class="action-area">
+      <div class="branch-preview"><span class="field-label">开始后创建</span><code>feature/M1/0014-project-merge-split</code></div>
+      <ul class="reasons"><li>先完成任务 0003：确认本地 Git 工作副本为 Project</li><li>先完成任务 0004：ProjectPath 身份、共享根、失联与归档</li><li>先完成任务 0006：Task 看板与原子活动写入</li><li>先完成任务 0009：Task 活动时间线</li></ul>
+      
+    </div>
+      </div>
+    </details>
+  </article><article class="task-card" id="task-0015" data-task="0015" data-status="open" data-milestone="M1" data-type="HITL" data-search="0015 git 分支与工作区变化证据规则 这是产品决定，不是功能实现。基于已落地的 git 只读能力与 0010 的提交证据，由用户确认一张 git 分支／工作区变化到 activityevent 的映射表：哪些变化成立、用什么来源证据证明、能使用什么发生时间、何时只能记“检测到”，以及去重／对象身份规则。结论写入权威文档和必要 adr 后才解锁 0016；不得由实现者自行猜。 m1 hitl open">
+    <details class="task-details">
+      <summary class="task-row">
+        <span class="task-id">0015</span>
+        <span class="task-main">
+          <span class="task-title">Git 分支与工作区变化证据规则</span>
+          <span class="task-meta-mobile">M1 · HITL</span>
+        </span>
+        <span class="type-badge" title="需要人工决定或验收">HITL</span>
+        <span class="task-milestone">M1</span>
+        <span class="criteria-fraction" title="0 / 7 条验收项已完成">0<span>/7</span></span>
+        <span class="status status-open"><i aria-hidden="true"></i>待开始</span>
+        <span class="chevron" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+      </summary>
+      <div class="task-panel">
+        <div class="task-panel-main">
+          <div class="panel-label">What to build</div>
+          <div class="summary-copy"><p>这是产品决定，不是功能实现。基于已落地的 Git 只读能力与 0010 的提交证据，由用户确认一张 Git 分支／工作区变化到 ActivityEvent 的映射表：哪些变化成立、用什么来源证据证明、能使用什么发生时间、何时只能记“检测到”，以及去重／对象身份规则。结论写入权威文档和必要 ADR 后才解锁 0016；不得由实现者自行猜。</p></div>
+          <div class="criteria-heading"><span class="panel-label">Acceptance criteria</span><span class="criteria-count">0 / 7</span></div>
+          <div class="criteria-progress"><span style="width:0%"></span></div>
+          <ol class="criterion-list">
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0015" data-index="0"
+           disabled />
+        <span>明确 V1 要产生的分支／工作区事件类型及边界（例如分支切换、引用新目标、工作区状态变化中哪些在范围内）；不把每次状态字段抖动都当事件。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0015" data-index="1"
+           disabled />
+        <span>对每种变化写明来源证据、事件主体身份、是否存在严格对应的发生时间来源；没有证据时 <code>occurred_at</code> 保持未知或不算变化，不用采集时间填充。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0015" data-index="2"
+           disabled />
+        <span>明确 reflog、提交谱系、目录时间、当前分支字符串等候选证据哪些可采用、哪些不足以证明用户可观察变化或发生时间。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0015" data-index="3"
+           disabled />
+        <span>保持既有约束：首次仅基线，不把未发现解释为删除，成功未变化扫描不产生活动，committer 时间的 Git 提交回填不重开。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0015" data-index="4"
+           disabled />
+        <span>写清去重键／同一变化重复观测、工作区瞬时状态是否持久化，以及回填与实时“检测到”的区分。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0015" data-index="5"
+           disabled />
+        <span>结论落实到 PRD／架构／DATA_MODEL／COLLECTOR 相关权威定义与 ADR；用户确认后才关闭本工单。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0015" data-index="6"
+           disabled />
+        <span>本工单不编写事件采集实现，不扩成 Notifications 或 AI 推断。</span>
+      </label>
+    </li></ol>
+          <div class="detail-foot">
+            <span>Blocked by: <a href="#task-0010">0010</a></span>
+            
+            
+          </div>
+        </div>
+        <div class="action-area">
+      <div class="branch-preview"><span class="field-label">开始后创建</span><code>feature/M1/0015-git-change-evidence-policy</code></div>
+      <ul class="reasons"><li>先完成任务 0010：Git 提交回填与新提交活动</li></ul>
+      
+    </div>
+      </div>
+    </details>
+  </article><article class="task-card" id="task-0016" data-task="0016" data-status="open" data-milestone="M1" data-type="AFK" data-search="0016 git 分支与工作区变化接入 activity 按 0015 已确认的证据映射，实现 git 分支／工作区变化事件，并接入同一 activity 时间线。只记录证据证明的变化；发生时间未知的差异保持未知并呈现“检测到”，首次观测只建基线，未变化或无法判断时不编造活动。 m1 afk open">
+    <details class="task-details">
+      <summary class="task-row">
+        <span class="task-id">0016</span>
+        <span class="task-main">
+          <span class="task-title">Git 分支与工作区变化接入 Activity</span>
+          <span class="task-meta-mobile">M1 · AFK</span>
+        </span>
+        <span class="type-badge" title="可直接实现与测试">AFK</span>
+        <span class="task-milestone">M1</span>
+        <span class="criteria-fraction" title="0 / 7 条验收项已完成">0<span>/7</span></span>
+        <span class="status status-open"><i aria-hidden="true"></i>待开始</span>
+        <span class="chevron" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+      </summary>
+      <div class="task-panel">
+        <div class="task-panel-main">
+          <div class="panel-label">What to build</div>
+          <div class="summary-copy"><p>按 0015 已确认的证据映射，实现 Git 分支／工作区变化事件，并接入同一 Activity 时间线。只记录证据证明的变化；发生时间未知的差异保持未知并呈现“检测到”，首次观测只建基线，未变化或无法判断时不编造活动。</p></div>
+          <div class="criteria-heading"><span class="panel-label">Acceptance criteria</span><span class="criteria-count">0 / 7</span></div>
+          <div class="criteria-progress"><span style="width:0%"></span></div>
+          <ol class="criterion-list">
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0016" data-index="0"
+           disabled />
+        <span>实现范围、对象身份、时间来源与去重完全匹配 0015 的决策表；未获证据支持的状态不强行映射成事件。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0016" data-index="1"
+           disabled />
+        <span>首次扫描建立基线不产生“刚创建／刚切换”的历史；成功但内容未变的扫描只推进确认信息。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0016" data-index="2"
+           disabled />
+        <span>两次成功观测间发生的变化可证明时进入时间线；仅有快照差异而无对应事件时间时 <code>occurred_at</code> 为空并通过检测／确认时间展示。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0016" data-index="3"
+           disabled />
+        <span>缺失一次观测、路径失联、权限不足或格式不支持不推断删除、完成、切换或新事件；恢复后不补造未证明的中间过程。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0016" data-index="4"
+           disabled />
+        <span>可追溯来源为本地 Git 记录；幂等重试不重复事件，批次与游标在失败时回滚，不修改外部 Git 状态。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0016" data-index="5"
+           disabled />
+        <span>时间线按发生日期放置已知时间事件，未知时间另按“检测到”语义呈现；测试覆盖基线、未变化、有证据转换、检测到、缺失与重复扫描。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0016" data-index="6"
+           disabled />
+        <span>不扩展到 AgentSession、GitHub、主动提醒或自动动作。</span>
+      </label>
+    </li></ol>
+          <div class="detail-foot">
+            <span>Blocked by: <a href="#task-0010">0010</a> <a href="#task-0015">0015</a></span>
+            
+            
+          </div>
+        </div>
+        <div class="action-area">
+      <div class="branch-preview"><span class="field-label">开始后创建</span><code>feature/M1/0016-git-branch-worktree-activity</code></div>
+      <ul class="reasons"><li>先完成任务 0010：Git 提交回填与新提交活动</li><li>先完成任务 0015：Git 分支与工作区变化证据规则</li></ul>
+      
+    </div>
+      </div>
+    </details>
+  </article></div>
+    </section>
+<section class="milestone-group" data-group="M2">
+      <div class="group-head"><div class="group-title-wrap"><span class="group-code">M2</span><div><h3 class="group-title">Agent 元数据</h3><p class="group-desc">把已验证的本地会话证据带进同一个工作视角</p></div></div><span class="group-visible">0 / 6 完成</span></div>
+      <div class="task-list"><article class="task-card" id="task-0017" data-task="0017" data-status="open" data-milestone="M2" data-type="AFK" data-search="0017 codex adapter 完整纵向切片 第一个经真实版本验证的 agent 来源：检测本地 codex 的版本与可用性，以只读方式取得允许的会话元数据，把来源明确给出的显式标题、工作目录与时间映射为 agentsession，去重持久化并通过 agents 页面显示。建立每个 provider 独立 source 的运行状态，保持严格 metadata-only，不把本地观察到的内部 schema 当永久契约。 m2 afk open">
+    <details class="task-details">
+      <summary class="task-row">
+        <span class="task-id">0017</span>
+        <span class="task-main">
+          <span class="task-title">Codex Adapter 完整纵向切片</span>
+          <span class="task-meta-mobile">M2 · AFK</span>
+        </span>
+        <span class="type-badge" title="可直接实现与测试">AFK</span>
+        <span class="task-milestone">M2</span>
+        <span class="criteria-fraction" title="0 / 8 条验收项已完成">0<span>/8</span></span>
+        <span class="status status-open"><i aria-hidden="true"></i>待开始</span>
+        <span class="chevron" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+      </summary>
+      <div class="task-panel">
+        <div class="task-panel-main">
+          <div class="panel-label">What to build</div>
+          <div class="summary-copy"><p>第一个经真实版本验证的 Agent 来源：检测本地 Codex 的版本与可用性，以只读方式取得允许的会话元数据，把来源明确给出的显式标题、工作目录与时间映射为 AgentSession，去重持久化并通过 Agents 页面显示。建立每个 Provider 独立 Source 的运行状态，保持严格 metadata-only，不把本地观察到的内部 Schema 当永久契约。</p></div>
+          <div class="criteria-heading"><span class="panel-label">Acceptance criteria</span><span class="criteria-count">0 / 8</span></div>
+          <div class="criteria-progress"><span style="width:0%"></span></div>
+          <ol class="criterion-list">
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0017" data-index="0"
+           disabled />
+        <span>能检测支持范围内的 Codex 版本和只读来源；版本不匹配／来源不可访问报告为相应 Source Health，不以猜测解析。支持范围由已验证版本与 fixture 固定。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0017" data-index="1"
+           disabled />
+        <span>采集使用最小权限只读访问；只在元数据白名单中取需求允许的字段，不读会话正文或工具输出，不生成摘要、不从首条提示或最后回复推断标题。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0017" data-index="2"
+           disabled />
+        <span>显式 Session ID、标题、工作目录、可可靠映射的时间被保存；缺失字段保持空，不编造状态、起止时间或 Project 关联。Provider 的 UNKNOWN 不是失败。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0017" data-index="3"
+           disabled />
+        <span>重复扫描按 provider＋外部 Session ID 幂等，不产生重复 Session；未变化只推进确认信息，成功提交的同步结果／覆盖可追溯。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0017" data-index="4"
+           disabled />
+        <span>Agents 页面按 Provider 列出真实已同步 Session 与来源，显示最近成功确认、Source Health、同步结果和鲜度且不互相覆盖；无数据与不可用分别表达。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0017" data-index="5"
+           disabled />
+        <span>Codex 的 Source 有唯一运行实例并由 Source 持有 enabled 与健康；代码不针对页面堆特例，核心可与后续 Adapter 复用。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0017" data-index="6"
+           disabled />
+        <span>脱敏 fixture 与解析／去重／不支持版本测试包含正文和工具输出探针：确认它们没有进入数据库、日志或 UI；不提交真实 Token、个人数据或完整对话。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0017" data-index="7"
+           disabled />
+        <span>首次采集只建立基线，不生成历史活动；本工单不实现 Project 关联确认 UI（0018）或状态变化事件（0019）。</span>
+      </label>
+    </li></ol>
+          <div class="detail-foot">
+            <span>Blocked by: <a href="#task-0003">0003</a> <a href="#task-0011">0011</a></span>
+            
+            
+          </div>
+        </div>
+        <div class="action-area">
+      <div class="branch-preview"><span class="field-label">开始后创建</span><code>feature/M2/0017-codex-agent-metadata-slice</code></div>
+      <ul class="reasons"><li>先完成任务 0003：确认本地 Git 工作副本为 Project</li><li>先完成任务 0011：Source 健康、同步结果、覆盖与鲜度</li></ul>
+      
+    </div>
+      </div>
+    </details>
+  </article><article class="task-card" id="task-0018" data-task="0018" data-status="open" data-milestone="M2" data-type="AFK" data-search="0018 agentsession 项目关联与歧义确认 用来源明确提供的工作目录与用户已确认的 projectpath 作匹配：精确命中或唯一归属于一个已确认根目录时可以自动关联 session 到那个 project；命中多个 project 或只能从共享 git 仓库弱推断时显示候选，由用户选定一个或保持未关联。agentsession 最多直接归属一个 project；projectpath 可由多个 project 显式共享不改变此规则。 m2 afk open">
+    <details class="task-details">
+      <summary class="task-row">
+        <span class="task-id">0018</span>
+        <span class="task-main">
+          <span class="task-title">AgentSession 项目关联与歧义确认</span>
+          <span class="task-meta-mobile">M2 · AFK</span>
+        </span>
+        <span class="type-badge" title="可直接实现与测试">AFK</span>
+        <span class="task-milestone">M2</span>
+        <span class="criteria-fraction" title="0 / 7 条验收项已完成">0<span>/7</span></span>
+        <span class="status status-open"><i aria-hidden="true"></i>待开始</span>
+        <span class="chevron" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+      </summary>
+      <div class="task-panel">
+        <div class="task-panel-main">
+          <div class="panel-label">What to build</div>
+          <div class="summary-copy"><p>用来源明确提供的工作目录与用户已确认的 ProjectPath 作匹配：精确命中或唯一归属于一个已确认根目录时可以自动关联 Session 到那个 Project；命中多个 Project 或只能从共享 Git 仓库弱推断时显示候选，由用户选定一个或保持未关联。AgentSession 最多直接归属一个 Project；ProjectPath 可由多个 Project 显式共享不改变此规则。</p></div>
+          <div class="criteria-heading"><span class="panel-label">Acceptance criteria</span><span class="criteria-count">0 / 7</span></div>
+          <div class="criteria-progress"><span style="width:0%"></span></div>
+          <ol class="criterion-list">
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0018" data-index="0"
+           disabled />
+        <span>精确 Path 命中唯一归属时能自动关联；唯一祖先命中（例如 monorepo 子目录属于唯一已确认根）可建立关联。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0018" data-index="1"
+           disabled />
+        <span>路径属于多个 Project、共享 common Git dir、没有唯一祖先或其他弱证据时绝不自动选择，显示可确认候选让用户选一个或保持未关联。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0018" data-index="2"
+           disabled />
+        <span>monorepo 子目录不创建新 ProjectPath；工作目录缺失不猜测，保持未关联。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0018" data-index="3"
+           disabled />
+        <span>用户可以修正不合意的机械关联或为未关联 Session 选一个有权限的 Project；Session 的直接归属始终至多一个。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0018" data-index="4"
+           disabled />
+        <span>路径暂时不可访问、Project 归档或 Project 经非破坏性合并后不回退成猜测；合并后的历史保留与别名遵循 0014，不删除 Session。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0018" data-index="5"
+           disabled />
+        <span>关联是 DevDesk 内部元数据，不修改 Agent 源或外部项目；匹配测试覆盖普通路径、大小写／符号链接、唯一祖先、共享根、worktree 与多候选。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0018" data-index="6"
+           disabled />
+        <span>UI 能区分“自动关联”“候选待确认”“用户确认”“未关联”，不把候选当事实。</span>
+      </label>
+    </li></ol>
+          <div class="detail-foot">
+            <span>Blocked by: <a href="#task-0004">0004</a> <a href="#task-0017">0017</a></span>
+            
+            
+          </div>
+        </div>
+        <div class="action-area">
+      <div class="branch-preview"><span class="field-label">开始后创建</span><code>feature/M2/0018-agent-session-project-association</code></div>
+      <ul class="reasons"><li>先完成任务 0004：ProjectPath 身份、共享根、失联与归档</li><li>先完成任务 0017：Codex Adapter 完整纵向切片</li></ul>
+      
+    </div>
+      </div>
+    </details>
+  </article><article class="task-card" id="task-0019" data-task="0019" data-status="open" data-milestone="M2" data-type="AFK" data-search="0019 agentsession 状态与 activity 证据 对每个已验证 provider 以脱敏样本和测试固定原生状态到 `active`、`completed`、`failed`、`unknown` 的映射；在 agents 页面展示最近可靠观察，并把有证据的真实状态转换写入统一 activity。状态与新鲜度叠加分离，完成不是终态，无法证明的变化不产生。 m2 afk open">
+    <details class="task-details">
+      <summary class="task-row">
+        <span class="task-id">0019</span>
+        <span class="task-main">
+          <span class="task-title">AgentSession 状态与 Activity 证据</span>
+          <span class="task-meta-mobile">M2 · AFK</span>
+        </span>
+        <span class="type-badge" title="可直接实现与测试">AFK</span>
+        <span class="task-milestone">M2</span>
+        <span class="criteria-fraction" title="0 / 7 条验收项已完成">0<span>/7</span></span>
+        <span class="status status-open"><i aria-hidden="true"></i>待开始</span>
+        <span class="chevron" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+      </summary>
+      <div class="task-panel">
+        <div class="task-panel-main">
+          <div class="panel-label">What to build</div>
+          <div class="summary-copy"><p>对每个已验证 Provider 以脱敏样本和测试固定原生状态到 <code>ACTIVE</code>、<code>COMPLETED</code>、<code>FAILED</code>、<code>UNKNOWN</code> 的映射；在 Agents 页面展示最近可靠观察，并把有证据的真实状态转换写入统一 Activity。状态与新鲜度叠加分离，完成不是终态，无法证明的变化不产生。</p></div>
+          <div class="criteria-heading"><span class="panel-label">Acceptance criteria</span><span class="criteria-count">0 / 7</span></div>
+          <div class="criteria-progress"><span style="width:0%"></span></div>
+          <ol class="criterion-list">
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0019" data-index="0"
+           disabled />
+        <span>每 Provider 的映射表／fixture 由真实受支持版本证据固定；<code>FAILED</code> 只在来源明确表达失败时出现，<code>UNKNOWN</code> 不等于失败，缺失状态保持 <code>UNKNOWN</code>。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0019" data-index="1"
+           disabled />
+        <span>标准 AgentSession 状态只取恒定四值，不保存空值作为另一种状态；不从静默、耗时、文件缺失或名称推断完成／失败／启动。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0019" data-index="2"
+           disabled />
+        <span>来源可靠证明同一 Session 从 <code>COMPLETED</code> 恢复运行时可以重新显示 <code>ACTIVE</code>；重复完成不被强制阻止，但只有证明真实状态转换才生成对应活动。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0019" data-index="3"
+           disabled />
+        <span>首次采集建立基线，不把存量 Session 全标记为刚刚开始／完成；未变化扫描不重复生成事件；事件有身份、去重与批次失败回滚。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0019" data-index="4"
+           disabled />
+        <span>采集失败、来源不可达或数据过期单独标记；保留上次可靠状态，不改写为 UNKNOWN；状态未知与数据新鲜度可同时正确显示。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0019" data-index="5"
+           disabled />
+        <span>Activity 复用时间线并能区分已知发生时间与仅检测到；历史不因后续状态改变而重写。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0019" data-index="6"
+           disabled />
+        <span>测试覆盖四态、非法映射拒绝、失败≠未知、完成→恢复→再完成、初次导入、未变化、无证据标签变化与数据过期。</span>
+      </label>
+    </li></ol>
+          <div class="detail-foot">
+            <span>Blocked by: <a href="#task-0009">0009</a> <a href="#task-0017">0017</a></span>
+            
+            
+          </div>
+        </div>
+        <div class="action-area">
+      <div class="branch-preview"><span class="field-label">开始后创建</span><code>feature/M2/0019-agent-session-status-activity</code></div>
+      <ul class="reasons"><li>先完成任务 0009：Task 活动时间线</li><li>先完成任务 0017：Codex Adapter 完整纵向切片</li></ul>
+      
+    </div>
+      </div>
+    </details>
+  </article><article class="task-card" id="task-0020" data-task="0020" data-status="open" data-milestone="M2" data-type="AFK" data-search="0020 tasklink 到 agentsession 用户可在 task 与一个已同步 agentsession 之间建立或解除 tasklink，链接以 devdesk 内部对象身份为准，可跨 project 并显示目标归属。目标之后不可用或缺失时保留链接并明确标为不可用；链接不意味着 task 和 session 状态联动。它是共享 tasklink 能力的第一个目标类型。 m2 afk open">
+    <details class="task-details">
+      <summary class="task-row">
+        <span class="task-id">0020</span>
+        <span class="task-main">
+          <span class="task-title">TaskLink 到 AgentSession</span>
+          <span class="task-meta-mobile">M2 · AFK</span>
+        </span>
+        <span class="type-badge" title="可直接实现与测试">AFK</span>
+        <span class="task-milestone">M2</span>
+        <span class="criteria-fraction" title="0 / 7 条验收项已完成">0<span>/7</span></span>
+        <span class="status status-open"><i aria-hidden="true"></i>待开始</span>
+        <span class="chevron" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+      </summary>
+      <div class="task-panel">
+        <div class="task-panel-main">
+          <div class="panel-label">What to build</div>
+          <div class="summary-copy"><p>用户可在 Task 与一个已同步 AgentSession 之间建立或解除 TaskLink，链接以 DevDesk 内部对象身份为准，可跨 Project 并显示目标归属。目标之后不可用或缺失时保留链接并明确标为不可用；链接不意味着 Task 和 Session 状态联动。它是共享 TaskLink 能力的第一个目标类型。</p></div>
+          <div class="criteria-heading"><span class="panel-label">Acceptance criteria</span><span class="criteria-count">0 / 7</span></div>
+          <div class="criteria-progress"><span style="width:0%"></span></div>
+          <ol class="criterion-list">
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0020" data-index="0"
+           disabled />
+        <span>用户可从 Task 详情选择真实存在的 AgentSession 建立链接、查看与解除；重复同目标建立幂等，不生成重复链接。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0020" data-index="1"
+           disabled />
+        <span>目标按内部对象身份引用，不按标题、路径、时间或外部显示名匹配；允许跨 Project 并显示目标所属 Project。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0020" data-index="2"
+           disabled />
+        <span>取消 Project 关联、来源暂时不可用、Session 从来源缺失或授权收回时链接仍存在并显示不可用／目标缺失，不静默删链接、不据此推断 Task 完成。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0020" data-index="3"
+           disabled />
+        <span>Task 逻辑删除时其链接随 Task 默认隐藏，恢复后保留原链接；目标自身隐藏或不可用与 Task 被删除分开表达。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0020" data-index="4"
+           disabled />
+        <span>链接本身不改写 Activity 发生时间、不自动改变 Task 状态，也不产生自动外部写入。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0020" data-index="5"
+           disabled />
+        <span>本工单只接受 AgentSession 目标；为 GitHub PR／Issue 扩展留出受约束的稳定身份模型，不提前加入 Branch 或其他可变名称链接。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0020" data-index="6"
+           disabled />
+        <span>创建／解除／级联视图边界与不可用展示有测试，且查询遵守不直接访问 DB 的分层。</span>
+      </label>
+    </li></ol>
+          <div class="detail-foot">
+            <span>Blocked by: <a href="#task-0006">0006</a> <a href="#task-0008">0008</a> <a href="#task-0017">0017</a></span>
+            
+            
+          </div>
+        </div>
+        <div class="action-area">
+      <div class="branch-preview"><span class="field-label">开始后创建</span><code>feature/M2/0020-task-link-agent-session</code></div>
+      <ul class="reasons"><li>先完成任务 0006：Task 看板与原子活动写入</li><li>先完成任务 0008：Task 逻辑删除、恢复与历史保留</li><li>先完成任务 0017：Codex Adapter 完整纵向切片</li></ul>
+      
+    </div>
+      </div>
+    </details>
+  </article><article class="task-card" id="task-0021" data-task="0021" data-status="open" data-milestone="M2" data-type="AFK" data-search="0021 opencode adapter 将第二个已验证的 agent 来源 opencode 接到现有 adapter 核心、source 状态、agents 页面、项目关联与 activity 链路。按其实际本地数据模式和受支持版本使用只读连接／适合活动 wal 的一致性读取，只取元数据白名单，不用未知 schema 推断状态或内容。 m2 afk open">
+    <details class="task-details">
+      <summary class="task-row">
+        <span class="task-id">0021</span>
+        <span class="task-main">
+          <span class="task-title">OpenCode Adapter</span>
+          <span class="task-meta-mobile">M2 · AFK</span>
+        </span>
+        <span class="type-badge" title="可直接实现与测试">AFK</span>
+        <span class="task-milestone">M2</span>
+        <span class="criteria-fraction" title="0 / 7 条验收项已完成">0<span>/7</span></span>
+        <span class="status status-open"><i aria-hidden="true"></i>待开始</span>
+        <span class="chevron" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+      </summary>
+      <div class="task-panel">
+        <div class="task-panel-main">
+          <div class="panel-label">What to build</div>
+          <div class="summary-copy"><p>将第二个已验证的 Agent 来源 OpenCode 接到现有 Adapter 核心、Source 状态、Agents 页面、项目关联与 Activity 链路。按其实际本地数据模式和受支持版本使用只读连接／适合活动 WAL 的一致性读取，只取元数据白名单，不用未知 Schema 推断状态或内容。</p></div>
+          <div class="criteria-heading"><span class="panel-label">Acceptance criteria</span><span class="criteria-count">0 / 7</span></div>
+          <div class="criteria-progress"><span style="width:0%"></span></div>
+          <ol class="criterion-list">
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0021" data-index="0"
+           disabled />
+        <span>对实际安装版本建立探测与支持矩阵；只读打开本地数据库（正确处理 live WAL，不能仅复制主文件后当完整数据），不写入源库或运行迁移。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0021" data-index="1"
+           disabled />
+        <span>采集只查询经过验证的元数据白名单与必要关联，不查消息／内容表，不保存正文、工具输出、摘要或推断标题。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0021" data-index="2"
+           disabled />
+        <span>标准 Session 身份／标题／工作目录／时间按验证样本映射；缺失和不可靠语义保持为空或 UNKNOWN，不把内部忙碌／空闲字段未经证明就解释成完成或失败。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0021" data-index="3"
+           disabled />
+        <span>若存在可验证生命周期证据，加入已固定映射与真实转换活动测试；无可靠证据则如实返回 UNKNOWN，不强行凑状态。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0021" data-index="4"
+           disabled />
+        <span>复用唯一 Source 的运行状态、幂等、批次事务与鲜度；不新增重复 Provider 开关。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0021" data-index="5"
+           disabled />
+        <span>复用 Agents 列表、项目关联／歧义确认与 TaskLink，不添加 UI Provider 特判；合成脱敏 fixture 覆盖多个来源版本、缺失字段、损坏／截断记录和大记录。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0021" data-index="6"
+           disabled />
+        <span>首次同步只建基线；重复扫描、增量更新、版本不支持、数据库锁与只读失败均不污染其他来源。</span>
+      </label>
+    </li></ol>
+          <div class="detail-foot">
+            <span>Blocked by: <a href="#task-0017">0017</a> <a href="#task-0018">0018</a> <a href="#task-0019">0019</a></span>
+            
+            
+          </div>
+        </div>
+        <div class="action-area">
+      <div class="branch-preview"><span class="field-label">开始后创建</span><code>feature/M2/0021-opencode-adapter</code></div>
+      <ul class="reasons"><li>先完成任务 0017：Codex Adapter 完整纵向切片</li><li>先完成任务 0018：AgentSession 项目关联与歧义确认</li><li>先完成任务 0019：AgentSession 状态与 Activity 证据</li></ul>
+      
+    </div>
+      </div>
+    </details>
+  </article><article class="task-card" id="task-0022" data-task="0022" data-status="open" data-milestone="M2" data-type="AFK" data-search="0022 claude code adapter 将第三个已验证的 agent 来源 claude code 接到共用的 metadata-only 核心与现有 agents／project／activity 体验。其记录可能把元数据与消息／工具内容交织；只提取来源明确给出的元数据、显式标题和引用，任何必须瞬时解码的正文立即丢弃，绝不保留、记录或展示。 m2 afk open">
+    <details class="task-details">
+      <summary class="task-row">
+        <span class="task-id">0022</span>
+        <span class="task-main">
+          <span class="task-title">Claude Code Adapter</span>
+          <span class="task-meta-mobile">M2 · AFK</span>
+        </span>
+        <span class="type-badge" title="可直接实现与测试">AFK</span>
+        <span class="task-milestone">M2</span>
+        <span class="criteria-fraction" title="0 / 7 条验收项已完成">0<span>/7</span></span>
+        <span class="status status-open"><i aria-hidden="true"></i>待开始</span>
+        <span class="chevron" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+      </summary>
+      <div class="task-panel">
+        <div class="task-panel-main">
+          <div class="panel-label">What to build</div>
+          <div class="summary-copy"><p>将第三个已验证的 Agent 来源 Claude Code 接到共用的 metadata-only 核心与现有 Agents／Project／Activity 体验。其记录可能把元数据与消息／工具内容交织；只提取来源明确给出的元数据、显式标题和引用，任何必须瞬时解码的正文立即丢弃，绝不保留、记录或展示。</p></div>
+          <div class="criteria-heading"><span class="panel-label">Acceptance criteria</span><span class="criteria-count">0 / 7</span></div>
+          <div class="criteria-progress"><span style="width:0%"></span></div>
+          <ol class="criterion-list">
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0022" data-index="0"
+           disabled />
+        <span>识别受支持的本地记录版本与位置；未知版本／结构不猜测映射，报告 Source Health 原因，其他 Provider 不受影响。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0022" data-index="1"
+           disabled />
+        <span>以最小读取范围摄取元数据；如解析正文与元数据交织的记录，只保留允许字段和立即丢弃的正文处理，不写日志／数据库／UI；可用部分扫描时优先降低暴露。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0022" data-index="2"
+           disabled />
+        <span>稳定 Session 标识按来源验证去重；时间字段区分内容时间与 DevDesk 采集确认时间，缺失保持空，不根据文件名或首条内容推断标题。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0022" data-index="3"
+           disabled />
+        <span>只有来源显式可验证的状态才映射到标准四值，否则 UNKNOWN；不从会话结束记录、时间或缺失推断完成／失败，模拟 fixture 证明真实转换规则。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0022" data-index="4"
+           disabled />
+        <span>复用 Source 实例状态、Agents 列表、Project 关联／歧义确认与 TaskLink；不为 Claude Code 加页面特判。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0022" data-index="5"
+           disabled />
+        <span>脱敏合成 fixture 覆盖多版本、缺失标题／工作目录／状态、损坏／截断行及包含正文探针；证明探针值不进入数据库、日志、UI。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0022" data-index="6"
+           disabled />
+        <span>幂等、增量、失败批次回滚与首次无活动均符合共用约定；不把 DSH 或其他未验证来源一并扩展。</span>
+      </label>
+    </li></ol>
+          <div class="detail-foot">
+            <span>Blocked by: <a href="#task-0021">0021</a></span>
+            
+            
+          </div>
+        </div>
+        <div class="action-area">
+      <div class="branch-preview"><span class="field-label">开始后创建</span><code>feature/M2/0022-claude-code-adapter</code></div>
+      <ul class="reasons"><li>先完成任务 0021：OpenCode Adapter</li></ul>
+      
+    </div>
+      </div>
+    </details>
+  </article></div>
+    </section>
+<section class="milestone-group" data-group="M3">
+      <div class="group-head"><div class="group-title-wrap"><span class="group-code">M3</span><div><h3 class="group-title">GitHub 只读</h3><p class="group-desc">只读、可追溯地看用户选定仓库的协作状态</p></div></div><span class="group-visible">0 / 9 完成</span></div>
+      <div class="task-list"><article class="task-card" id="task-0023" data-task="0023" data-status="open" data-milestone="M3" data-type="HITL" data-search="0023 github app 最小只读权限与测试仓库前置 这是外部配置与权限确认，不是软件实现。由用户在 github.com 准备一个供 devdesk 使用的 github app，启用 device flow，确定只读 repo／pr／issue 所需的最小权限，并提供只安装到专用测试仓库的授权环境。产出供 0024 使用的非秘密配置和已验证权限清单；不能把私钥、client secret 或访问令牌写入仓库或工单。 m3 hitl open">
+    <details class="task-details">
+      <summary class="task-row">
+        <span class="task-id">0023</span>
+        <span class="task-main">
+          <span class="task-title">GitHub App 最小只读权限与测试仓库前置</span>
+          <span class="task-meta-mobile">M3 · HITL</span>
+        </span>
+        <span class="type-badge" title="需要人工决定或验收">HITL</span>
+        <span class="task-milestone">M3</span>
+        <span class="criteria-fraction" title="0 / 6 条验收项已完成">0<span>/6</span></span>
+        <span class="status status-open"><i aria-hidden="true"></i>待开始</span>
+        <span class="chevron" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+      </summary>
+      <div class="task-panel">
+        <div class="task-panel-main">
+          <div class="panel-label">What to build</div>
+          <div class="summary-copy"><p>这是外部配置与权限确认，不是软件实现。由用户在 github.com 准备一个供 DevDesk 使用的 GitHub App，启用 device flow，确定只读 Repo／PR／Issue 所需的最小权限，并提供只安装到专用测试仓库的授权环境。产出供 0024 使用的非秘密配置和已验证权限清单；不能把私钥、client secret 或访问令牌写入仓库或工单。</p></div>
+          <div class="criteria-heading"><span class="panel-label">Acceptance criteria</span><span class="criteria-count">0 / 6</span></div>
+          <div class="criteria-progress"><span style="width:0%"></span></div>
+          <ol class="criterion-list">
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0023" data-index="0"
+           disabled />
+        <span>GitHub App 已在 <code>github.com</code> 注册并启用 device flow；V1 不准备 OAuth App 宽泛 scope 路径、手填 PAT 或 GitHub Enterprise Server。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0023" data-index="1"
+           disabled />
+        <span>权限严格限定为读取所选仓库 Repo、PR、Issue 所需的只读集合；逐项记录权限名称、读取对象和 API 验证依据，不授予写权限或多余账户范围。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0023" data-index="2"
+           disabled />
+        <span>准备的授权／安装仅覆盖用于验证的测试仓库，不用生产敏感仓库作默认测试对象。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0023" data-index="3"
+           disabled />
+        <span>向实现交付非秘密的 App 标识与配置位置；client secret、私钥、令牌不经工单、文档或普通数据库传递。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0023" data-index="4"
+           disabled />
+        <span>记录撤销及重新授权的预期操作；确认后续测试可以使用该 App，真实令牌联调交给 0024 与 0035。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0023" data-index="5"
+           disabled />
+        <span>若实现发现某项只读 API 需要额外权限，先回写说明并让用户确认，不能默默扩大权限。</span>
+      </label>
+    </li></ol>
+          <div class="detail-foot">
+            <span>Blocked by: 无</span>
+            
+            
+          </div>
+        </div>
+        <div class="action-area">
+      <div class="branch-preview"><span class="field-label">开始后创建</span><code>feature/M3/0023-github-app-readonly-prerequisites</code></div>
+      
+      
+    </div>
+      </div>
+    </details>
+  </article><article class="task-card" id="task-0024" data-task="0024" data-status="open" data-milestone="M3" data-type="AFK" data-search="0024 github device flow、令牌刷新与撤销 仅针对 `github.com` 的单个已连接账号，提供 github app 的 device flow 授权和完整凭据生命周期：显示配对码与状态，获取短时 user access token 与 refresh token，只在操作系统安全凭据存储保存，按需刷新，支持本机撤销／清除并报告可理解的授权失效。它形成用户可见的连接状态和 github source 的运行基础。 m3 afk open">
+    <details class="task-details">
+      <summary class="task-row">
+        <span class="task-id">0024</span>
+        <span class="task-main">
+          <span class="task-title">GitHub device flow、令牌刷新与撤销</span>
+          <span class="task-meta-mobile">M3 · AFK</span>
+        </span>
+        <span class="type-badge" title="可直接实现与测试">AFK</span>
+        <span class="task-milestone">M3</span>
+        <span class="criteria-fraction" title="0 / 7 条验收项已完成">0<span>/7</span></span>
+        <span class="status status-open"><i aria-hidden="true"></i>待开始</span>
+        <span class="chevron" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+      </summary>
+      <div class="task-panel">
+        <div class="task-panel-main">
+          <div class="panel-label">What to build</div>
+          <div class="summary-copy"><p>仅针对 <code>github.com</code> 的单个已连接账号，提供 GitHub App 的 device flow 授权和完整凭据生命周期：显示配对码与状态，获取短时 user access token 与 refresh token，只在操作系统安全凭据存储保存，按需刷新，支持本机撤销／清除并报告可理解的授权失效。它形成用户可见的连接状态和 GitHub Source 的运行基础。</p></div>
+          <div class="criteria-heading"><span class="panel-label">Acceptance criteria</span><span class="criteria-count">0 / 7</span></div>
+          <div class="criteria-progress"><span style="width:0%"></span></div>
+          <ol class="criterion-list">
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0024" data-index="0"
+           disabled />
+        <span>用户从设置发起 device flow，看到一次性配对码、有效期／状态与取消；只有实际成功后才标记已连接，并限制为一个已连接 GitHub 账号。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0024" data-index="1"
+           disabled />
+        <span>不使用 OAuth App 宽泛 scope、手填 PAT 或第二个账号作为回退；仅请求已验证的最小只读权限，可撤销。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0024" data-index="2"
+           disabled />
+        <span>token／refresh token 只进入操作系统安全凭据库；数据库、配置、日志、UI 不含令牌明文，仅存可引用身份或必要元数据。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0024" data-index="3"
+           disabled />
+        <span>短时 user token 过期可用刷新流程恢复；刷新／轮换后不留下旧有效凭据；无法刷新时停止同步并显示重新授权，不无限重试。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0024" data-index="4"
+           disabled />
+        <span>撤销授权／清除本地凭据后停止同步、移除或失效本地凭据并保留历史快照；提示可恢复状态而不泄密。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0024" data-index="5"
+           disabled />
+        <span>凭据缺失、过期、撤销、权限不足与网络错误的 Sync Result／Source Health 区分正确；限流或普通请求失败不是“授权失效”。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0024" data-index="6"
+           disabled />
+        <span>用模拟授权服务器／可注入时钟测试配对过期、拒绝、成功、刷新、撤销和脱敏；不依赖真实账号或真实令牌做自动测试。</span>
+      </label>
+    </li></ol>
+          <div class="detail-foot">
+            <span>Blocked by: <a href="#task-0011">0011</a> <a href="#task-0023">0023</a></span>
+            
+            
+          </div>
+        </div>
+        <div class="action-area">
+      <div class="branch-preview"><span class="field-label">开始后创建</span><code>feature/M3/0024-github-device-flow-token-lifecycle</code></div>
+      <ul class="reasons"><li>先完成任务 0011：Source 健康、同步结果、覆盖与鲜度</li><li>先完成任务 0023：GitHub App 最小只读权限与测试仓库前置</li></ul>
+      
+    </div>
+      </div>
+    </details>
+  </article><article class="task-card" id="task-0025" data-task="0025" data-status="open" data-milestone="M3" data-type="AFK" data-search="0025 由用户选择要同步的 github 仓库 授权连接之后，让用户明确选择希望 devdesk 采集的 github 仓库；app 只安装／授权到用户选择的仓库。授权可见范围不等于采集范围：不自动把 token 能看见的全部仓库加入同步，也不以扫描后静默扩充清单。 m3 afk open">
+    <details class="task-details">
+      <summary class="task-row">
+        <span class="task-id">0025</span>
+        <span class="task-main">
+          <span class="task-title">由用户选择要同步的 GitHub 仓库</span>
+          <span class="task-meta-mobile">M3 · AFK</span>
+        </span>
+        <span class="type-badge" title="可直接实现与测试">AFK</span>
+        <span class="task-milestone">M3</span>
+        <span class="criteria-fraction" title="0 / 6 条验收项已完成">0<span>/6</span></span>
+        <span class="status status-open"><i aria-hidden="true"></i>待开始</span>
+        <span class="chevron" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+      </summary>
+      <div class="task-panel">
+        <div class="task-panel-main">
+          <div class="panel-label">What to build</div>
+          <div class="summary-copy"><p>授权连接之后，让用户明确选择希望 DevDesk 采集的 GitHub 仓库；App 只安装／授权到用户选择的仓库。授权可见范围不等于采集范围：不自动把 token 能看见的全部仓库加入同步，也不以扫描后静默扩充清单。</p></div>
+          <div class="criteria-heading"><span class="panel-label">Acceptance criteria</span><span class="criteria-count">0 / 6</span></div>
+          <div class="criteria-progress"><span style="width:0%"></span></div>
+          <ol class="criterion-list">
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0025" data-index="0"
+           disabled />
+        <span>用户可查看可选择的仓库并逐个／批量加入同步范围，选择由明确操作产生；初始集合为空，不因 token 可见就自动导入。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0025" data-index="1"
+           disabled />
+        <span>只对已安装 App 且被用户选中的仓库建立同步目标；可见但未选中的仓库不进入后续 Repo／PR／Issue 同步计划。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0025" data-index="2"
+           disabled />
+        <span>可移除某个同步范围，之后不再调度该仓库；移除范围不物理删除已保存历史，再选回来可幂等接续。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0025" data-index="3"
+           disabled />
+        <span>授权或安装失败、组织审批待定、仓库不可访问时显示真实原因与可恢复动作，不偷偷改用其他凭据。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0025" data-index="4"
+           disabled />
+        <span>选择／取消与账号连接状态关联明确；不能在已撤销／断开账号后继续后台同步。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0025" data-index="5"
+           disabled />
+        <span>不在此工单实现 Pull Request、Issue 或 Repo 内容同步，但所选范围应可供 0026–0029 使用；测试覆盖显式选择、空初始集、取消与重选。</span>
+      </label>
+    </li></ol>
+          <div class="detail-foot">
+            <span>Blocked by: <a href="#task-0024">0024</a></span>
+            
+            
+          </div>
+        </div>
+        <div class="action-area">
+      <div class="branch-preview"><span class="field-label">开始后创建</span><code>feature/M3/0025-select-github-sync-repositories</code></div>
+      <ul class="reasons"><li>先完成任务 0024：GitHub device flow、令牌刷新与撤销</li></ul>
+      
+    </div>
+      </div>
+    </details>
+  </article><article class="task-card" id="task-0026" data-task="0026" data-status="open" data-milestone="M3" data-type="AFK" data-search="0026 githubrepo 基础同步与稳定身份 只对用户选择的仓库，以只读 github api 同步 githubrepo 基础快照到列表／详情，并让它在改名、转移、不同 remote url 形式下保持同一个稳定身份。处理分页、条件请求／增量、限流与部分失败；它是后续 pr、issue、projectrepo 匹配与 activity 的远程仓库事实源。 m3 afk open">
+    <details class="task-details">
+      <summary class="task-row">
+        <span class="task-id">0026</span>
+        <span class="task-main">
+          <span class="task-title">GitHubRepo 基础同步与稳定身份</span>
+          <span class="task-meta-mobile">M3 · AFK</span>
+        </span>
+        <span class="type-badge" title="可直接实现与测试">AFK</span>
+        <span class="task-milestone">M3</span>
+        <span class="criteria-fraction" title="0 / 7 条验收项已完成">0<span>/7</span></span>
+        <span class="status status-open"><i aria-hidden="true"></i>待开始</span>
+        <span class="chevron" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+      </summary>
+      <div class="task-panel">
+        <div class="task-panel-main">
+          <div class="panel-label">What to build</div>
+          <div class="summary-copy"><p>只对用户选择的仓库，以只读 GitHub API 同步 GitHubRepo 基础快照到列表／详情，并让它在改名、转移、不同 remote URL 形式下保持同一个稳定身份。处理分页、条件请求／增量、限流与部分失败；它是后续 PR、Issue、ProjectRepo 匹配与 Activity 的远程仓库事实源。</p></div>
+          <div class="criteria-heading"><span class="panel-label">Acceptance criteria</span><span class="criteria-count">0 / 7</span></div>
+          <div class="criteria-progress"><span style="width:0%"></span></div>
+          <ol class="criterion-list">
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0026" data-index="0"
+           disabled />
+        <span>GitHubRepo 以 GitHub 外部 Repository ID 为稳定身份，保留当前 owner/name、URL、可见性等所需只读元数据；number／短名不充当全局身份。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0026" data-index="1"
+           disabled />
+        <span>仓库改名或转移后，同一外部 ID 更新当前展示与 URL，不创建重复 GitHubRepo；SSH 与 HTTPS URL 差异不产生新对象。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0026" data-index="2"
+           disabled />
+        <span>只采集 0025 选中的仓库，并遵守只读 API 和最小权限；不存在建库、改设置、Issue／PR／Review 写入或触发 Workflow 的入口。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0026" data-index="3"
+           disabled />
+        <span>单次同步支持分页、ETag／条件请求或等价增量，遵守限流与重试上限；显式记录成功／部分失败与覆盖范围，游标只在成功批次后前进。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0026" data-index="4"
+           disabled />
+        <span>失败或部分分页不覆盖上次成功快照，不刷新未覆盖范围的确认时间；重试幂等，不重复快照或活动。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0026" data-index="5"
+           disabled />
+        <span>首次发现只建立基线，不把首次导入的旧仓库当“刚刚创建／更新”的活动；通用 updated_at 不作事件时间。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0026" data-index="6"
+           disabled />
+        <span>GitHubRepo 页面能显示真实列表／详情、同步诊断与空／错误／部分状态；不泄露令牌或加入评审信息。</span>
+      </label>
+    </li></ol>
+          <div class="detail-foot">
+            <span>Blocked by: <a href="#task-0025">0025</a></span>
+            
+            
+          </div>
+        </div>
+        <div class="action-area">
+      <div class="branch-preview"><span class="field-label">开始后创建</span><code>feature/M3/0026-github-repo-sync</code></div>
+      <ul class="reasons"><li>先完成任务 0025：由用户选择要同步的 GitHub 仓库</li></ul>
+      
+    </div>
+      </div>
+    </details>
+  </article><article class="task-card" id="task-0027" data-task="0027" data-status="open" data-milestone="M3" data-type="AFK" data-search="0027 projectrepo 与 githubrepo 匹配和确认 让用户已确认的 projectrepo 关联与稳定身份 githubrepo 建立明确关系：从本地 git remote 观察和规范化 url 提候选，由用户确认正确匹配。不同 url 形式、改名或转移仍指向同一 githubrepo，不因字符串变化产生重复关联，也不自动把 project 与仓库身份合并。 m3 afk open">
+    <details class="task-details">
+      <summary class="task-row">
+        <span class="task-id">0027</span>
+        <span class="task-main">
+          <span class="task-title">ProjectRepo 与 GitHubRepo 匹配和确认</span>
+          <span class="task-meta-mobile">M3 · AFK</span>
+        </span>
+        <span class="type-badge" title="可直接实现与测试">AFK</span>
+        <span class="task-milestone">M3</span>
+        <span class="criteria-fraction" title="0 / 7 条验收项已完成">0<span>/7</span></span>
+        <span class="status status-open"><i aria-hidden="true"></i>待开始</span>
+        <span class="chevron" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+      </summary>
+      <div class="task-panel">
+        <div class="task-panel-main">
+          <div class="panel-label">What to build</div>
+          <div class="summary-copy"><p>让用户已确认的 ProjectRepo 关联与稳定身份 GitHubRepo 建立明确关系：从本地 Git remote 观察和规范化 URL 提候选，由用户确认正确匹配。不同 URL 形式、改名或转移仍指向同一 GitHubRepo，不因字符串变化产生重复关联，也不自动把 Project 与仓库身份合并。</p></div>
+          <div class="criteria-heading"><span class="panel-label">Acceptance criteria</span><span class="criteria-count">0 / 7</span></div>
+          <div class="criteria-progress"><span style="width:0%"></span></div>
+          <ol class="criterion-list">
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0027" data-index="0"
+           disabled />
+        <span>候选由本地观察到的 remote 与已同步 GitHubRepo 的规范化 URL 匹配产生，明确标注为候选，不把 URL 字符串相等当作正式身份。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0027" data-index="1"
+           disabled />
+        <span>用户能确认／修正 ProjectRepo ↔ GitHubRepo 关系；一个 GitHubRepo 可由多个 ProjectRepo／不同 Project 合法关联，不限制为独占。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0027" data-index="2"
+           disabled />
+        <span>外部 Repository ID 优先，SSH／HTTPS、大小写等差异可归一候选；多个候选时让用户选，不自动猜测。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0027" data-index="3"
+           disabled />
+        <span>仓库改名或转移后的 URL 变化沿用同一关联与同一 GitHubRepo，不产生第二个对象或重复 ProjectRepo；关系可解除且不删 GitHubRepo 历史。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0027" data-index="4"
+           disabled />
+        <span>匹配只读处理 DevDesk 内部元数据，不修改本地 remote、GitHub 仓库或 Project 名称。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0027" data-index="5"
+           disabled />
+        <span>UI 区分未关联、候选待确认、已确认；测试覆盖 URL 多形式、多 Project、多候选、改名／转移和解除。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0027" data-index="6"
+           disabled />
+        <span>只接受已同步 GitHubRepo；不引入 Review、远端 Branch 或未同步仓库。</span>
+      </label>
+    </li></ol>
+          <div class="detail-foot">
+            <span>Blocked by: <a href="#task-0005">0005</a> <a href="#task-0026">0026</a></span>
+            
+            
+          </div>
+        </div>
+        <div class="action-area">
+      <div class="branch-preview"><span class="field-label">开始后创建</span><code>feature/M3/0027-project-repo-github-repo-matching</code></div>
+      <ul class="reasons"><li>先完成任务 0005：从本地 remote 证据确认 ProjectRepo 关联</li><li>先完成任务 0026：GitHubRepo 基础同步与稳定身份</li></ul>
+      
+    </div>
+      </div>
+    </details>
+  </article><article class="task-card" id="task-0028" data-task="0028" data-status="open" data-milestone="M3" data-type="AFK" data-search="0028 githubpullrequest 只读同步 从已选仓库只读同步 pull request 的快照到 github 页面列表与详情。使用 github 外部 pr id 为对象身份、仓库范围内 number 仅作显示／定位；支持分页、增量／条件请求、部分失败、限流与覆盖范围，保留历史不被失败覆盖。只处理 pr 本身，不采集 review 状态／请求或远端 branch 快照。 m3 afk open">
+    <details class="task-details">
+      <summary class="task-row">
+        <span class="task-id">0028</span>
+        <span class="task-main">
+          <span class="task-title">GitHubPullRequest 只读同步</span>
+          <span class="task-meta-mobile">M3 · AFK</span>
+        </span>
+        <span class="type-badge" title="可直接实现与测试">AFK</span>
+        <span class="task-milestone">M3</span>
+        <span class="criteria-fraction" title="0 / 7 条验收项已完成">0<span>/7</span></span>
+        <span class="status status-open"><i aria-hidden="true"></i>待开始</span>
+        <span class="chevron" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+      </summary>
+      <div class="task-panel">
+        <div class="task-panel-main">
+          <div class="panel-label">What to build</div>
+          <div class="summary-copy"><p>从已选仓库只读同步 Pull Request 的快照到 GitHub 页面列表与详情。使用 GitHub 外部 PR ID 为对象身份、仓库范围内 number 仅作显示／定位；支持分页、增量／条件请求、部分失败、限流与覆盖范围，保留历史不被失败覆盖。只处理 PR 本身，不采集 Review 状态／请求或远端 Branch 快照。</p></div>
+          <div class="criteria-heading"><span class="panel-label">Acceptance criteria</span><span class="criteria-count">0 / 7</span></div>
+          <div class="criteria-progress"><span style="width:0%"></span></div>
+          <ol class="criterion-list">
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0028" data-index="0"
+           disabled />
+        <span>仅同步所选仓库内的 PR；外部 PR ID 与所属仓库构成稳定身份，number 不当跨仓库唯一键；PR 被误当 Issue 时不重复展示。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0028" data-index="1"
+           disabled />
+        <span>保存真实可用只读字段（标题、状态、所属仓库、编号、URL、必要时间、作者／关联引用若实际需要）并在列表／详情可见；缺失保持空，不编造。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0028" data-index="2"
+           disabled />
+        <span>初始与增量取数支持分页、ETag／条件请求或等效机制；处理 401／403（区分限流）、429 重试时间、5xx／网络退避与权限失效，不无限重试。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0028" data-index="3"
+           disabled />
+        <span>批次在持久化后统一提交快照、覆盖与游标；失败或部分页失败只更新成功范围，未覆盖对象保留旧确认时间并标未覆盖，失败不覆盖旧数据。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0028" data-index="4"
+           disabled />
+        <span>重复同步幂等，不产生重复 PR／快照／ActivityEvent；首次发现只建基线，无变化扫描不生成活动。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0028" data-index="5"
+           disabled />
+        <span>V1 不调用任何 PR mutation API，不提供评论、修改、合并或 Review 入口；不新增 Review 状态、请求审查信息或远端 Branch 数据模型。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0028" data-index="6"
+           disabled />
+        <span>页面有真实 Loading／Empty／Error／部分覆盖／鲜度展示，可追溯来源与最后确认；测试覆盖分页中断、限流、权限失效、重复同步与已删除不可见不删历史。</span>
+      </label>
+    </li></ol>
+          <div class="detail-foot">
+            <span>Blocked by: <a href="#task-0026">0026</a></span>
+            
+            
+          </div>
+        </div>
+        <div class="action-area">
+      <div class="branch-preview"><span class="field-label">开始后创建</span><code>feature/M3/0028-github-pull-request-sync</code></div>
+      <ul class="reasons"><li>先完成任务 0026：GitHubRepo 基础同步与稳定身份</li></ul>
+      
+    </div>
+      </div>
+    </details>
+  </article><article class="task-card" id="task-0029" data-task="0029" data-status="open" data-milestone="M3" data-type="AFK" data-search="0029 githubissue 只读同步 从已选仓库只读同步 issue 快照到 github 页面列表与详情。使用 github 外部 issue id 作为对象身份，number 仅在仓库内定位；支持分页、增量／条件请求、部分失败、限流与覆盖记录，不把 pr 混入 issue，不向 github 写入任何内容。 m3 afk open">
+    <details class="task-details">
+      <summary class="task-row">
+        <span class="task-id">0029</span>
+        <span class="task-main">
+          <span class="task-title">GitHubIssue 只读同步</span>
+          <span class="task-meta-mobile">M3 · AFK</span>
+        </span>
+        <span class="type-badge" title="可直接实现与测试">AFK</span>
+        <span class="task-milestone">M3</span>
+        <span class="criteria-fraction" title="0 / 7 条验收项已完成">0<span>/7</span></span>
+        <span class="status status-open"><i aria-hidden="true"></i>待开始</span>
+        <span class="chevron" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+      </summary>
+      <div class="task-panel">
+        <div class="task-panel-main">
+          <div class="panel-label">What to build</div>
+          <div class="summary-copy"><p>从已选仓库只读同步 Issue 快照到 GitHub 页面列表与详情。使用 GitHub 外部 Issue ID 作为对象身份，number 仅在仓库内定位；支持分页、增量／条件请求、部分失败、限流与覆盖记录，不把 PR 混入 Issue，不向 GitHub 写入任何内容。</p></div>
+          <div class="criteria-heading"><span class="panel-label">Acceptance criteria</span><span class="criteria-count">0 / 7</span></div>
+          <div class="criteria-progress"><span style="width:0%"></span></div>
+          <ol class="criterion-list">
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0029" data-index="0"
+           disabled />
+        <span>仅同步所选仓库的 Issue；按 GitHub 外部 Issue ID／仓库范围识别，不把 number 当跨仓库全局键。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0029" data-index="1"
+           disabled />
+        <span>GitHub 的 issues 端点若返回 PR，必须识别并排除，不重复进入 Issue 列表；对应 PR 仍可由 0028 管理。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0029" data-index="2"
+           disabled />
+        <span>保存必要的真实只读字段（仓库、编号、外部 ID、标题、状态、URL、必要时间／关联引用及说明若确有需要且符合范围）并在列表／详情可见；缺失不编造。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0029" data-index="3"
+           disabled />
+        <span>支持分页、ETag／条件请求或等效增量；按已确认错误处理区分授权失效、限流、5xx／网络，失败不覆盖成功快照且不无限重试。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0029" data-index="4"
+           disabled />
+        <span>明确记录部分覆盖，仅刷新实际成功范围；批次、覆盖与游标提交原子，失败回滚，重复同步幂等、首次只建基线。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0029" data-index="5"
+           disabled />
+        <span>无创建、编辑、关闭、评论或其他 Issue mutation API 入口；不采集 Review、远端 Branch 或 PR 详细审查信息。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0029" data-index="6"
+           disabled />
+        <span>UI 空／错／部分覆盖／鲜度状态真实；测试覆盖 PR 过滤、分页失败、限流、不可访问不删历史。</span>
+      </label>
+    </li></ol>
+          <div class="detail-foot">
+            <span>Blocked by: <a href="#task-0026">0026</a></span>
+            
+            
+          </div>
+        </div>
+        <div class="action-area">
+      <div class="branch-preview"><span class="field-label">开始后创建</span><code>feature/M3/0029-github-issue-sync</code></div>
+      <ul class="reasons"><li>先完成任务 0026：GitHubRepo 基础同步与稳定身份</li></ul>
+      
+    </div>
+      </div>
+    </details>
+  </article><article class="task-card" id="task-0030" data-task="0030" data-status="open" data-milestone="M3" data-type="AFK" data-search="0030 github pr／issue 语义时间活动 将已同步 github pr／issue 的真实变化接入统一 activity 时间线。只为证据支持的状态变化产生事件；只有与具体事件严格对应的来源时间才作为 `occurred_at`，通用 `updated_at` 仅作刷新参考。没有对应事件时间的快照差异标为“检测到”，不编造实际发生时间或中间过程。 m3 afk open">
+    <details class="task-details">
+      <summary class="task-row">
+        <span class="task-id">0030</span>
+        <span class="task-main">
+          <span class="task-title">GitHub PR／Issue 语义时间活动</span>
+          <span class="task-meta-mobile">M3 · AFK</span>
+        </span>
+        <span class="type-badge" title="可直接实现与测试">AFK</span>
+        <span class="task-milestone">M3</span>
+        <span class="criteria-fraction" title="0 / 7 条验收项已完成">0<span>/7</span></span>
+        <span class="status status-open"><i aria-hidden="true"></i>待开始</span>
+        <span class="chevron" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+      </summary>
+      <div class="task-panel">
+        <div class="task-panel-main">
+          <div class="panel-label">What to build</div>
+          <div class="summary-copy"><p>将已同步 GitHub PR／Issue 的真实变化接入统一 Activity 时间线。只为证据支持的状态变化产生事件；只有与具体事件严格对应的来源时间才作为 <code>occurred_at</code>，通用 <code>updated_at</code> 仅作刷新参考。没有对应事件时间的快照差异标为“检测到”，不编造实际发生时间或中间过程。</p></div>
+          <div class="criteria-heading"><span class="panel-label">Acceptance criteria</span><span class="criteria-count">0 / 7</span></div>
+          <div class="criteria-progress"><span style="width:0%"></span></div>
+          <ol class="criterion-list">
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0030" data-index="0"
+           disabled />
+        <span>常见且证据明确的事件（如 PR 开启、合并，及经核实可用的 Issue 状态变化）按统一模型产生；不从未经证明的字段语义扩展事件。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0030" data-index="1"
+           disabled />
+        <span><code>occurred_at</code> 只能取严格对应事件的来源语义时间，例如适用时的 <code>created_at</code>、<code>merged_at</code>；通用 <code>updated_at</code> 不作为任何状态变化的发生时间。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0030" data-index="2"
+           disabled />
+        <span>两次同步间只观察到最终快照且无对应事件时间时，可记录被证明的最终状态变化但 <code>occurred_at</code> 为空；UI 用 <code>collected_at</code> 展示“检测到”，不放入已确认发生日期分桶。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0030" data-index="3"
+           disabled />
+        <span>首次导入及初次发现历史对象只建快照基线，不生成伪“旧 PR 刚刚开启”活动；成功未变化同步不产生事件。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0030" data-index="4"
+           disabled />
+        <span>多步变化仅见最终结果时不重建未证实的中间事件；来源明确事件历史若引入须保留逐条事件时间与精度，不能拿快照平均分摊。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0030" data-index="5"
+           disabled />
+        <span>去重以来源对象／事件证据为准，重复同步不重复活动；失败批次不提交错误事件，历史不因不可访问而被删。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0030" data-index="6"
+           disabled />
+        <span>时间线与后续 Overview 复用统一排序和发生／检测展示；测试覆盖 opened／merged、无时间差异、updated_at 干扰、首次导入与重复。</span>
+      </label>
+    </li></ol>
+          <div class="detail-foot">
+            <span>Blocked by: <a href="#task-0009">0009</a> <a href="#task-0028">0028</a> <a href="#task-0029">0029</a></span>
+            
+            
+          </div>
+        </div>
+        <div class="action-area">
+      <div class="branch-preview"><span class="field-label">开始后创建</span><code>feature/M3/0030-github-semantic-time-activity</code></div>
+      <ul class="reasons"><li>先完成任务 0009：Task 活动时间线</li><li>先完成任务 0028：GitHubPullRequest 只读同步</li><li>先完成任务 0029：GitHubIssue 只读同步</li></ul>
+      
+    </div>
+      </div>
+    </details>
+  </article><article class="task-card" id="task-0031" data-task="0031" data-status="open" data-milestone="M3" data-type="AFK" data-search="0031 tasklink 到 github pr／issue 在现有 tasklink 能力上加入 githubpullrequest、githubissue 两种稳定目标，让用户把 task 显式关联到实际同步的 pr／issue，跨 project 时显示目标所属 project。关联跟对象身份，不因改名／转移／授权失效自动丢失；不存在 branch 链接，不把关联解释成状态同步。 m3 afk open">
+    <details class="task-details">
+      <summary class="task-row">
+        <span class="task-id">0031</span>
+        <span class="task-main">
+          <span class="task-title">TaskLink 到 GitHub PR／Issue</span>
+          <span class="task-meta-mobile">M3 · AFK</span>
+        </span>
+        <span class="type-badge" title="可直接实现与测试">AFK</span>
+        <span class="task-milestone">M3</span>
+        <span class="criteria-fraction" title="0 / 6 条验收项已完成">0<span>/6</span></span>
+        <span class="status status-open"><i aria-hidden="true"></i>待开始</span>
+        <span class="chevron" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+      </summary>
+      <div class="task-panel">
+        <div class="task-panel-main">
+          <div class="panel-label">What to build</div>
+          <div class="summary-copy"><p>在现有 TaskLink 能力上加入 GitHubPullRequest、GitHubIssue 两种稳定目标，让用户把 Task 显式关联到实际同步的 PR／Issue，跨 Project 时显示目标所属 Project。关联跟对象身份，不因改名／转移／授权失效自动丢失；不存在 Branch 链接，不把关联解释成状态同步。</p></div>
+          <div class="criteria-heading"><span class="panel-label">Acceptance criteria</span><span class="criteria-count">0 / 6</span></div>
+          <div class="criteria-progress"><span style="width:0%"></span></div>
+          <ol class="criterion-list">
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0031" data-index="0"
+           disabled />
+        <span>只允许链接到已存在的内部 GitHubPullRequest／GitHubIssue 对象身份，按所属仓库＋外部 ID 等稳定引用，不以仓库内 number 或标题作全局键。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0031" data-index="1"
+           disabled />
+        <span>用户可从 Task 详情建立、查看、解除链接；重复同目标幂等；可跨 Project 并显示目标 Project／仓库上下文。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0031" data-index="2"
+           disabled />
+        <span>PR／Issue 改名、转移、授权撤销、同步失败或来源不可见时不静默删链接，仍显示关联与不可用／目标缺失；链接本身可被用户明确解除。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0031" data-index="3"
+           disabled />
+        <span>与 AgentSession 共用 TaskLink 模型、约束和 UI；不设 Branch 目标、Review 对象或其他可变名称，不迁移为多个直接 Project 归属。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0031" data-index="4"
+           disabled />
+        <span>Task 逻辑删除／恢复保留链接并随 Task 隐藏／显示；不自动完成 Task、不把 PR 合并当 Task 完成、不产生外部写入。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0031" data-index="5"
+           disabled />
+        <span>有稳定身份、跨 Project、目标缺失、重复、删除恢复和显示上下文测试；不重新实现一套与 0020 冲突的链接机制。</span>
+      </label>
+    </li></ol>
+          <div class="detail-foot">
+            <span>Blocked by: <a href="#task-0020">0020</a> <a href="#task-0028">0028</a> <a href="#task-0029">0029</a></span>
+            
+            
+          </div>
+        </div>
+        <div class="action-area">
+      <div class="branch-preview"><span class="field-label">开始后创建</span><code>feature/M3/0031-task-link-github-objects</code></div>
+      <ul class="reasons"><li>先完成任务 0020：TaskLink 到 AgentSession</li><li>先完成任务 0028：GitHubPullRequest 只读同步</li><li>先完成任务 0029：GitHubIssue 只读同步</li></ul>
+      
+    </div>
+      </div>
+    </details>
+  </article></div>
+    </section>
+<section class="milestone-group" data-group="M4">
+      <div class="group-head"><div class="group-title-wrap"><span class="group-code">M4</span><div><h3 class="group-title">V1 加固与验收</h3><p class="group-desc">让备份、故障、性能与发布签署都有据可查</p></div></div><span class="group-visible">0 / 4 完成</span></div>
+      <div class="task-list"><article class="task-card" id="task-0032" data-task="0032" data-status="open" data-milestone="M4" data-type="AFK" data-search="0032 wal 安全的备份、校验与恢复 为用户提供本地数据库备份、完整性校验与恢复的端到端能力，正确包含 sqlite wal 中已经提交但尚未 checkpoint 的数据。备份与恢复在桌面应用内有明确入口、进度、错误和确认；它服务故障恢复，不是清理数据的功能。 m4 afk open">
+    <details class="task-details">
+      <summary class="task-row">
+        <span class="task-id">0032</span>
+        <span class="task-main">
+          <span class="task-title">WAL 安全的备份、校验与恢复</span>
+          <span class="task-meta-mobile">M4 · AFK</span>
+        </span>
+        <span class="type-badge" title="可直接实现与测试">AFK</span>
+        <span class="task-milestone">M4</span>
+        <span class="criteria-fraction" title="0 / 7 条验收项已完成">0<span>/7</span></span>
+        <span class="status status-open"><i aria-hidden="true"></i>待开始</span>
+        <span class="chevron" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+      </summary>
+      <div class="task-panel">
+        <div class="task-panel-main">
+          <div class="panel-label">What to build</div>
+          <div class="summary-copy"><p>为用户提供本地数据库备份、完整性校验与恢复的端到端能力，正确包含 SQLite WAL 中已经提交但尚未 checkpoint 的数据。备份与恢复在桌面应用内有明确入口、进度、错误和确认；它服务故障恢复，不是清理数据的功能。</p></div>
+          <div class="criteria-heading"><span class="panel-label">Acceptance criteria</span><span class="criteria-count">0 / 7</span></div>
+          <div class="criteria-progress"><span style="width:0%"></span></div>
+          <ol class="criterion-list">
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0032" data-index="0"
+           disabled />
+        <span>手工备份使用 SQLite Online Backup API 或等价的一致性机制，覆盖主库与 WAL 中已提交内容；在活跃 WAL 写入时创建的备份经过校验并在隔离实例恢复出相同数据。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0032" data-index="1"
+           disabled />
+        <span>备份先被完整写入并做 SQLite 完整性校验，成功后才向用户报告可用；不完整的临时产出不被标成可恢复备份。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0032" data-index="2"
+           disabled />
+        <span>恢复是明确且可确认的操作，说明会以备份替换当前本地数据，并安全协调现有连接／WAL 与重启；恢复失败不破坏当前库，成功后可查询到备份时数据与 Migration 版本。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0032" data-index="3"
+           disabled />
+        <span>损坏、非本应用／不兼容备份被拒绝并给出可理解原因，不用部分文件覆盖当前数据库；不自动上传到云或记录敏感数据。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0032" data-index="4"
+           disabled />
+        <span>V1 不自动按期限删除旧备份或历史；备份文件可由用户明确管理，没有自动清理或清空历史入口。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0032" data-index="5"
+           disabled />
+        <span>UI 提供备份目的地／最后结果／校验信息与恢复入口；诊断只报告体积或异常，不把存储体积直接视作健康故障。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0032" data-index="6"
+           disabled />
+        <span>自动测试使用临时数据库覆盖 WAL 活跃时备份、校验失败、恢复成功／失败、WAL 残留及重启后数据；日志不泄露数据库路径敏感内容。</span>
+      </label>
+    </li></ol>
+          <div class="detail-foot">
+            <span>Blocked by: <a href="#task-0031">0031</a></span>
+            
+            
+          </div>
+        </div>
+        <div class="action-area">
+      <div class="branch-preview"><span class="field-label">开始后创建</span><code>feature/M4/0032-wal-safe-backup-restore</code></div>
+      <ul class="reasons"><li>先完成任务 0031：TaskLink 到 GitHub PR／Issue</li></ul>
+      
+    </div>
+      </div>
+    </details>
+  </article><article class="task-card" id="task-0033" data-task="0033" data-status="open" data-milestone="M4" data-type="AFK" data-search="0033 跨来源故障、升级与恢复演练 在真实 project／git／task／agent／github 全链路已可用后，做系统级故障与升级演练，找并修复跨切片缺陷。重点不是重复单测，而是多个来源同时存在时的隔离、失败回滚、部分覆盖、历史保留与恢复，形成可检查的 v1 质量证据。 m4 afk open">
+    <details class="task-details">
+      <summary class="task-row">
+        <span class="task-id">0033</span>
+        <span class="task-main">
+          <span class="task-title">跨来源故障、升级与恢复演练</span>
+          <span class="task-meta-mobile">M4 · AFK</span>
+        </span>
+        <span class="type-badge" title="可直接实现与测试">AFK</span>
+        <span class="task-milestone">M4</span>
+        <span class="criteria-fraction" title="0 / 7 条验收项已完成">0<span>/7</span></span>
+        <span class="status status-open"><i aria-hidden="true"></i>待开始</span>
+        <span class="chevron" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+      </summary>
+      <div class="task-panel">
+        <div class="task-panel-main">
+          <div class="panel-label">What to build</div>
+          <div class="summary-copy"><p>在真实 Project／Git／Task／Agent／GitHub 全链路已可用后，做系统级故障与升级演练，找并修复跨切片缺陷。重点不是重复单测，而是多个来源同时存在时的隔离、失败回滚、部分覆盖、历史保留与恢复，形成可检查的 V1 质量证据。</p></div>
+          <div class="criteria-heading"><span class="panel-label">Acceptance criteria</span><span class="criteria-count">0 / 7</span></div>
+          <div class="criteria-progress"><span style="width:0%"></span></div>
+          <ol class="criterion-list">
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0033" data-index="0"
+           disabled />
+        <span>演练覆盖来源缺失、权限拒绝、损坏单条记录、版本／格式不支持、网络 5xx、429 限流、401／403 授权失效与刷新失败；一个来源故障不阻塞其他来源，不崩 UI。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0033" data-index="1"
+           disabled />
+        <span>Git／GitHub 分页或批次中途失败、应用关闭、数据库写失败时验证原子提交、游标仅成功后推进、部分覆盖正确；重试不丢不重。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0033" data-index="2"
+           disabled />
+        <span>从上一 Migration 版本升级到当前版本保留已有数据并成功记录；不直接修改已发布 Migration。升级／恢复故障不留下不可启动或半升级数据库。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0033" data-index="3"
+           disabled />
+        <span>用 0032 的 WAL 安全备份在隔离实例恢复，核对 Project、Task、AgentSession、GitHub 快照、ActivityEvent、链接与来源状态等已持久数据一致。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0033" data-index="4"
+           disabled />
+        <span>验证成功的未变化扫描不生成事件、未发现不被当删除、历史导入不伪装实时、逻辑删除／合并／归档不丢关联历史；问题若源于代码应修复并加回归测试。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0033" data-index="5"
+           disabled />
+        <span>保留演练记录：环境／脱敏 fixture、注入故障、预期、实际、缺陷／修复与复测结果；不含真实令牌、私密对话或完整敏感路径。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0033" data-index="6"
+           disabled />
+        <span>结果应作为 0035 人工验收的证据输入；若发现需要产品新决定的问题，停止猜规则、回写未决事项，不自行扩大 V1 范围。</span>
+      </label>
+    </li></ol>
+          <div class="detail-foot">
+            <span>Blocked by: <a href="#task-0031">0031</a></span>
+            
+            
+          </div>
+        </div>
+        <div class="action-area">
+      <div class="branch-preview"><span class="field-label">开始后创建</span><code>feature/M4/0033-cross-source-failure-drills</code></div>
+      <ul class="reasons"><li>先完成任务 0031：TaskLink 到 GitHub PR／Issue</li></ul>
+      
+    </div>
+      </div>
+    </details>
+  </article><article class="task-card" id="task-0034" data-task="0034" data-status="open" data-milestone="M4" data-type="AFK" data-search="0034 性能、资源与 ttl／周期校准 以真实规模的可重复负载测量各来源采集、数据库事务与界面开销，据此校准每个来源的内部固定刷新周期与 ttl 默认值。把建议值与经过验证的声明策略区分开，不把轮询频率直接当过期阈值，也不在 v1 暴露可编辑设置。 m4 afk open">
+    <details class="task-details">
+      <summary class="task-row">
+        <span class="task-id">0034</span>
+        <span class="task-main">
+          <span class="task-title">性能、资源与 TTL／周期校准</span>
+          <span class="task-meta-mobile">M4 · AFK</span>
+        </span>
+        <span class="type-badge" title="可直接实现与测试">AFK</span>
+        <span class="task-milestone">M4</span>
+        <span class="criteria-fraction" title="0 / 6 条验收项已完成">0<span>/6</span></span>
+        <span class="status status-open"><i aria-hidden="true"></i>待开始</span>
+        <span class="chevron" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+      </summary>
+      <div class="task-panel">
+        <div class="task-panel-main">
+          <div class="panel-label">What to build</div>
+          <div class="summary-copy"><p>以真实规模的可重复负载测量各来源采集、数据库事务与界面开销，据此校准每个来源的内部固定刷新周期与 TTL 默认值。把建议值与经过验证的声明策略区分开，不把轮询频率直接当过期阈值，也不在 V1 暴露可编辑设置。</p></div>
+          <div class="criteria-heading"><span class="panel-label">Acceptance criteria</span><span class="criteria-count">0 / 6</span></div>
+          <div class="criteria-progress"><span style="width:0%"></span></div>
+          <ol class="criterion-list">
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0034" data-index="0"
+           disabled />
+        <span>用可重复的合成／脱敏数据集测量启动、首次扫描、增量无变化扫描、有变化扫描、较大的 Task／Activity 集与界面响应，记录耗时、CPU／内存、数据库增长及失败边界。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0034" data-index="1"
+           disabled />
+        <span>逐来源声明最终内部刷新周期与 TTL 默认值及理由；两者的取值可以不同，不强加未经验证的比例，TTL 不是由定时频率自动推导。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0034" data-index="2"
+           disabled />
+        <span>以可注入时钟验证 <code>UNVERIFIED</code>／<code>FRESH</code>／<code>STALE</code> 边界及部分同步覆盖；成功未变化确认重置 TTL 计时而不产生活动、同步失败不即时篡改鲜度。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0034" data-index="3"
+           disabled />
+        <span>Settings 不新增频率／TTL 编辑项；保留启用／停用与手动刷新。任何建议轮询值不被称为 SLA／TTL。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0034" data-index="4"
+           disabled />
+        <span>实测结果与最终默认值写入来源配置与权威文档；任何性能或资源异常进入修复／复测，不用编造历史或跳过来源失败来“优化”。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0034" data-index="5"
+           disabled />
+        <span>需要更精细计时／设置或新需求的争议不在本工单自行实现；当前范围沿用已接受 ADR。</span>
+      </label>
+    </li></ol>
+          <div class="detail-foot">
+            <span>Blocked by: <a href="#task-0031">0031</a></span>
+            
+            
+          </div>
+        </div>
+        <div class="action-area">
+      <div class="branch-preview"><span class="field-label">开始后创建</span><code>feature/M4/0034-performance-ttl-calibration</code></div>
+      <ul class="reasons"><li>先完成任务 0031：TaskLink 到 GitHub PR／Issue</li></ul>
+      
+    </div>
+      </div>
+    </details>
+  </article><article class="task-card" id="task-0035" data-task="0035" data-status="open" data-milestone="M4" data-type="HITL" data-search="0035 v1 候选版人工验收与签署 由用户／产品负责人对已构建的 windows v1 候选版做真实端到端验收，而不是用实现者自述替代。按 prd p0–p4、核心场景和已接受 adr 走实际工作流；决定通过、退回缺陷或有条件通过。人工发现的问题记录为明确缺陷／后续工单，不能关闭后默默宣称全部通过。 m4 hitl open">
+    <details class="task-details">
+      <summary class="task-row">
+        <span class="task-id">0035</span>
+        <span class="task-main">
+          <span class="task-title">V1 候选版人工验收与签署</span>
+          <span class="task-meta-mobile">M4 · HITL</span>
+        </span>
+        <span class="type-badge" title="需要人工决定或验收">HITL</span>
+        <span class="task-milestone">M4</span>
+        <span class="criteria-fraction" title="0 / 7 条验收项已完成">0<span>/7</span></span>
+        <span class="status status-open"><i aria-hidden="true"></i>待开始</span>
+        <span class="chevron" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+      </summary>
+      <div class="task-panel">
+        <div class="task-panel-main">
+          <div class="panel-label">What to build</div>
+          <div class="summary-copy"><p>由用户／产品负责人对已构建的 Windows V1 候选版做真实端到端验收，而不是用实现者自述替代。按 PRD P0–P4、核心场景和已接受 ADR 走实际工作流；决定通过、退回缺陷或有条件通过。人工发现的问题记录为明确缺陷／后续工单，不能关闭后默默宣称全部通过。</p></div>
+          <div class="criteria-heading"><span class="panel-label">Acceptance criteria</span><span class="criteria-count">0 / 7</span></div>
+          <div class="criteria-progress"><span style="width:0%"></span></div>
+          <ol class="criterion-list">
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0035" data-index="0"
+           disabled />
+        <span>在干净 Windows 环境安装候选版并按基本流程启动；重启数据保留，有可用的备份并验证恢复测试证据。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0035" data-index="1"
+           disabled />
+        <span>用户真实完成：扫描确认 Project 与路径关联、纠正／归档、Git 状态、Task 创建／编辑／流转／优先级／截止日期／删除恢复、Project 合并／拆分、查看时间线，从真实数据验证 Overview 与两类 Needs Attention。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0035" data-index="2"
+           disabled />
+        <span>至少 Codex、OpenCode、Claude Code 各自按支持范围经真实版本验证，展示来源显式元数据、项目关联、证据状态与可追溯来源；不泄露消息正文、工具输出或摘要。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0035" data-index="3"
+           disabled />
+        <span>GitHub 使用专用测试仓库完成 GitHub App 连接、只读同步 Repo／PR／Issue、Project 关联、TaskLink；授权刷新与撤销可用，部分失败与限流不覆盖成功数据，不出现写操作入口。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0035" data-index="4"
+           disabled />
+        <span>核对只读边界：外部源码／暂存／引用／远端及 GitHub 状态未被改，通知／系统推送／DSH 支持声明／Review／远端 Branch／AI 推断／自动清理等范围外能力未伪装实现。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0035" data-index="5"
+           disabled />
+        <span>通过项有真实证据；任何失败项写清环境、步骤、影响与修复归属。只有用户明确签署 V1 验收通过后本工单才是 <code>done</code>。</span>
+      </label>
+    </li>
+    <li class="criterion">
+      <label>
+        <input type="checkbox" class="crit-toggle" data-task="0035" data-index="6"
+           disabled />
+        <span>验收记录不得包含真实 Token、私密对话、工具输出或未脱敏日志。</span>
+      </label>
+    </li></ol>
+          <div class="detail-foot">
+            <span>Blocked by: <a href="#task-0032">0032</a> <a href="#task-0033">0033</a> <a href="#task-0034">0034</a></span>
+            
+            
+          </div>
+        </div>
+        <div class="action-area">
+      <div class="branch-preview"><span class="field-label">开始后创建</span><code>feature/M4/0035-v1-human-acceptance</code></div>
+      <ul class="reasons"><li>先完成任务 0032：WAL 安全的备份、校验与恢复</li><li>先完成任务 0033：跨来源故障、升级与恢复演练</li><li>先完成任务 0034：性能、资源与 TTL／周期校准</li></ul>
+      
+    </div>
+      </div>
+    </details>
+  </article></div>
+    </section>
+      <div class="empty-filter" id="empty-filter" hidden>没有符合当前筛选条件的任务。清除搜索或重置筛选再看一次。</div>
+    </section>
+    <footer class="footer"><span>Source of truth <code>issues/*.md</code> on main</span><span>Snapshot <time datetime="2026-12-18T17:25:04.925Z">2026-12-18 17:25:04 UTC</time></span></footer>
+  </main>
+  
+  <script>
+(() => {
+  const live = false;
+  const cards = Array.from(document.querySelectorAll('.task-card'));
+  const groups = Array.from(document.querySelectorAll('.milestone-group'));
+  const visibleCount = document.getElementById('visible-count');
+  const emptyFilter = document.getElementById('empty-filter');
+  const state = { status: 'all', milestone: 'all', type: 'all', query: '' };
+  const criteriaFor = (card) => card.querySelector('.criteria-fraction');
+  function applyFilters() {
+    let visible = 0;
+    for (const card of cards) {
+      const query = state.query.trim().toLowerCase();
+      const match = (state.status === 'all' || card.dataset.status === state.status)
+        && (state.milestone === 'all' || card.dataset.milestone === state.milestone)
+        && (state.type === 'all' || card.dataset.type === state.type)
+        && (!query || card.dataset.search.includes(query));
+      card.hidden = !match;
+      if (match) visible += 1;
+    }
+    for (const group of groups) {
+      const has = Array.from(group.querySelectorAll('.task-card')).some((card) => !card.hidden);
+      group.hidden = !has;
+      const count = group.querySelector('.group-visible');
+      if (count) count.textContent = String(Array.from(group.querySelectorAll('.task-card')).filter((card) => !card.hidden).length);
+    }
+    if (visibleCount) visibleCount.textContent = String(visible);
+    if (emptyFilter) emptyFilter.hidden = visible !== 0;
+  }
+  document.querySelectorAll('[data-status-filter]').forEach((button) => {
+    button.addEventListener('click', () => {
+      state.status = button.dataset.statusFilter;
+      document.querySelectorAll('[data-status-filter]').forEach((item) => item.setAttribute('aria-pressed', String(item === button)));
+      applyFilters();
+    });
+  });
+  document.getElementById('filter-milestone')?.addEventListener('change', (event) => { state.milestone = event.target.value; applyFilters(); });
+  document.getElementById('filter-type')?.addEventListener('change', (event) => { state.type = event.target.value; applyFilters(); });
+  document.getElementById('filter-query')?.addEventListener('input', (event) => { state.query = event.target.value; applyFilters(); });
+  document.getElementById('reset-filters')?.addEventListener('click', () => {
+    Object.assign(state, { status: 'all', milestone: 'all', type: 'all', query: '' });
+    document.querySelectorAll('[data-status-filter]').forEach((item) => item.setAttribute('aria-pressed', String(item.dataset.statusFilter === 'all')));
+    for (const id of ['filter-milestone', 'filter-type', 'filter-query']) {
+      const field = document.getElementById(id);
+      if (field) field.value = id === 'filter-query' ? '' : 'all';
+    }
+    applyFilters();
+  });
+  function openFocus() {
+    const params = new URLSearchParams(location.search);
+    const focus = params.get('focus');
+    if (!focus) return;
+    const target = document.getElementById('task-' + String(focus).padStart(4, '0'));
+    if (!target) return;
+    const details = target.querySelector('details');
+    if (details) details.open = true;
+    target.scrollIntoView({ block: 'center' });
+  }
+  document.querySelectorAll('.blocker-link, .detail-foot a[href^="#task-"]').forEach((link) => {
+    link.addEventListener('click', () => {
+      const target = document.querySelector(link.getAttribute('href'));
+      if (target) target.querySelector('details').open = true;
+    });
+  });
+  openFocus();
+  applyFilters();
+  if (!live) return;
+
+  const errorFor = (id, message) => {
+    const box = document.getElementById('error-' + id);
+    if (!box) return;
+    box.textContent = message;
+    box.hidden = !message;
+  };
+  async function api(url, body) {
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-DevDesk-Board': '1' },
+      body: JSON.stringify(body ?? {}),
+    });
+    let payload;
+    try { payload = await response.json(); } catch { payload = { ok: false, error: '服务返回了无法解析的响应' }; }
+    if (!response.ok || !payload.ok) throw new Error(payload.error || '操作未完成');
+    return payload;
+  }
+  function reloadFocused(id) {
+    const target = document.getElementById('task-' + id);
+    if (target) target.querySelector('details').open = true;
+    history.replaceState(null, '', '/?focus=' + id);
+    location.reload();
+  }
+  document.addEventListener('click', async (event) => {
+    const copy = event.target.closest('[data-copy]');
+    if (copy) {
+      try { await navigator.clipboard.writeText(copy.dataset.copy); copy.textContent = '已复制'; }
+      catch { copy.textContent = '无法访问剪贴板'; }
+      return;
+    }
+    const button = event.target.closest('[data-action]');
+    if (!button) return;
+    const id = button.dataset.task;
+    const action = button.dataset.action;
+    button.disabled = true;
+    errorFor(id, '');
+    const previous = button.textContent;
+    button.textContent = action === 'start' ? '正在创建 worktree…' : '正在校验…';
+    try {
+      await api('/api/tasks/' + id + '/' + action, {});
+      reloadFocused(id);
+    } catch (error) {
+      errorFor(id, error.message);
+      button.disabled = false;
+      button.textContent = previous;
+    }
+  });
+  document.querySelectorAll('.crit-toggle').forEach((checkbox) => {
+    checkbox.addEventListener('change', async () => {
+      checkbox.disabled = true;
+      const id = checkbox.dataset.task;
+      errorFor(id, '');
+      try {
+        await api('/api/tasks/' + id + '/criteria/' + checkbox.dataset.index, { checked: checkbox.checked });
+        reloadFocused(id);
+      } catch (error) {
+        checkbox.checked = !checkbox.checked;
+        checkbox.disabled = false;
+        errorFor(id, error.message);
+      }
+    });
+  });
+  const dialog = document.getElementById('new-task-dialog');
+  document.getElementById('open-new-task')?.addEventListener('click', () => {
+    errorForDialog('');
+    dialog.showModal();
+  });
+  document.getElementById('close-new-task')?.addEventListener('click', () => dialog.close());
+  function errorForDialog(message) {
+    const box = document.getElementById('new-task-error');
+    box.textContent = message;
+    box.hidden = !message;
+  }
+  document.getElementById('new-task-form')?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    const criteria = String(data.get('criteria') || '').split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+    const blocked = Array.from(document.getElementById('new-task-blocked').selectedOptions).map((option) => Number(option.value));
+    const submit = form.querySelector('button[type="submit"]');
+    submit.disabled = true;
+    errorForDialog('');
+    try {
+      const payload = await api('/api/tasks', {
+        title: data.get('title'), milestone: data.get('milestone'), type: data.get('type'), slug: data.get('slug'),
+        summary: data.get('summary'), criteria, blocked_by: blocked,
+      });
+      const maxId = Math.max(...payload.view.tasks.map((task) => task.id));
+      dialog.close();
+      reloadFocused(String(maxId).padStart(4, '0'));
+    } catch (error) {
+      errorForDialog(error.message);
+      submit.disabled = false;
+    }
+  });
+})();
+</script>
+</body>
+</html>
