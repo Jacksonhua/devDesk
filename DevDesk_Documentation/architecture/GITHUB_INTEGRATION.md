@@ -1,0 +1,99 @@
+# GitHub 集成规范
+
+**版本：** 1.3-draft  
+**V1 模式：** `github.com` 单个已连接账号，用户授权后的只读同步
+
+## 1. 目标
+
+将用户在 `github.com` 上有权限访问且明确选择的 GitHub 仓库、Pull Request、Issue 和相关状态聚合到 DevDesk，提供个人工作视角。V1 不支持 GitHub Enterprise Server。
+
+## 2. 权限与授权
+
+- 仅支持 `github.com` 的单个已连接账号；使用 **GitHub App + device flow**，不以 OAuth App 宽泛 `repo` scope 或手填 PAT 作为默认路径（ADR-0018）。
+- App 只安装到用户明确选择的仓库，申请读取 Repo／PR／Issue 所需的最小只读权限；具体权限集合在 API 验证后锁定。App 权限而非 scopes 决定访问范围。
+- 使用短时会过期的 user access token 与 refresh token；令牌只存操作系统安全凭据存储，数据库只保存凭据引用或授权元数据，不保存明文 Token。
+- 刷新令牌、撤销授权与清除本地凭据都是正常流程；授权失效时停止同步并提示用户重新授权，不无限重试。
+
+## 3. V1 数据范围
+
+- **仓库范围：** 用户在授权后明确选择的仓库。授权可见范围不等于采集范围，不自动抓取 Token 可访问的全部仓库。
+- **对象范围：** 所选仓库的 Repo、Pull Request、Issue。
+- **不进入 V1 验收：** Review 状态／请求与远端 Branch 快照。V1 的分支状态仅来自本地 Git；未来若重新纳入，必须另行定义实体、存储、增量与验收。
+- GitHub Actions、Commit Checks 等可以后续扩展，不作为 V1 的强制项。
+
+## 4. 只读约束
+
+V1 只调用读取型 API：
+- 不创建、编辑或关闭 Issue。
+- 不创建、评论、更新或合并 PR。
+- 不触发 Workflow。
+- 不修改分支保护规则或仓库设置。
+
+任何未来写操作必须单独经过产品决策、权限设计和显式用户确认。
+
+## 5. 同步策略
+
+初始建议：
+- PR：5–10 分钟。
+- Issue：10–15 分钟。
+- Repository：约 30 分钟（远端 Branch 快照不在 V1 范围，分支状态来自本地 Git）。
+- 用户可手动刷新。
+
+这些周期是可调整的轮询建议，不是 SLA，也不是新鲜度阈值。实现应结合 ETag、更新时间、分页、增量游标和 API rate limit，并按来源明确声明的新鲜度策略单独判断数据是否过期。
+
+## 6. 增量与幂等
+
+- 使用外部 Repository ID、PR ID、Issue ID 作为外部对象身份。
+- 只对用户选定并已持久化配置的仓库建立同步范围。
+- Issue number 和 PR number 仅在仓库范围内唯一。
+- 使用 `updated_at`、分页游标或条件请求降低重复传输。
+- 保存每个资源的最后成功同步时间和游标。
+- 失败时不推进游标。
+- 每个明确批次由同步协调器把快照、ActivityEvent、SyncRecord／覆盖范围与游标在一个事务中原子提交；Collector／Connector 不自行写库（ADR-0019）。
+- 重复同步不得生成重复快照或 ActivityEvent。
+
+## 7. 限流和错误处理
+
+区分：
+- 401 / 403：授权或权限问题；检查是否限流，不盲目重试。
+- 404：资源不可见或不存在；不要直接据此删除本地历史。
+- 429 / rate limit：遵循服务端提供的重试时间。
+- 5xx / 网络错误：退避重试。
+- 分页失败：保留已成功页／对象的新确认信息；未刷新范围保留上次成功数据，标记本次同步部分完成并指出未覆盖范围。
+
+UI 应把来源健康状态、最近同步结果与覆盖范围、各范围或对象的数据是否过期分开显示。鲜度只取 `UNVERIFIED`／`FRESH`／`STALE`，按最近成功确认时间与来源声明 TTL 计算；同步失败单独显示，不立即把 TTL 内数据改为 STALE。`STALE` 不能让“来源可用”这一事实消失。
+
+## 8. Project 与 Repository 关联
+
+Project、ProjectRepo 与 GitHubRepo 分离建模：本地 remote URL 是观察证据，ProjectRepo 是用户确认的 Project 与远程仓库关联，GitHubRepo 以 GitHub 外部 Repository ID 为稳定身份。
+- 可通过 Git remote URL 规范化提供候选关联，但 URL 本身不能决定身份。
+- 以外部 Repository ID 统一同一仓库的 SSH／HTTPS 等不同 URL 形式。
+- 仓库改名或转移时沿同一外部 ID 更新 URL，不生成新的 GitHubRepo 或 ProjectRepo 关联。
+- 一个 Project 可关联多个 Repo。
+- 同一个 Repo 可对应多个本地 Clone。
+- 自动匹配不确定时由用户确认。
+
+## 9. Activity 事件
+
+可生成：
+- `GITHUB_PR_OPENED`
+- `GITHUB_PR_UPDATED`
+- `GITHUB_PR_MERGED`
+- `GITHUB_ISSUE_UPDATED`
+
+只有在同步结果足以证明状态变化时才生成事件。首次导入历史数据只建立基线快照，不把全部旧对象伪装成“刚刚发生”的活动。两次轮询之间只见最终状态时，只记录能够证明的最终变化；来源提供的真实事件历史可以作为证据导入，但每条时间必须保留来源与精度。实际发生时间未知时保持未知，不能以同步时间冒充 `occurred_at`。
+发生时间只能取与事件严格对应的来源语义时间（如 `created_at`、`merged_at`）；通用 `updated_at` 不是事件时间，仅由轮询快照推断且无对应事件时间的变化只能按 `collected_at` 显示为“检测到”。
+
+## 10. 验收
+
+- 用户可以授权和撤销授权。
+- V1 只支持 `github.com` 和单个已连接账号；授权走 GitHub App + device flow 且权限只读；过期的 user token 可刷新，OAuth App 宽泛 scope／手填 PAT 不在默认路径。
+- Token 不出现在数据库明文和日志中。
+- 只能同步用户明确选择的仓库，不自动拉取 Token 可见的全部仓库。
+- 可同步所选仓库的 Repo、PR 和 Issue；Review 状态／请求与远端 Branch 快照不属于 V1 验收。
+- 仓库改名或转移后仍以同一外部 Repository ID 识别，不产生重复对象或关联；URL 变化只用于重新计算候选。
+- 部分分页失败时，成功覆盖范围可更新，未覆盖范围保留旧确认时间并显示为未刷新。
+- `updated_at` 不被当作通用发生时间；没有语义时间证据的轮询差异保持 `occurred_at` 未知。
+- 支持分页和增量更新。
+- API 限流时能保留旧数据并显示同步状态。
+- V1 不存在任何 GitHub mutation 操作入口。

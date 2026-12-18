@@ -1,0 +1,215 @@
+# DevDesk 数据模型设计
+
+**版本：** 1.4-draft  
+**数据库：** SQLite（V1）
+
+## 1. 设计原则
+
+- 内部主键使用 UUID。
+- 外部系统 ID 单独保存，不直接作为内部主键。
+- 时间统一存储 UTC Unix 毫秒（INTEGER）。
+- 外部快照与内部业务数据分开建模。
+- 事件尽量追加，不覆盖历史事件。
+- 所有 Collector 写入支持幂等。
+- 一个 Project 可有多个本地路径和远程仓库关联。
+- Agent Session 完成与 Task 完成相互独立。
+- V1 仅保存 Agent Metadata；原始对话、工具输出与摘要不进入数据库。
+
+## 2. 核心实体
+
+### 2.1 Project
+
+Project 是用户确认的工作流／分组容器，不是本地路径、Clone、Git 仓库或 GitHub 仓库。自动发现只产生 Candidate Project；相同 remote 只给合并建议，不能静默合并。Project 及其关联属于 DevDesk 内部元数据，可以由用户编辑，不构成外部写入。
+
+| 字段 | 类型建议 | 说明 |
+|---|---|---|
+| id | TEXT | UUID 主键 |
+| name | TEXT | 项目名称 |
+| description | TEXT | 可空 |
+| status | TEXT | ACTIVE / ARCHIVED，只表达用户意图 |
+| merged_into_project_id | TEXT | 可空；合并后被合并 Project 作为归档别名指向保留的 Project |
+| created_at | INTEGER | UTC Unix 毫秒 |
+| updated_at | INTEGER | UTC Unix 毫秒 |
+
+合并由用户选择保留的 Project；被合并者不物理删除，而成为指向保留者的别名。已确认关联以及当前 Task／AgentSession 转入保留者；历史 ActivityEvent 保留原始 `project_id` 归因，查询时可通过别名解析到保留者。拆分只移动用户明确选择的关联或条目，不改变其余对象，不删除历史。
+
+### 2.2 ProjectPath
+
+保存 Project 关联的一个规范化本地工作副本根。Git 来源取工作树顶层，每个 linked worktree 各自独立；非 Git 来源取用户确认的项目根。路径大小写、软链接／junction 按实际文件系统身份归一，不能只做字符串比较。
+
+关键字段：`id`、`project_id`、`root_path`、`canonical_path_hash`、`is_primary`、`last_scanned_at`、`last_verified_at`、`availability_state`、`created_at`。
+
+同一 Project 内对规范化根路径建立唯一约束；唯一性是 `(project_id, canonical_path_hash)`，不是全局路径唯一。一个目录可由用户显式加入多个 Project。`availability_state`（如可访问／暂不可访问）是独立观察结果，不能写入用户的归档意图；路径失联不归档、不删除 Project，下次成功验证可恢复。每个 linked worktree 是不同 ProjectPath，不能因共享 common Git dir 而自动视为同一路径。
+
+### 2.3 ProjectRepo
+
+Project 与远程仓库之间经用户确认的关联。关键字段：`id`、`project_id`、`provider`、`external_repo_id`、`repo_url`、`created_at`。
+
+一个 Project 可关联多个 Repo；同一个远程 Repo 也可能被多个本地 Project / Clone 使用。
+本地 ProjectPath 读到的 Git remote URL 只是观察证据；ProjectRepo 是用户确认的关联；GitHubRepo 是稳定远程对象的同步记录。对 GitHub，关联以 GitHub 外部 Repository ID 为准，`repo_url` 只用于展示和缓存，不具身份唯一性；SSH／HTTPS 等 URL 规范化只能提出候选，仓库改名或转移沿同一外部 ID 更新而不生成新关联。V1 对非 GitHub remote 不做远程同步，只保留本地观察。
+
+### 2.4 AgentProvider
+
+仅保存 Agent 工具的静态注册信息：`id`、`provider_key`、`display_name`、`adapter_key`。它不拥有运行时启用开关、Source Health、同步记录或鲜度；这些由对应唯一 Source 实例持有，不重复保存 `enabled`／健康。
+
+建议 `provider_key` 使用稳定标识，例如 `codex`、`claude_code`、`opencode`、`dsh`。
+
+### 2.5 AgentSession
+
+| 字段 | 类型建议 | 说明 |
+|---|---|---|
+| id | TEXT | 内部 UUID |
+| provider_id | TEXT | AgentProvider 外键 |
+| external_session_id | TEXT | 来源 Session ID |
+| project_id | TEXT | 最多直接归属一个 Project，可为空；按下方规则自动关联或由用户确认 |
+| title | TEXT | 可空 |
+| working_directory | TEXT | 可空；来源明确给出的工作目录，不等于必然等于 ProjectPath，注意隐私 |
+| source_reference | TEXT | 可空；来源文件或记录定位引用，敏感，不含正文 |
+| status | TEXT | 最近一次可靠观察：ACTIVE / COMPLETED / FAILED / UNKNOWN；来源暂不可达不覆盖上次可靠观察 |
+| started_at | INTEGER | 可空 |
+| ended_at | INTEGER | 可空 |
+| last_activity_at | INTEGER | 可空 |
+| collected_at | INTEGER | 最近一次成功确认的时间；未变化的成功扫描也可以推进 |
+| created_at | INTEGER | 首次入库时间 |
+| updated_at | INTEGER | DevDesk 中记录内容最近变化的时间，不由未变化的时间戳确认推进 |
+
+唯一约束：`UNIQUE(provider_id, external_session_id)`。
+
+V1 不保存摘要、对话正文或工具输出，不从内容推断标题；只保存来源明确提供的元数据、显式标题和来源引用。状态只使用四个标准化值：`ACTIVE`、`COMPLETED`、`FAILED`、`UNKNOWN`；`FAILED` 仅当来源明确表达失败，`UNKNOWN` 不是失败。`COMPLETED` 非终态，来源之后可靠证明同一 Session 恢复运行时可再次变为 `ACTIVE`，只有证据证明真实状态转换时才生成事件；不能从静默、时间流逝或文件消失推断。每个 Provider 的映射必须由其脱敏样本与测试固定。来源暂时不可达时保留上次可靠状态并单独显示新鲜度／不可达，不能将“数据过期”当作“会话状态未知”。
+
+`working_directory` 与 ProjectPath 匹配时，精确命中或唯一归属于一个已确认根路径可自动关联；命中多个 Project，或只能依靠共同 Git 仓库推断时必须保持候选／由用户确认；无候选则保持未关联。monorepo 子目录不创建新 ProjectPath。
+
+### 2.6 Task
+
+DevDesk 自己维护的个人任务，是唯一由用户管理的工作项。
+
+字段建议：`id`、`title`、`description`、`status`、`priority`、`due_date`、`project_id`、`created_at`、`updated_at`、`completed_at`、`deleted_at`。`project_id` 最多指向一个 Project（可空），跨项目引用通过 TaskLink 表达。
+
+固定状态：`BACKLOG`、`TODO`、`IN_PROGRESS`、`REVIEW`、`DONE`、`CANCELLED`。箭头只代表建议看板顺序，不是严格状态机，普通 Task 可移动到任意状态。进入 DONE 写 `completed_at`，离开 DONE 清空，CANCELLED 不写完成时间。删除为逻辑删除：写 `deleted_at`，默认看板、待办计数和 Needs Attention 排除，TaskLink 与 Activity 历史保留并随 Task 隐藏；恢复时保留原链接和历史。
+
+`priority` 可空，允许值仅为 `LOW`、`MEDIUM`、`HIGH`、`URGENT`；默认空（未设置），排序与权重为 `URGENT > HIGH > MEDIUM > LOW > NULL`，V1 不支持自定义优先级。`due_date` 可空，是 TEXT 类型的人工校准本机日历日期（如 `YYYY-MM-DD`），不是 UTC Unix 毫秒瞬间；不含具体时刻、不做时区换算、不用于截止时间型提醒。事件／创建／完成／确认时间仍统一为 UTC Unix 毫秒。
+
+### 2.7 TaskLink
+
+可选关联任务与已同步的稳定对象：`task_id`、`target_type`、`target_id`、`created_at`。V1 `target_type` 仅允许 AgentSession、GitHubPullRequest、GitHubIssue，`target_id` 指向目标内部对象身份并保留仓库上下文；Branch 不进入 V1 TaskLink。允许跨 Project 链接并显示目标 Project；关联本身不意味着自动同步状态。目标因授权撤销、同步失败或删除暂不可用时，链接保留并显示“不可用／目标缺失”，不静默删除；多态外键的具体约束方式仍待定。
+
+### 2.8 GitHubRepo / GitHubPullRequest / GitHubIssue
+
+保存 GitHub 只读同步对象。GitHubRepo 以 GitHub 外部 Repository ID 为稳定身份；PullRequest／Issue 保留外部 ID、仓库 ID、编号、URL、标题、状态、更新时间和最近确认时间。SSH／HTTPS 等 URL 规范化只用于候选匹配，仓库改名或转移沿同一外部 ID 更新，不生成新对象或新 ProjectRepo 关联。
+
+外部 ID 建立唯一约束；不要将 GitHub number 当作跨仓库全局唯一键。
+
+### 2.9 ActivityEvent
+
+统一活动事件，只记录来源证据能够证明的已发生事项或变化。首次发现某对象只建立实体快照，不生成历史 ActivityEvent。
+
+| 字段 | 类型建议 | 说明 |
+|---|---|---|
+| id | TEXT | UUID |
+| project_id | TEXT | 可空 |
+| source_type | TEXT | AGENT / GIT / GITHUB / TASK / SYSTEM |
+| source_id | TEXT | 来源对象内部或外部标识 |
+| event_type | TEXT | 事件类型 |
+| title | TEXT | 展示标题 |
+| description | TEXT | 可空 |
+| payload_json | TEXT | 有限、可控的扩展数据 |
+| occurred_at | INTEGER | 可空；来源证据证明的实际发生时间，未知则为空，不得用采集时间填充 |
+| collected_at | INTEGER | DevDesk 检测到或确认该事件的 UTC Unix 毫秒 |
+| time_source | TEXT | 可空；`occurred_at` 的来源／精度（如 Git committer 时间、Provider 显式语义时间），不得含糊 |
+| is_backfilled | INTEGER | 0/1；是否为首次接入时导入的 Historical Backfill，不与实时发生混淆 |
+| dedupe_key | TEXT | 幂等去重键 |
+
+建议对 `dedupe_key` 建立唯一索引（允许空值按 SQLite 语义处理），并对 `project_id + occurred_at`、`source_type + occurred_at` 建立查询索引。
+
+首次观察、初始历史导入、以及成功但没有变化的扫描不得产生“刚刚发生”的活动。两次轮询之间只见最终快照时，只记录证据能证明的最终变化；若来源本身提供有时间的活动历史，可以按该证据导入，但仍必须保留发生时间与来源精度。`occurred_at` 为空的记录只能在“检测到”的时间语义下展示，不能进入已确认发生的 Today／This Week 分桶。
+
+Git 首次登记时，有限最近窗口内的本地提交可作为明确标记的 Historical Backfill 导入为 `GIT_COMMIT_CREATED`：`occurred_at` 取 committer 时间（不是 author 时间），`collected_at` 取首次导入时间，`time_source` 标明 commit 证据，`is_backfilled=1`；窗口与条数有界。GitHub 只取与事件严格对应的语义时间（如 `created_at`、`merged_at`）作为 `occurred_at`；通用 `updated_at` 不是事件发生时间。仅由轮询快照推断且无对应事件时间的变化，`occurred_at` 保持 NULL。
+
+事件类型示例：
+- `AGENT_SESSION_STARTED`
+- `AGENT_SESSION_UPDATED`
+- `AGENT_SESSION_COMPLETED`
+- `GIT_COMMIT_CREATED`
+- `GIT_BRANCH_CREATED`
+- `GIT_BRANCH_UPDATED`
+- `GIT_WORKTREE_CHANGED`
+- `GITHUB_PR_OPENED`
+- `GITHUB_PR_UPDATED`
+- `GITHUB_PR_MERGED`
+- `GITHUB_ISSUE_UPDATED`
+- `TASK_CREATED`
+- `TASK_COMPLETED`
+- `TASK_STATUS_CHANGED`
+- `TASK_DELETED`、`TASK_RESTORED` 等逻辑删除生命周期事件（如产生）
+
+事件只能在来源证据足够时产生。不能仅因一次扫描没看到某对象，就推断对象已删除或完成。
+
+Task 当前状态表是事实源。Task Service 处理创建、状态变更、完成、逻辑删除／恢复等写入时，与对应内部 `TASK_*` ActivityEvent 在同一数据库事务原子提交，不由定时扫描反推。Task 操作发生时 DevDesk 直接知道时间：`occurred_at` 为该操作时间，`collected_at` 为 DevDesk 接收／确认该操作的时间。合并 Project 不改写历史 ActivityEvent 的原始 `project_id`；查询通过别名解析保留者可访问范围。
+
+### 2.10 Source / SyncRecord
+
+- `Source`：Project Scanner、Git、每个 Agent Provider、GitHub 等每个独立采集身份各有一个唯一运行时实例，持有来源类型、可选 `provider_id`、启用配置、Source Health、错误摘要、最近成功信息等运行状态。
+- `SyncRecord`：记录每次同步的开始/结束、游标、结果数量、状态和错误。
+
+首轮 grill 后，状态与新鲜度必须分别建模，而不是塞进一个枚举：
+
+- **Source Health**：只取 `AVAILABLE`、`UNAVAILABLE`、`PERMISSION_DENIED`、`UNSUPPORTED`、`ERROR`、`UNKNOWN`。启用／停用是独立配置叠加层，不是健康值；`DETECTED` 只是瞬时检测结果，未安装或暂不可达为 `UNAVAILABLE` 并附原因。限流或请求失败属于 Sync Result，只有健康检查也确认不可访问时才改变 Source Health。
+- **Sync Result**：一次同步运行的结果（完整成功、部分完成、失败、取消等）和覆盖范围；部分分页失败时须能指出未覆盖范围。
+- **Data Freshness**：数据按来源声明的 TTL 被成功确认的程度，取值为 `UNVERIFIED`、`FRESH`、`STALE`。`STALE` 只是数据上的叠加标志，不等于 `AVAILABLE` 的替代值。
+
+鲜度纯粹比较“当前时间－最近一次成功确认时间”和来源声明的 TTL：无成功确认时为 `UNVERIFIED`；成功但未变化的扫描重置计时，不推进内容变化时间，也不生成活动事件。同步失败属于 Sync Result，本身不会立即把仍在 TTL 内的数据改为 `STALE`，到期后由时间与 TTL 判定；部分同步按实际覆盖范围／对象分别判断。V1 的刷新周期与 TTL 都是按来源声明的内部固定默认值，Settings 不暴露可编辑项；默认值在实现前以真实测量与测试校准，不直接把建议轮询间隔当阈值。
+
+`Notification` 完全不属于 V1：不建立通知实体、通知表、通知中心或规则引擎。Dashboard 的被动 Needs Attention 是应用查询结果，每项带来源、原因和时间。通知只有作为独立后续项目重新决策后才进入范围。
+
+## 3. 关系概览
+
+- Project 1:N ProjectPath
+- Project 1:N ProjectRepo
+- Project 1:N AgentSession（可空关联）
+- Project 1:N Task（可空关联）
+- Project 1:N ActivityEvent（可空关联）
+- Project 归档别名：被合并 Project 的 `merged_into_project_id` 指向保留 Project；历史保留原始归因并按别名解析
+- AgentProvider 1:N AgentSession
+- AgentProvider 1:1 Source（Agent 来源的运行实例；Source 持有 enabled、健康与同步历史）
+- Task 1:N TaskLink
+- ProjectRepo N:1 GitHubRepo（仅确认的 GitHub 仓库关联；以外部 Repository ID 统一身份）
+- GitHubRepo 1:N GitHubPullRequest
+- GitHubRepo 1:N GitHubIssue
+- Source 1:N SyncRecord
+
+## 4. SQLite 类型与约束
+
+- UUID：TEXT。
+- 时间：INTEGER，UTC Unix 毫秒。
+- 例外：Task `due_date` 是 TEXT 的本机日历日期，不是 UTC 瞬间；不得用时间戳字段承载。
+- Task `priority`、`status` 是受限 TEXT 枚举；`priority` 可空，空表示未设置而非 LOW。
+- ActivityEvent 的 `occurred_at` 允许未知（NULL）；未知不是零点，也不是 `collected_at` 的副本。
+- 布尔：INTEGER 0 / 1。
+- 枚举：TEXT，应用层校验。
+- JSON：TEXT，必须限制用途、大小并做版本兼容。
+- 外键：启用 `PRAGMA foreign_keys = ON`。
+- 常用查询字段建立索引，避免对 JSON payload 做核心查询。
+
+## 5. 数据生命周期
+
+- Agent Session 和 GitHub 对象保存最近状态快照；成功但未变化的确认只推进确认／同步时间，不伪装成内容更新。
+- ActivityEvent 保存可追溯的活动历史或明确标注发生时间未知的观察变化；V1 不做自动保留期清理。
+- SyncRecord 在 V1 不做自动期限清理；未来保留期清理须单独决策，并保留足够诊断信息。
+- Source 失效或用户停用不删除历史数据；启用／停用只是配置叠加层，不写进 Source Health。
+- Project 合并、拆分是非破坏性重分组：旧 Project 保留为别名，历史保留原始归因；归档可恢复且保留全部数据，V1 不做级联硬删除或物理清除。
+- 移除 ProjectPath／ProjectRepo 关联只解除关联，不删除 Session、Task 或 Activity；本地路径失效应标记不可访问，不归档、不删除 Project，下次成功扫描可恢复可访问状态。
+- Task 逻辑删除后保留记录、TaskLink 与 Activity 历史，默认查询、看板与 Needs Attention 一致排除，可恢复。
+- 目标 AgentSession／GitHub PR／Issue 暂不可用或缺失时保留 TaskLink 并标为不可用，不把它当删除证明。
+- V1 不做自动保留期清理，不提供 Project／Task／ActivityEvent 物理删除或清空历史入口；归档、逻辑删除与未验证目标都保留数据，ActivityEvent 继续追加。存储诊断仅报告体积异常；未来保留期或彻底删除须另行决策，并明确 WAL、备份、同步记录与关联数据的处理。
+- 数据库备份必须考虑 WAL。
+
+## 6. 尚待细化
+
+- TaskLink 的多态外键／完整性策略与跨 Project 展示细节。
+- ActivityEvent 去重键生成规则。
+- 各 Provider 状态到 ACTIVE／COMPLETED／FAILED／UNKNOWN 的具体映射，需以脱敏样本与测试固定。
+- GitHub Review 只有在未来重新纳入范围时才定义实体与存储；V1 不实现。
+- 除已确认的 Project 归档／别名与 Task 逻辑删除外，其余表的保留与清理策略。
+- DSH 的版本、只读数据契约与实际字段映射；验证前仅保留候选插槽。
+- 各来源 TTL 的内部初始值与校准方式；新鲜度按对象／同步范围存放的实现细节。
+- V1 不涉及 Notification 数据模型；不得添加占位通知表或未评审的规则引擎。

@@ -1,0 +1,80 @@
+# DevDesk 文档中心
+
+**产品名称：** DevDesk  
+**产品定位：** Local-first 的个人开发者信息聚合、工作状态观察与任务管理工作台。  
+**文档版本：** 1.4-draft  
+**整理日期：** 2026-12-18
+
+## 1. 文档导航
+
+| 文档 | 说明 |
+|---|---|
+| [PRD.md](product/PRD.md) | 产品定位、用户场景、功能范围、行为边界和验收标准 |
+| [ARCHITECTURE.md](architecture/ARCHITECTURE.md) | 技术架构、模块边界、数据流和运行机制 |
+| [DATA_MODEL.md](architecture/DATA_MODEL.md) | 核心实体、字段约定、关系和数据生命周期 |
+| [COLLECTOR_SPEC.md](architecture/COLLECTOR_SPEC.md) | 统一采集器规范、调度、增量、幂等和故障处理 |
+| [AGENT_ADAPTER.md](architecture/AGENT_ADAPTER.md) | Codex、Claude Code、OpenCode、DSH 适配规范 |
+| [GITHUB_INTEGRATION.md](architecture/GITHUB_INTEGRATION.md) | GitHub 授权、只读同步、限流和同步策略 |
+| [UI_UX_SPEC.md](design/UI_UX_SPEC.md) | 页面结构、交互原则、状态展示和视觉方向 |
+| [DEVELOPMENT_PLAN.md](development/DEVELOPMENT_PLAN.md) | MVP 阶段、工作项和验收标准 |
+| [issues/README.md](../issues/README.md) | 本地工单索引：5 个里程碑、35 个纵向切片、类型与阻塞关系 |
+| [AGENTS.md](AGENTS.md) | AI Coding 工具的项目级执行约束 |
+| [adr/ADR.md](adr/ADR.md) | 重要架构决策记录索引；各编号文件为正文 |
+| [GLOSSARY.md](../GLOSSARY.md) | 已确认的 DevDesk 领域术语；只定义概念，不记录实现 |
+
+## 2. 当前已确定的产品决策
+
+1. 产品优先面向 Windows 桌面环境。
+2. 使用 Tauri 2 + React + TypeScript。
+3. V1 使用 SQLite，MySQL / PostgreSQL 仅预留扩展，不实现多数据库切换。
+4. 产品采用 Local-first hybrid：本地数据优先，GitHub 等远程数据按需同步。
+5. 产品核心是信息收集、状态观察、聚合展示和提醒，不控制外部开发工具。
+6. 对外部系统采用**语义只读**：不得改变用户可观察的源码、暂存、引用、远端、GitHub 或 Agent 状态；工具自身不改变这些语义的缓存刷新不算外部写入（[ADR-0010](adr/0010-semantic-read-only.md)）。
+7. Task 是唯一由用户管理的工作项；Project、ProjectPath、ProjectRepo 的确认、合并、拆分等属于 DevDesk 内部元数据，可以由用户编辑。
+8. Project 是用户拥有的工作流容器，不是路径、Clone 或远程仓库；自动发现只提出候选，相同 remote 只能建议合并，不能静默合并（[ADR-0012](adr/0012-project-as-user-curated-workstream.md)）。
+9. 首批候选 Agent 来源为 Codex、Claude Code、OpenCode、DSH。DSH 在本会话语境中指 DeepSeek Harness，但其版本和只读数据契约仍待验证；验证前不进入 V1 验收，也不得宣称已支持。
+10. V1 的 Agent 采集严格限于来源明确提供的元数据、显式标题和来源引用；不生成摘要，不保存或展示对话正文、工具输出，不从内容推断标题（[ADR-0011](adr/0011-metadata-only-agent-collection.md)）。
+11. Source Health、Sync Result 和 Data Freshness 是相互独立的三个维度；`STALE` 是数据鲜度叠加标志，不是来源健康状态的替代值（[ADR-0009](adr/0009-separate-health-sync-freshness.md)）。
+12. ActivityEvent 只记录来源证据能够证明的发生或变化；首次发现不是活动，实际发生时间未知时保持未知，不用 `collected_at` 冒充 `occurred_at`（[ADR-0008](adr/0008-evidence-backed-activity.md)）。
+13. 第一个可用纵向切片交付 Project／Path／Repo、用户确认与关联、本地 Git 只读、手动 Task 和基于真实数据的基础 Overview／Activity；之后再逐个接 Agent 与 GitHub。
+14. GitHub V1 只同步用户明确选择的仓库的 Repo／PR／Issue；不自动拉取 Token 可见的全部仓库，Review 状态／请求和远端 Branch 快照不列入 V1 验收，V1 的分支状态仅来自本地 Git。
+15. V1 只提供 Dashboard 上的被动 Needs Attention（必须带来源、原因和时间）；Notifications 完全移出当前 V1 范围，详见第 33 项。
+16. Project 合并、拆分是非破坏性重分组：合并保留别名与历史归因，拆分只移动明确选择的关联／条目，不删除 Task、Session 或历史（[ADR-0013](adr/0013-non-destructive-project-merge.md)）。
+17. ProjectPath 是规范化的工作副本根（Git 取工作树顶层，每个 linked worktree 独立，非 Git 取用户确认的根）；同一 Project 不重复登记，一个目录可显式加入多个 Project；Session 工作目录只有精确或唯一祖先生效时才自动关联（[ADR-0014](adr/0014-canonical-project-paths-and-availability.md)）。
+18. Project 的 ACTIVE／ARCHIVED 是用户意图，路径可访问性是独立观察状态；失联路径不自动归档或删除，移除关联不删历史，V1 不做 Project 级联硬删除或物理清除。
+19. Git remote URL 是观察证据，ProjectRepo 是用户确认的项目—远程仓库关联，GitHubRepo 是以 GitHub 外部 Repository ID 为稳定身份的同步对象；URL 只提候选，改名／转移沿同一 ID；非 GitHub remote 在 V1 不做远程同步（[ADR-0015](adr/0015-observed-remote-association-and-github-identity.md)）。
+20. AgentSession 只标准化证据支持的 `ACTIVE`／`COMPLETED`／`FAILED`／`UNKNOWN`；FAILED 必须来源明确，UNKNOWN 不是失败，COMPLETED 非终态；状态映射须有各 Provider 的脱敏样本与测试（[ADR-0016](adr/0016-evidence-based-session-status.md)）。
+21. Task 固定六种状态但可任意流转；DONE 写 `completed_at`，离开 DONE 清空，CANCELLED 不写完成时间；Task 删除为可恢复的逻辑删除，看板与计数隐藏，链接和历史保留（[ADR-0017](adr/0017-task-lifecycle-and-atomic-activity.md)）。
+22. Task 状态表是事实源；Task Service 的写入与对应 `TASK_*` ActivityEvent 在同一数据库事务原子提交，不由扫描推导；内部操作的发生时间由 DevDesk 确认。
+23. V1 TaskLink 只链接 AgentSession、GitHubPullRequest、GitHubIssue（内部对象身份），不含 Branch；允许跨 Project 并显示目标 Project；目标不可用时链接保留并标为不可用。
+24. 数据鲜度取 `UNVERIFIED`／`FRESH`／`STALE`：按距最近一次成功确认的时间与来源声明 TTL 比较；未变化成功扫描会重置计时，同步失败单独显示于 Sync Result，不立即把 TTL 内数据标为 STALE，部分同步按实际覆盖分别判断。
+25. Agent 验证顺序为 Codex 第一、OpenCode 第二、Claude Code 第三；每个版本都以真实脱敏 fixture 验证，不把当前内部 Schema 当永久契约，三者均 metadata-only。
+26. GitHub V1 仅支持 `github.com` 的单个已连接账号，使用 GitHub App + device flow，仅安装到用户明确选择的仓库并申请最小只读权限；采用会过期的 user access token + refresh token，令牌只入操作系统凭据库；不以 OAuth App 宽泛 `repo` scope 或手填 PAT 为默认路径（[ADR-0018](adr/0018-github-app-device-authorization.md)）。
+27. Task 与 AgentSession 最多直接归属一个 Project（可为空）；跨项目关系用 TaskLink。ProjectPath 仍可显式属于多个 Project，但命中多个 Project 的 Session 由用户选一个或不关联。
+28. 每个独立采集身份（Project Scanner、Git、每个 Agent Provider、GitHub）各有一个唯一 Source 实例拥有启用配置、健康、同步结果、同步历史与鲜度；AgentProvider 只保留稳定 key、显示名和 Adapter 映射，不重复保存 enabled／健康（[ADR-0019](adr/0019-source-instance-and-sync-ownership.md)）。
+29. Collector／Connector 只检测、只读获取、标准化并返回；Application Service／同步协调器验证并持久化快照与事件、记录 SyncRecord／覆盖范围／游标。明确批次原子提交，失败回滚且游标不前进，成功批次才计入覆盖范围。
+30. Source Health 只取 `AVAILABLE`／`UNAVAILABLE`／`PERMISSION_DENIED`／`UNSUPPORTED`／`ERROR`／`UNKNOWN`；启用／停用是独立配置叠加层，`DETECTED` 只是瞬时检测结果，未安装或不可达为 `UNAVAILABLE` 并附原因；限流或请求失败归 Sync Result，只有健康检查确认来源不可访问才改变 Source Health。
+31. Task 优先级为可空 `LOW`／`MEDIUM`／`HIGH`／`URGENT`，默认未设置；排序与权重为 URGENT > HIGH > MEDIUM > LOW > 未设置，V1 不支持自定义优先级。
+32. Task 截止日期为可空 `due_date` 本机日历日期，不是 UTC 瞬间；无截止时间型提醒，无时区转换；事件／创建／确认时间仍为 UTC Unix 毫秒（[ADR-0020](adr/0020-task-due-date-is-calendar-date.md)）。
+33. Notifications 完全移出当前 V1 范围：V1 只交付被动 Needs Attention，不做通知实体、通知中心、系统推送或规则引擎；通知作为独立后续项目重新定义触发者、阈值、持久化与关闭语义后才进入范围。
+34. 首次登记 Git 仓库时，在有限最近窗口内把本地提交作为明确标记的 Historical Backfill 导入；`occurred_at` 取 committer 时间而非 author 时间，`collected_at` 取导入时间，窗口与条数有界，不把旧提交记成刚刚发生（[ADR-0021](adr/0021-git-history-backfill-uses-committer-time.md)）。
+35. GitHub 只使用与事件严格对应的语义时间（如 `created_at`、`merged_at`）作为 `occurred_at`；通用 `updated_at` 不是事件时间。仅由轮询快照推断、没有对应事件时间的变化，其 `occurred_at` 保持未知并以检测时间展示。
+36. V1 不做自动保留期清理，不提供 Project／Task／ActivityEvent 的物理删除或清空历史入口；归档、逻辑删除、未验证目标均保留数据，ActivityEvent 追加。未来保留期或彻底删除须另行决策并覆盖 WAL、备份、同步记录与关联数据；存储诊断只报告体积异常。
+37. V1 只提供 Source 启用／停用和手动刷新；刷新周期与鲜度 TTL 使用按来源声明的内部固定默认值，Settings 不暴露可编辑的频率／TTL。待默认值经真实测量校准且两者关系有规则后再开放高级配置。
+38. V1 Needs Attention 只包含两类确定规则：①已启用 Source 的权限拒绝／不支持／错误／不可用、同步部分完成或数据超过 TTL；②未逻辑删除且非 DONE／CANCELLED 的 Task 已超过本机 `due_date`。每项显示来源、原因、时间；停用 Source 不出现；不做 AI 推断、PR 评分、积压预测、临近截止提醒或任意逾期通知。
+
+## 3. 文档维护规则
+
+- PRD 记录“做什么、为什么做、不能做什么”。
+- ARCHITECTURE 记录“系统如何组织和运行”。
+- DATA_MODEL 记录“数据如何定义和关联”。
+- 专项 Spec 记录各模块可执行的技术约定。
+- DEVELOPMENT_PLAN 记录开发顺序和验收条件。
+- ADR 记录重要决策的背景、选择和后果。
+- 不要在多个文档维护互相冲突的完整定义；其他文档引用权威文档。
+- 需求或架构发生变化时，先更新对应权威文档，再更新受影响的专项文档。
+- 未确认事项必须标记为“待确认”，不得由 AI Coding 工具自行猜测后固化。
+
+## 4. 文档状态
+
+本套文档是根据截至 2026-12-18 的产品沟通整理的 **V1 基线草案**，并已记录首轮 grill 确认的根决策。它可以作为工程初始化和 Phase 0 开发输入；未确认的模型细节仍须继续澄清，不得当作最终裁决。
