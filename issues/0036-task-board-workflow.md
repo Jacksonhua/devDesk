@@ -21,7 +21,7 @@ started_at: 2026-12-18T17:12:00Z
 - [x] 新建任务表单产生递增编号的 Markdown 工单，初始为 open，不创建分支；索引与看板立即反映变更。
 - [x] 开始任务检查前置阻塞与干净 main，写入 in_progress 与开始时间，创建 `feature/M0/0036-task-board-workflow` 这类分支与 `.worktrees/<里程碑>/<编号>-<slug>`，失败会回滚。
 - [x] 验收项只能逐项勾选／取消并同步写回 issue；全部勾选、worktree 干净、分支已合入 main 后才可完成，失败时状态保持 in_progress。
-- [ ] 静态 `board.html` 为真实只读快照；本地服务的看板提供状态、验收与里程碑进度、过滤与新建／开始／勾选／完成操作，错误可读。
+- [x] 静态 `board.html` 为真实只读快照；本地服务的看板提供状态、验收与里程碑进度、过滤与新建／开始／勾选／完成操作，错误可读。
 - [ ] UI 统一依据 Awesome Design MD 的 linear.app 风格，无外部字体、脚本或 CDN，桌面和窄屏均可读可操作。
 - [ ] AGENTS、DESIGN、工作流说明与脚本入口清楚规定每个新会话在对应 worktree 中工作，main 不开发，feature 分支不改 tracker。
 - [ ] 自动化测试覆盖流程前置条件、失败回滚、幂等与 HTTP 接口，并在浏览器实际走查；合入 main 后由看板自身标记完成。
