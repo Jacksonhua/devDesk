@@ -5,7 +5,7 @@ milestone: M1
 type: AFK
 label: ready-for-agent
 status: open
-blocked_by: [1]
+blocked_by: [1, 37]
 ---
 
 # 0003 — 确认本地 Git 工作副本为 Project

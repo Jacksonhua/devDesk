@@ -45,6 +45,7 @@
 **主题：** 用户确认的 Project／Path／Repo、本地 Git 只读、手动 Task 与 Kanban、基于真实数据的基础 Overview／Activity、被动 Needs Attention。
 
 ### 工作项
+- 应用导航壳与共用 UI 基座（0037）：用 Awesome Design MD `linear.app` 的 tokens 和控件建立主导航／路由、真实未接入状态及共用 Loading／Empty／Error 状态；0003 以它为前置。
 - Project／ProjectPath／ProjectRepo 基础模型与用户确认、合并、拆分、修正关联所需的最小内部编辑能力；合并保留归档别名与历史归因，拆分只移动明确选择项。
 - 指定目录扫描，只产生 Candidate Project；相同 remote 仅给合并建议，不静默合并。
 - ProjectPath 取规范化工作副本根：Git 工作树顶层，每个 linked worktree 独立，非 Git 取确认根；同一 Project 内不重复，同一目录可由用户显式加入多个 Project。路径可访问性观察独立于用户归档意图。
