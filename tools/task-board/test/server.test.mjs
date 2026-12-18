@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { runGit } from '../git.mjs';
 import { createWorkflow } from '../workflow.mjs';
 import { startServer } from '../server.mjs';
+import { writeFixture } from './fixture.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const sourceIssues = path.resolve(here, '../../../issues');
@@ -22,10 +23,7 @@ test('loopback board API: new, start, criteria, errors and complete all write th
   const root = path.join(tmp, 'repo');
   fs.mkdirSync(path.join(root, 'issues'), { recursive: true });
   fs.writeFileSync(path.join(root, '.gitignore'), '.worktrees/\n');
-  for (const id of ['0001', '0002', '0003']) {
-    const filename = fs.readdirSync(sourceIssues).find((name) => name.startsWith(`${id}-`));
-    fs.copyFileSync(path.join(sourceIssues, filename), path.join(root, 'issues', filename));
-  }
+  writeFixture(path.join(root, 'issues'), ['0001', '0002', '0003']);
   git(root, ['init', '-b', 'main']);
   git(root, ['config', 'user.name', 'Board Server Test']);
   git(root, ['config', 'user.email', 'board-server@example.invalid']);
