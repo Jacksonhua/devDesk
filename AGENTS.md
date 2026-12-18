@@ -4,8 +4,8 @@
 
 ## 1. 开始工作前
 
-1. 阅读 [README.md](README.md) 和 [GLOSSARY.md](../GLOSSARY.md)。
-2. 从 README 的文档导航按任务阅读 `product/PRD.md`、`architecture/ARCHITECTURE.md`、`architecture/DATA_MODEL.md` 和相关专项 Spec。
+1. 阅读 [README.md](README.md) 和 [GLOSSARY.md](GLOSSARY.md)。
+2. 从 README 的文档导航按任务阅读 `DevDesk_Documentation/product/PRD.md`、`DevDesk_Documentation/architecture/ARCHITECTURE.md`、`DevDesk_Documentation/architecture/DATA_MODEL.md` 和相关专项 Spec。
 3. 检查现有代码和测试，不假设仓库仍处于空项目状态。
 4. 先说明理解、影响范围和实施计划；小型明确任务可直接执行。
 
