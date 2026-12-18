@@ -300,6 +300,9 @@ dialog{color:var(--ink);background:var(--surface-1);border:1px solid var(--hairl
 @media(max-width:460px){.milestones{grid-template-columns:1fr 1fr}.mc-name{font-size:12px}.hero{gap:22px}.topbar-inner{height:56px}.mode-chip{font-size:11px}.brand-sub{display:none}h1{font-size:44px}.progress-card{padding:21px}.pc-stats{gap:10px}.stat-pill{min-width:85px}.task-row{grid-template-columns:39px minmax(0,1fr) 72px 14px;padding-left:9px;padding-right:9px}.status{font-size:11px}.group-title-wrap{gap:7px}.toolbar{gap:6px}.segmented button{padding-left:8px;padding-right:8px}}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{scroll-behavior:auto!important;transition:none!important}}
 </style>`;
+const STYLE_WITH_FIX = STYLE
+  .replace('--primary:#5e6ad2;', '--hairline-tertiary:#3e3e44;--primary:#5e6ad2;')
+  .replace('border-radius:4px;background:var(--surface-2);position:relative;cursor:inherit', 'border-radius:4px;background:var(--surface-3);position:relative;cursor:inherit');
 
 function renderNewTaskDialog(tasks) {
   const options = tasks
@@ -358,7 +361,7 @@ export function renderBoard(view, { live = false } = {}) {
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="color-scheme" content="dark" />
   <title>DevDesk · V1 任务看板</title>
-  ${STYLE}
+  ${STYLE_WITH_FIX}
 </head>
 <body class="${live ? 'mode-live' : 'mode-snapshot'}" data-live="${live}">
   <header class="topbar"><div class="topbar-inner"><a class="brand" href="#top" aria-label="DevDesk 任务看板"><span class="brand-mark">D</span><span>DevDesk</span><span class="brand-sub">/ Task ledger</span></a><div class="nav-right"><span class="mode-chip"><i class="dot"></i>${readLabel}</span><span class="nav-link">V1 · LOCAL-FIRST</span>${live ? '<button class="primary-button" id="open-new-task" type="button">新建任务 <span aria-hidden="true">＋</span></button>' : ''}</div></div></header>
