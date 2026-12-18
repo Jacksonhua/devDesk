@@ -17,7 +17,7 @@ started_at: 2026-12-18T17:57:21.049Z
 
 ## Acceptance criteria
 
-- [ ] 全新环境首次启动自动创建应用数据目录中的 SQLite 数据库并成功执行 Migration，数据库版本被记录。
+- [x] 全新环境首次启动自动创建应用数据目录中的 SQLite 数据库并成功执行 Migration，数据库版本被记录。
 - [ ] 外键与 WAL 配置生效；数据库不在硬编码绝对路径或项目源码目录中。
 - [ ] 刷新页面或完全退出后重新启动，应用与已保存的验证数据仍存在。
 - [ ] UI 不直接访问数据库；数据经 Tauri IPC → Application → Repository → SQLite。
