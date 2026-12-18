@@ -82,9 +82,8 @@ V1 不实现 Notification Service、通知实体、通知中心、系统推送�
 
 ### 5.2 文件位置
 
-使用 Tauri 应用数据目录 API 获取路径。Windows 示例：
-
-`%LOCALAPPDATA%/DevDesk/data/devdesk.db`
+使用 Tauri 应用数据目录 API `app.path().app_data_dir()` 获取路径，再追加 `data/devdesk.db`。
+Windows 上当前实际解析为 `%APPDATA%/com.devdesk.desktop/data/devdesk.db`；不要硬编码这个绝对位置。
 
 建议同级目录：
 - `logs/`
