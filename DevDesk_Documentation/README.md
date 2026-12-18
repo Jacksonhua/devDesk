@@ -17,7 +17,7 @@
 | [GITHUB_INTEGRATION.md](architecture/GITHUB_INTEGRATION.md) | GitHub 授权、只读同步、限流和同步策略 |
 | [UI_UX_SPEC.md](design/UI_UX_SPEC.md) | 页面结构、交互原则、状态展示和视觉方向 |
 | [DEVELOPMENT_PLAN.md](development/DEVELOPMENT_PLAN.md) | MVP 阶段、工作项和验收标准 |
-| [issues/README.md](../issues/README.md) | 本地工单索引：5 个里程碑、35 个纵向切片、类型与阻塞关系 |
+| [issues/README.md](../issues/README.md) | 本地工单索引：5 个里程碑、36 个任务（原 V1 35 项＋看板工作流 0036）、类型与阻塞关系 |
 | [task-board.md](../docs/workflows/task-board.md) | 本地 HTML 看板、工单状态与 Git worktree 开发流程 |
 | [AGENTS.md](AGENTS.md) | AI Coding 工具的项目级执行约束 |
 | [adr/ADR.md](adr/ADR.md) | 重要架构决策记录索引；各编号文件为正文 |
