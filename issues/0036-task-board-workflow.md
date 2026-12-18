@@ -4,9 +4,10 @@ title: 任务看板与 Git worktree 工作流
 milestone: M0
 type: AFK
 label: ready-for-agent
-status: in_progress
+status: done
 blocked_by: []
 started_at: 2026-12-18T17:12:00Z
+completed_at: 2026-12-18T17:33:25.489Z
 ---
 
 # 0036 — 任务看板与 Git worktree 工作流
