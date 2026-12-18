@@ -68,6 +68,8 @@ test('static snapshot contains real progress, chosen style tokens, and no mutati
   assert.match(html, /--canvas:#010102/);
   assert.match(html, /--primary:#5e6ad2/);
   assert.match(html, /--surface-1:#0f1011/);
+  assert.match(html, /--hairline-tertiary:#3e3e44/);
+  assert.match(html, /\.criterion input\{[^}]*background:var\(--surface-3\)/);
   assert.match(html, /data-live="false"/);
   assert.match(html, /静态快照/);
   assert.match(html, /data-status="done"/);
