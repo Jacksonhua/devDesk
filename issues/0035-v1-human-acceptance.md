@@ -33,4 +33,4 @@ blocked_by: [32, 33, 34]
 ## 依据
 
 - [PRD 验收标准与核心场景](../DevDesk_Documentation/product/PRD.md), [V1 完成定义](../DevDesk_Documentation/development/DEVELOPMENT_PLAN.md)
-- [README 的已接受决定](../DevDesk_Documentation/README.md)
+- [README 的已接受决定](../README.md)

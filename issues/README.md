@@ -2,7 +2,7 @@
 
 本目录是 2026-12-19 经用户批准的 V1 开发任务分解，也是当前唯一工单跟踪入口。共 5 个里程碑、36 个纵向切片（原 V1 范围 35 项，0036 是本次工作流工具）。它是本地 Markdown，不是 GitHub Issues、Jira 或任何在线发布；没有指定负责人、日期或工时估算。
 
-范围以 [V1 基线决定](../DevDesk_Documentation/README.md) 为准，术语以 [GLOSSARY](../GLOSSARY.md) 为准，阶段目标以 [开发计划](../DevDesk_Documentation/development/DEVELOPMENT_PLAN.md) 为准。工单不重新定义这些范围；若实现与它们冲突，应先指出并更新权威文档／ADR，而不是在代码或本目录静默改规则。
+范围以 [V1 基线决定](../README.md) 为准，术语以 [GLOSSARY](../GLOSSARY.md) 为准，阶段目标以 [开发计划](../DevDesk_Documentation/development/DEVELOPMENT_PLAN.md) 为准。工单不重新定义这些范围；若实现与它们冲突，应先指出并更新权威文档／ADR，而不是在代码或本目录静默改规则。
 
 ## 标签与约定
 
