@@ -254,6 +254,7 @@ function scripts(live) {
     dialog.showModal();
   });
   document.getElementById('close-new-task')?.addEventListener('click', () => dialog.close());
+  document.getElementById('cancel-new-task')?.addEventListener('click', () => dialog.close());
   function errorForDialog(message) {
     const box = document.getElementById('new-task-error');
     box.textContent = message;
