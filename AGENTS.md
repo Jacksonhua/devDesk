@@ -2,9 +2,23 @@
 
 本文件是 Codex、Claude Code、Cursor 等 AI Coding 工具在本仓库工作的共同约束。
 
+## 0. 任务工作流与独立 worktree
+
+适用于所有实现会话；与下文产品边界中的“不执行写入型 Git 操作”相比，本节关于开发任务的 Git 操作属于实现工作流，而产品边界约束的是 DevDesk 产品面对用户外部系统时的行为。
+
+1. 开始前确认当前目录是 main 协调工作树还是任务 worktree：比较 `git rev-parse --git-dir` 与 `git rev-parse --git-common-dir`，运行 `git branch --show-current`。
+2. **实现工作不得从 main 开始。** main 只用于整合、看板和 tracker 提交。若当前是 main 且用户要开始任务，让用户运行 `pnpm board`，在看板点击“开始任务”，然后以页面给出路径的新 worktree 目录打开新 DSH 会话。本仓库不自动启动会话，也不改全局 DSH 配置。
+3. 每个新实现会话位于自己的任务 worktree，分支形式为 `feature/<里程碑>/<四位编号>-<slug>`，例如 `feature/M1/0003-confirm-local-git-project`。不在对应 worktree 就不提交实现代码；一个 worktree 不切换去实现别的任务。
+4. 开始工作先读 [工作流](docs/workflows/task-board.md)、[界面规范](DESIGN.md) 和对应工单的验收条件。使用 Awesome Design MD 的 `linear.app` 风格作为所有 UI 的统一视觉依据。
+5. **只由 main 的看板服务修改：** `issues/*.md`、`issues/README.md`、`board.html`。在任务 worktree 中不要编辑这些文件，也不要直接改 main 的进度。起始 worktree 里的工单副本只是快照，不代表实时进度。
+6. 开始任务、勾选验收项、完成任务只通过 main 的本地看板（`pnpm board`）或 HTTP API；不要绕过禁用按钮、手工改 `status`、伪造 `completed_at` 或清空阻断原因。main 开始前保持干净，tracker 提交由服务自动产生。
+7. 流程：看板开始 → 页面给出 worktree 路径 → 新会话在该路径开发、测试并提交实现 → 回到 main 用正常合并（如 `git merge --no-ff feature/M1/...`）合入 → 看板逐项按真实证据勾选验收 → 全部勾选、任务 worktree 干净且分支已合入后点“完成任务”。
+8. 看板不自动合并、不删除分支或 worktree。完成后保留 worktree，避免另一个会话仍在用时被移除。远程 `origin` 为 `git@github.com:Jacksonhua/devDesk.git`；不 force push。
+9. 运行 `pnpm test:board` 验证工作流工具。本阶段不实现 0001–0035 的产品功能；不提交真实凭据、个人会话正文或未脱敏日志。
+
 ## 1. 开始工作前
 
-1. 阅读 [README.md](README.md) 和 [GLOSSARY.md](GLOSSARY.md)。
+1. 阅读 [README.md](README.md)、[GLOSSARY.md](GLOSSARY.md)、[任务看板工作流](docs/workflows/task-board.md) 和 [DESIGN.md](DESIGN.md)。
 2. 从 README 的文档导航按任务阅读 `DevDesk_Documentation/product/PRD.md`、`DevDesk_Documentation/architecture/ARCHITECTURE.md`、`DevDesk_Documentation/architecture/DATA_MODEL.md` 和相关专项 Spec。
 3. 检查现有代码和测试，不假设仓库仍处于空项目状态。
 4. 先说明理解、影响范围和实施计划；小型明确任务可直接执行。

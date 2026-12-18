@@ -17,8 +17,10 @@
 | [GITHUB_INTEGRATION.md](DevDesk_Documentation/architecture/GITHUB_INTEGRATION.md) | GitHub 授权、只读同步、限流和同步策略 |
 | [UI_UX_SPEC.md](DevDesk_Documentation/design/UI_UX_SPEC.md) | 页面结构、交互原则、状态展示和视觉方向 |
 | [DEVELOPMENT_PLAN.md](DevDesk_Documentation/development/DEVELOPMENT_PLAN.md) | MVP 阶段、工作项和验收标准 |
-| [issues/README.md](issues/README.md) | 本地工单索引：5 个里程碑、35 个纵向切片、类型与阻塞关系 |
+| [issues/README.md](issues/README.md) | 本地工单索引：5 个里程碑、36 个任务（原 V1 35 项＋看板工作流 0036）、类型与阻塞关系 |
 | [AGENTS.md](AGENTS.md) | AI Coding 工具的项目级执行约束 |
+| [DESIGN.md](DESIGN.md) | UI 风格路由：Awesome Design MD 的 `linear.app` 与项目约束 |
+| [docs/workflows/task-board.md](docs/workflows/task-board.md) | 本地 HTML 看板、工单状态与 Git worktree 开发流程 |
 | [adr/ADR.md](DevDesk_Documentation/adr/ADR.md) | 重要架构决策记录索引；各编号文件为正文 |
 | [GLOSSARY.md](GLOSSARY.md) | 已确认的 DevDesk 领域术语；只定义概念，不记录实现 |
 
