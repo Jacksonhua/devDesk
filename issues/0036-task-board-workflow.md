@@ -18,7 +18,7 @@ started_at: 2026-12-18T17:12:00Z
 ## Acceptance criteria
 
 - [x] Issue Store 可解析并写回现有工单、验收项与索引；拒绝非法状态、slug、重复编号和缺失或自指的阻塞关系，HTML 转义用户输入。
-- [ ] 新建任务表单产生递增编号的 Markdown 工单，初始为 open，不创建分支；索引与看板立即反映变更。
+- [x] 新建任务表单产生递增编号的 Markdown 工单，初始为 open，不创建分支；索引与看板立即反映变更。
 - [ ] 开始任务检查前置阻塞与干净 main，写入 in_progress 与开始时间，创建 `feature/M0/0036-task-board-workflow` 这类分支与 `.worktrees/<里程碑>/<编号>-<slug>`，失败会回滚。
 - [ ] 验收项只能逐项勾选／取消并同步写回 issue；全部勾选、worktree 干净、分支已合入 main 后才可完成，失败时状态保持 in_progress。
 - [ ] 静态 `board.html` 为真实只读快照；本地服务的看板提供状态、验收与里程碑进度、过滤与新建／开始／勾选／完成操作，错误可读。
