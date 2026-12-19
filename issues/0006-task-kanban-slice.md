@@ -4,8 +4,9 @@ title: Task 看板与原子活动写入
 milestone: M1
 type: AFK
 label: ready-for-agent
-status: open
+status: in_progress
 blocked_by: [3]
+started_at: 2026-12-19T06:31:36.306Z
 ---
 
 # 0006 — Task 看板与原子活动写入
