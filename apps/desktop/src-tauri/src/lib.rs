@@ -6,6 +6,7 @@ pub mod credential_store;
 pub mod database;
 pub mod domain;
 pub mod git;
+pub mod github_activity;
 pub mod github_auth;
 pub mod github_auth_repository;
 pub mod github_issue;
