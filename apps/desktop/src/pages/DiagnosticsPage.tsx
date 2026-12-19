@@ -8,6 +8,7 @@ import {
   type PersistenceCheck,
 } from '../api';
 import { Button, StatePanel, StatusBadge } from '../ui';
+import { GitHubConnectionPanel } from './GitHubConnectionPanel';
 import { SourcesPanel } from './SourcesPanel';
 
 interface DiagnosticsPageProps {
@@ -236,6 +237,7 @@ export default function DiagnosticsPage({ api = tauriApi }: DiagnosticsPageProps
                 </div>
               </section>
             </div>
+            <GitHubConnectionPanel api={api} />
             <SourcesPanel api={api} />
           </>
         ) : null}

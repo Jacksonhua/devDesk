@@ -419,6 +419,39 @@ textarea:focus { border-color: var(--primary); }
   .source-scope-meta { justify-content: flex-start; }
 }
 
+/* 0024 — GitHub App device flow, local-only credential clearing, non-secret connection status. */
+.github-connection-section { margin-top: 32px; padding-top: 28px; border-top: 1px solid var(--hairline); }
+.github-connection-card { border: 1px solid var(--hairline); border-radius: 12px; background: var(--surface-1); padding: 22px 24px 20px; }
+.github-connection-card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 14px; }
+.github-connection-card-head h3 { margin: 6px 0 0; font-size: 21px; font-weight: 500; letter-spacing: -.03em; }
+.github-connection-state { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px 8px; color: var(--ink-subtle); font-size: 11px; }
+.github-connection-copy { margin: 12px 0 0; max-width: 780px; color: var(--ink-subtle); font-size: 13px; line-height: 1.7; }
+.github-connection-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 16px 0 0; }
+.github-connection-facts > div { min-width: 0; border: 1px solid var(--hairline); border-radius: 8px; background: var(--surface-2); padding: 11px 12px; }
+.github-connection-facts dt { color: var(--ink-tertiary); font-size: 10px; }
+.github-connection-facts dd { margin: 7px 0 0; color: var(--ink-muted); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.github-connection-facts time { color: var(--ink-subtle); font-family: var(--mono); font-size: 10px; }
+.github-connection-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 16px; }
+.github-connection-actions .quiet-button { margin-top: 0; }
+.github-connection-actions .quiet-button:disabled { color: var(--ink-tertiary); }
+.github-connection-error { margin-top: 12px; }
+.github-connection-note { margin: 13px 0 0; max-width: 760px; color: var(--ink-tertiary); font-size: 10px; line-height: 1.65; }
+.github-device-flow { margin-top: 11px; border: 1px solid var(--hairline-strong); border-radius: 12px; background: var(--surface-1); padding: 22px 24px; }
+.github-device-flow h3 { margin: 8px 0 0; font-size: 20px; font-weight: 500; letter-spacing: -.03em; }
+.github-device-flow-copy { margin: 11px 0 0; color: var(--ink-subtle); font-size: 12px; line-height: 1.7; overflow-wrap: anywhere; }
+.github-user-code { margin: 16px 0 0; }
+.github-user-code code { display: inline-block; border: 1px solid var(--hairline-strong); border-radius: 10px; background: var(--canvas); padding: 12px 18px; color: var(--ink); font-family: var(--mono); font-size: clamp(24px, 4vw, 36px); letter-spacing: .12em; line-height: 1.2; user-select: all; }
+.github-device-flow-status { margin: 13px 0 0; color: var(--ink-muted); font-size: 12px; }
+.github-device-flow .quiet-button { margin-top: 14px; padding: 0; }
+@media (max-width: 1020px) {
+  .github-connection-facts { grid-template-columns: 1fr; }
+}
+@media (max-width: 760px) {
+  .github-connection-card, .github-device-flow { padding: 18px 15px; }
+  .github-connection-card-head { flex-wrap: wrap; }
+  .github-connection-state { justify-content: flex-start; }
+}
+
 /* 0005 — ProjectRepo associations from local remote evidence. Layout only; colors and
    controls reuse the existing tokens, .panel and ui.tsx components. */
 .project-repo-panel { margin-top: 18px; }

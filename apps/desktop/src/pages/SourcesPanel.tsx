@@ -400,18 +400,26 @@ export function SourcesPanel({ api = tauriApi }: SourcesPanelProps) {
                 )}
 
                 <div className="source-actions">
-                  <Button
-                    variant="quiet"
-                    disabled={busyId !== null || !source.enabled}
-                    aria-label={`手动刷新 ${source.displayName}`}
-                    onClick={() => {
-                      void updateSource(source.id, () => api.refreshSource(source.id));
-                    }}
-                  >
-                    {busy ? '正在刷新…' : '手动刷新'}
-                  </Button>
-                  {!source.enabled && (
-                    <span className="source-action-note">来源已停用；启用后才能刷新。</span>
+                  {source.sourceType === 'GITHUB' ? (
+                    <span className="source-action-note">
+                      GitHub 的授权与刷新由“GitHub 连接”管理。
+                    </span>
+                  ) : (
+                    <>
+                      <Button
+                        variant="quiet"
+                        disabled={busyId !== null || !source.enabled}
+                        aria-label={`手动刷新 ${source.displayName}`}
+                        onClick={() => {
+                          void updateSource(source.id, () => api.refreshSource(source.id));
+                        }}
+                      >
+                        {busy ? '正在刷新…' : '手动刷新'}
+                      </Button>
+                      {!source.enabled && (
+                        <span className="source-action-note">来源已停用；启用后才能刷新。</span>
+                      )}
+                    </>
                   )}
                 </div>
               </article>
