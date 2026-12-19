@@ -1,8 +1,11 @@
 pub mod application;
 pub mod commands;
+pub mod credential_store;
 pub mod database;
 pub mod domain;
 pub mod git;
+pub mod github_auth;
+pub mod github_auth_repository;
 pub mod logging;
 pub mod project_repository;
 pub mod projects;
@@ -16,6 +19,7 @@ use std::sync::{RwLock, RwLockReadGuard};
 use tauri::Manager;
 
 use crate::database::Database;
+use crate::github_auth::DeviceFlowRegistry;
 use crate::logging::Logger;
 use crate::startup::{StartupOutcome, StartupPaths, StartupStatus};
 
@@ -30,6 +34,7 @@ struct AppStateInner {
 pub struct AppState {
     inner: RwLock<AppStateInner>,
     paths: StartupPaths,
+    github_flows: DeviceFlowRegistry,
 }
 
 impl AppState {
@@ -41,6 +46,7 @@ impl AppState {
                 logger: outcome.logger,
             }),
             paths,
+            github_flows: DeviceFlowRegistry::new(),
         }
     }
 
@@ -71,6 +77,12 @@ impl AppState {
     /// Cheap-to-clone handle to the process logger (same sink as startup records).
     pub fn logger(&self) -> Logger {
         self.read_inner().logger.clone()
+    }
+
+    /// Process-local registry for the single in-progress device flow. It holds
+    /// the device_code only in memory and never persists or serializes it.
+    pub fn github_flows(&self) -> &DeviceFlowRegistry {
+        &self.github_flows
     }
 
     /// Re-runs the real database initialization after the user repairs the underlying
@@ -137,7 +149,13 @@ pub fn run() {
             commands::refresh_source,
             commands::confirm_project_repo,
             commands::update_project_repo,
-            commands::remove_project_repo
+            commands::remove_project_repo,
+            commands::get_github_connection,
+            commands::begin_github_device_flow,
+            commands::poll_github_device_flow,
+            commands::cancel_github_device_flow,
+            commands::refresh_github_credentials,
+            commands::clear_github_credentials
         ])
         .run(tauri::generate_context!())
         .expect("error while running DevDesk");
