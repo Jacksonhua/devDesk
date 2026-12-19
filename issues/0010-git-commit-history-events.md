@@ -4,9 +4,10 @@ title: Git 提交回填与新提交活动
 milestone: M1
 type: AFK
 label: ready-for-agent
-status: in_progress
+status: done
 blocked_by: [3, 9]
 started_at: 2026-12-19T11:54:39.811Z
+completed_at: 2026-12-19T13:52:14.500Z
 ---
 
 # 0010 — Git 提交回填与新提交活动
