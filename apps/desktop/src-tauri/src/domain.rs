@@ -1,4 +1,6 @@
-use serde::Serialize;
+use std::fmt;
+
+use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -34,4 +36,216 @@ pub struct PersistenceCheck {
     pub id: String,
     pub note: String,
     pub created_at: i64,
+}
+
+/// Structured error returned by project IPC commands. Messages are fixed, user-facing
+/// descriptions: they never contain local absolute paths, Git stderr or credentials.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectError {
+    pub code: String,
+    pub message: String,
+}
+
+impl ProjectError {
+    pub fn new(code: &str, message: impl Into<String>) -> Self {
+        Self {
+            code: code.to_string(),
+            message: message.into(),
+        }
+    }
+}
+
+impl fmt::Display for ProjectError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "{}: {}", self.code, self.message)
+    }
+}
+
+impl std::error::Error for ProjectError {}
+
+impl From<sqlx::Error> for ProjectError {
+    fn from(_error: sqlx::Error) -> Self {
+        Self::new(
+            "database-error",
+            "本地 Project 数据读取或保存失败，请重试。",
+        )
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PathIssue {
+    pub code: String,
+    pub message: String,
+}
+
+impl PathIssue {
+    pub fn new(code: impl Into<String>, message: impl Into<String>) -> Self {
+        Self {
+            code: code.into(),
+            message: message.into(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum ObservedHead {
+    Branch {
+        name: String,
+        unborn: bool,
+        oid: Option<String>,
+    },
+    Detached {
+        oid: String,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkingTreeStatus {
+    pub clean: bool,
+    pub staged: u32,
+    pub modified: u32,
+    pub untracked: u32,
+    pub conflicted: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecentCommit {
+    pub hash: String,
+    pub subject: String,
+    /// UTC Unix milliseconds derived from Git's committer timestamp (`%ct`).
+    pub committed_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ObservedRemote {
+    pub name: String,
+    /// The observed URL with embedded credentials/query removed when present.
+    pub url: String,
+    /// True when a URL userinfo or query/fragment was removed before display/storage.
+    pub redacted: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitSnapshot {
+    pub head: ObservedHead,
+    pub working_tree: WorkingTreeStatus,
+    pub recent_commit: Option<RecentCommit>,
+    pub remotes: Vec<ObservedRemote>,
+    pub observed_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SharedRemoteHint {
+    pub remote_name: String,
+    /// Normalized host/path identity used only for a visible hint. Never an association.
+    pub normalized_url: String,
+    pub shared_with_candidates: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectCandidate {
+    pub root_path: String,
+    pub canonical_path_hash: String,
+    pub suggested_name: String,
+    pub git: GitSnapshot,
+    pub shared_remote_hints: Vec<SharedRemoteHint>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScanWarning {
+    /// Directory relative to the scan root; `.` means the scan root itself.
+    pub directory: String,
+    pub code: String,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AlreadyConfirmedPath {
+    pub project_id: String,
+    pub project_name: String,
+    pub root_path: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScanResult {
+    pub scan_root: String,
+    pub scanned_at: i64,
+    pub candidates: Vec<ProjectCandidate>,
+    /// The scan only proposes already-confirmed copies separately; they never reappear
+    /// as unconfirmed candidates and are never duplicated as Projects or paths.
+    pub already_confirmed: Vec<AlreadyConfirmedPath>,
+    pub warnings: Vec<ScanWarning>,
+    pub truncated: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PathAvailability {
+    Available,
+    Unavailable,
+}
+
+impl PathAvailability {
+    pub fn as_db_str(self) -> &'static str {
+        match self {
+            Self::Available => "AVAILABLE",
+            Self::Unavailable => "UNAVAILABLE",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ProjectStatus {
+    Active,
+    Archived,
+}
+
+impl ProjectStatus {
+    pub fn as_db_str(self) -> &'static str {
+        match self {
+            Self::Active => "ACTIVE",
+            Self::Archived => "ARCHIVED",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectPath {
+    pub id: String,
+    pub root_path: String,
+    pub canonical_path_hash: String,
+    pub is_primary: bool,
+    pub last_scanned_at: Option<i64>,
+    pub last_verified_at: Option<i64>,
+    pub availability: PathAvailability,
+    pub availability_issue: Option<PathIssue>,
+    /// Last successful Git observation. It is retained (with availability marked
+    /// unavailable) when a later read fails, so stale data is never presented as current.
+    pub snapshot: Option<GitSnapshot>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Project {
+    pub id: String,
+    pub name: String,
+    pub description: Option<String>,
+    pub status: ProjectStatus,
+    pub created_at: i64,
+    pub updated_at: i64,
+    pub paths: Vec<ProjectPath>,
 }

@@ -67,6 +67,9 @@ pub struct StartupFailure {
 pub struct StartupOutcome {
     pub database: Option<Database>,
     pub status: StartupStatus,
+    /// The same logger used for startup records. Kept alive in `AppState` so later
+    /// project scan/confirm operations can append structured, redacted context.
+    pub logger: Logger,
 }
 
 /// Human-readable recovery plan for a database initialization failure.
@@ -267,6 +270,7 @@ pub async fn initialize(paths: &StartupPaths) -> StartupOutcome {
             StartupOutcome {
                 database: Some(database),
                 status: StartupStatus::Ready,
+                logger,
             }
         }
         Err(error) => {
@@ -325,6 +329,7 @@ pub async fn initialize(paths: &StartupPaths) -> StartupOutcome {
                         app_version,
                     },
                 },
+                logger,
             }
         }
     }

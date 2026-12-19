@@ -1,6 +1,6 @@
-# DevDesk Desktop — 应用壳、Windows 安装包与脱敏诊断（0001 + 0002 + 0037）
+# DevDesk Desktop — 应用壳、Windows 安装包、脱敏诊断与 Projects（0001 + 0002 + 0037 + 0003）
 
-这是 DevDesk 的桌面应用：Tauri 2 + React + TypeScript + Rust + SQLx/SQLite。0001 提供数据库基础与健康页；0037 建立应用导航壳、共享控件和真实未接入状态；0002 增加可安装的 Windows 包、结构化脱敏诊断日志和可重试的启动失败恢复界面。Overview、Project、Task 等业务逻辑仍属于各自切片，尚未实现。
+这是 DevDesk 的桌面应用：Tauri 2 + React + TypeScript + Rust + SQLx/SQLite。0001 提供数据库基础与健康页；0037 建立应用导航壳、共享控件和真实未接入状态；0002 增加可安装的 Windows 包、结构化脱敏诊断日志和可重试的启动失败恢复界面；0003 把 `/projects` 占位页替换为“确认本地 Git 工作副本为 Project”的真实纵向切片（只读扫描、候选、显式确认、已确认项目列表与详情）。Overview、Task、Activity、Agents、GitHub 等业务逻辑仍属于各自切片，尚未实现。
 
 ## 前置环境
 
@@ -121,13 +121,24 @@ apps/desktop/src-tauri/target/release/bundle/nsis/DevDesk_0.1.0_x64-setup.exe
 
 这些测试走应用层 `startup::initialize` / `AppState`，不是给 UI 喂 mock 状态；前端测试（`src/StartupRecovery.test.tsx`）只验证恢复界面、复制、重试与“不伪造 READY”的呈现逻辑。
 
+## Projects：确认本地 Git 工作副本（0003）
+
+0003 的完整行为、schema、只读方法/限制与测试说明见 [docs/design/projects-0003.md](../../docs/design/projects-0003.md)。要点：
+
+- **UI 流程：** `/projects` 接受本机目录的文本路径（未接入原生目录选择器）→ 点击“扫描工作副本”→ 显示可见 loading → 以独立“候选（未确认）”区域列出真实 Git 证据（规范工作树根、分支/分离 HEAD、工作区计数、最近提交、最近观察时间、remote、共享 remote 仅提示）→ 只有点击候选的“确认为 Project”才持久化。已确认项目列表来自 SQLite；点击项目进入 `/projects/:projectId` 查看详情并手动“刷新观察”。加载/空/错误/不可访问都是真实状态，窄屏单列，复用 `PageHeader`、`StatePanel`、`Button`、`TextField`、`StatusBadge` 与共享 tokens。
+- **发现范围：** 递归查找实际 `.git` 标记，以 `git rev-parse --show-toplevel` 的规范工作树顶层为候选根；进入一个工作树后不再向下遍历（monorepo 子目录不会成为候选）；linked worktree 各自为独立候选。深度 8、目录 5000、工作树 200、warnings 100；symlink/junction/reparse point 不跟随并记录逐目录 warning；损坏 `.git` 标记、不可读目录、超过上限都会如实显示（触顶时 `truncated`）。扫描只读，不确认、不删除任何 Project/历史。
+- **持久化：** 新迁移 `0002_projects.sql`（SQLx version 2）创建 `projects`、`project_paths`、`project_path_git_snapshots`。内部 UUID、UTC Unix ms；`ProjectPath` 唯一约束是 `(project_id, canonical_path_hash)`；`availability_state/reason` 独立于 Project 的 `ACTIVE/ARCHIVED` 状态。确认在 `BEGIN IMMEDIATE` 事务中按规范路径哈希幂等：重复/并发确认返回同一个已确认 Project，不重复创建 ProjectPath 或重写快照；扫描只更新已确认路径的观察，不创建 Project，不删除任何 Project/ProjectPath。失败时只更新 availability 与原因并保留上次成功快照；目录失联不删除/归档 Project，重新可读后下次扫描或刷新可恢复。本切片不建 ActivityEvent、ProjectRepo、Task、Agent、GitHub 或通知表。
+- **只读 Git：** 仅用参数数组调用 `git`（无 shell），带 `--no-optional-locks --no-pager`、`-c core.fsmonitor=false`、`-c core.untrackedCache=false`、`-c gc.auto=0`、`-c maintenance.auto=false`；环境 `GIT_OPTIONAL_LOCKS=0`、`GIT_TERMINAL_PROMPT=0`、`GIT_PAGER=cat`、`LC_ALL=C`，stdin=null，15 秒超时。仅执行 `rev-parse --show-toplevel`、`status --porcelain=v2 --branch --untracked-files=normal --ignore-submodules=none`、`log -1 --no-show-signature --format=%H%x00%s%x00%ct HEAD --`（有 HEAD commit 时）、`remote -v`。不 fetch/不联网/不写 index、refs 或工作树；fsmonitor/untracked cache/可选 index 刷新/auto-gc 都被禁用。**允许的缓存或副作用：无必需项**；`tests/projects.rs` 对工作树和整个 `.git` 逐文件 SHA-256 前后对比，证明字节级未变。观察到的 remote URL 会移除 userinfo 与 query/fragment（`redacted=true`）后再显示/存储；不创建 ProjectRepo 关联。
+- **错误与日志：** 新 IPC 错误为结构化 `{ code, message }`（固定文案，不含本地绝对路径或原始 Git stderr）。旧 logger 继续脱敏，并新增 `projects.scan_completed` / `projects.scan_failed` / `projects.confirm_completed` / `projects.confirm_failed` / `projects.refresh_completed` / `projects.refresh_failed` 事件，只含计数、UUID、`created`、`durationMs`、`reasonCode` 等允许字段，不含路径、remote 或凭据。
+- **本切片边界：** 不实现携带原生目录选择器；不支持在已确认工作树内再发现嵌套独立仓库（发现停止于工作树根）；不跟随符号链接/重解析点（含部分云盘占位目录）；不实现 Project 重命名/归档/合并/拆分、显式跨 Project 共享根、路径修复 UI、ProjectRepo 确认关联、GitHub 或远程同步、ActivityEvent/通知。确认已确认根时返回既有 Project（幂等），不会创建第二个 ProjectPath。
+
 ## 分层
 
 ```
 React App（StartupGate → AppShell → 页面；只调用 typed invoke 包装）
-  → Tauri IPC commands（get_startup_status / retry_startup / get_database_health / 探针）
-    → application（健康检查 / 探针验证 / UTC 毫秒）
-    → repositories（参数化 SQL）
+  → Tauri IPC commands（get_startup_status / retry_startup / get_database_health / 探针 / projects 命令）
+    → application（健康检查 / 探针验证 / UTC 毫秒）与 projects 应用服务
+    → repositories / project_repository（参数化 SQL）；git（只读 Git CLI 适配器）
       → SQLite（%APPDATA%\com.devdesk.desktop\data\devdesk.db）
   startup（Logger → initialize_database → migration；失败分类与诊断）
 ```
@@ -135,15 +146,19 @@ React App（StartupGate → AppShell → 页面；只调用 typed invoke 包装�
 - `src-tauri/src/database.rs`：数据目录、SQLite 连接池、SQLx Migrator，以及带 `phase` 的 `DatabaseInitError`。
 - `src-tauri/src/repositories.rs`：查询健康指标与持久化探针。
 - `src-tauri/src/application.rs`：健康判定、输入验证与业务编排。
+- `src-tauri/src/git.rs`：只读 Git CLI 适配器/工作树发现器（porcelain v2 解析、remote 清洗/规范化、共享 remote 提示、路径规范化/哈希、有界发现；含纯函数单元测试）。
+- `src-tauri/src/projects.rs`：Projects 应用服务（`list_projects` / `get_project` / `scan_directory` / `confirm_candidate` / `refresh_project`、日志 helper）。
+- `src-tauri/src/project_repository.rs`：`ProjectRepository`（Project/ProjectPath/Git 快照 SQL、原子观察更新、`BEGIN IMMEDIATE` 幂等确认事务）。
 - `src-tauri/src/logging.rs`：本地 JSON Lines 日志与写入时的脱敏规则（不依赖数据库／网络）。
 - `src-tauri/src/startup.rs`：启动编排、失败分类与恢复建议、脱敏诊断文本、`StartupStatus` 序列化契约。
 - `src-tauri/src/commands.rs`：IPC 适配；`lib.rs` 组装 Tauri、剪贴板插件、`AppState` 与启动。
-- `migrations/0001_initial.sql`：`persistence_checks` 表（未修改）。Migration 已发布后只能追加。
+- `migrations/0001_initial.sql`：`persistence_checks` 表（未修改）；`migrations/0002_projects.sql`：0003 的 `projects`、`project_paths`、`project_path_git_snapshots`。Migration 已发布后只能追加。
 - `src/api.ts`：前端唯一 IPC 入口（含 `StartupStatus` / `StartupFailure` 类型）；`src/clipboard.ts`：分层剪贴板适配。
 - `src/StartupGate.tsx`、`src/pages/StartupRecovery.tsx`：启动门禁与失败恢复页。
 - `src/pages/DiagnosticsPage.tsx`：Settings 真实健康页与持久化探针。
+- `src/pages/ProjectsPage.tsx`、`ProjectDetailPage.tsx`、`ProjectEvidence.tsx`、`projectFormat.ts`：Projects 扫描/候选/确认/列表/详情与共享格式化。
 - `src/App.tsx`、`AppShell.tsx`、`navigation.ts`、`ui.tsx`、`ui.css`、`styles.css`：唯一应用壳、路由、共享控件与 tokens。
-- 测试：`src/App.test.tsx`（0001 健康页原行为）、`App.navigation.test.tsx`（0037 导航）、`ui.test.tsx`、`StartupRecovery.test.tsx`（恢复／复制／重试）、`clipboard.test.ts`；`src-tauri/tests/database.rs`、`logging.rs`、`diagnostics.rs`、`installer_config.rs`。
+- 测试：`src/App.test.tsx`（0001 健康页原行为）、`App.navigation.test.tsx`（0037 导航；`/projects` 已更新为真实页面）、`ui.test.tsx`、`StartupRecovery.test.tsx`（恢复／复制／重试）、`clipboard.test.ts`、`Projects.test.tsx`（14 个 Projects 前端测试）；`src-tauri/tests/database.rs`、`logging.rs`、`diagnostics.rs`、`installer_config.rs`、`projects.rs`（14 个真实临时 Git 仓库/升级/日志测试）。
 - `scripts/verify-windows-bundle.mjs`：安装器配置与产物验证（`pnpm desktop:verify:bundle`）。
 
 ## 本地数据
@@ -160,8 +175,8 @@ React App（StartupGate → AppShell → 页面；只调用 typed invoke 包装�
 
 ## 本切片边界
 
-- 没有外部项目、Git、GitHub 或 Agent 采集；不读取任何 Agent 正文／工具输出。
-- 导航中的 Overview／Projects／Tasks／Activity／Agents／GitHub 仍是诚实的未接入页；没有业务 Tasks、通知、AI 摘要或真实业务指标。
+- 本地 Git 只读扫描与 Project 确认已按 0003 实现；没有 GitHub 或 Agent 采集，不读取任何 Agent 正文／工具输出，也不做远程同步/ProjectRepo 关联。
+- 导航中的 Overview／Tasks／Activity／Agents／GitHub 仍是诚实的未接入页，Settings 保持 0001/0002 的诊断行为；Projects 是真实页面。没有业务 Tasks、通知、AI 摘要或虚构业务指标。
 - 不引入自动更新、云服务、分析／遥测；安装器不联网收集数据。仅当系统缺少 WebView2 时，NSIS bootstrapper 按 Tauri 默认行为联网安装运行时。
 - 不实现自动保留期／彻底删除、备份恢复、迁移升级外的 schema 变更或安装器签名。
 - 不修改全局 DSH 设置；本任务仍在自己的 worktree 开发、测试并提交。

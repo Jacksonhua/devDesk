@@ -2,7 +2,10 @@ pub mod application;
 pub mod commands;
 pub mod database;
 pub mod domain;
+pub mod git;
 pub mod logging;
+pub mod project_repository;
+pub mod projects;
 pub mod repositories;
 pub mod startup;
 
@@ -11,11 +14,13 @@ use std::sync::{RwLock, RwLockReadGuard};
 use tauri::Manager;
 
 use crate::database::Database;
+use crate::logging::Logger;
 use crate::startup::{StartupOutcome, StartupPaths, StartupStatus};
 
 struct AppStateInner {
     database: Option<Database>,
     status: StartupStatus,
+    logger: Logger,
 }
 
 /// Process-wide application state. It holds either a genuinely initialized database or the
@@ -31,6 +36,7 @@ impl AppState {
             inner: RwLock::new(AppStateInner {
                 database: outcome.database,
                 status: outcome.status,
+                logger: outcome.logger,
             }),
             paths,
         }
@@ -60,6 +66,11 @@ impl AppState {
         self.read_inner().status.clone()
     }
 
+    /// Cheap-to-clone handle to the process logger (same sink as startup records).
+    pub fn logger(&self) -> Logger {
+        self.read_inner().logger.clone()
+    }
+
     /// Re-runs the real database initialization after the user repairs the underlying
     /// problem (for example removes a blocking file or frees disk space). Returns the new
     /// status; a failure remains a failure until an initialization actually succeeds.
@@ -70,6 +81,7 @@ impl AppState {
 
         let outcome = startup::initialize(&self.paths).await;
         let status = outcome.status.clone();
+        let logger = outcome.logger.clone();
         {
             let mut inner = self
                 .inner
@@ -77,6 +89,7 @@ impl AppState {
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             inner.database = outcome.database;
             inner.status = status.clone();
+            inner.logger = logger;
         }
         status
     }
@@ -105,7 +118,12 @@ pub fn run() {
             commands::retry_startup,
             commands::get_database_health,
             commands::create_persistence_check,
-            commands::list_persistence_checks
+            commands::list_persistence_checks,
+            commands::scan_project_directory,
+            commands::confirm_project_candidate,
+            commands::list_projects,
+            commands::get_project,
+            commands::refresh_project
         ])
         .run(tauri::generate_context!())
         .expect("error while running DevDesk");

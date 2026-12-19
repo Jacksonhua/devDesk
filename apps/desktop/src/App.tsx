@@ -7,12 +7,14 @@ import { tauriApi, type DesktopApi } from './api';
 import { MODULES, type PlaceholderKey } from './navigation';
 import { ModulePlaceholder } from './pages/ModulePlaceholder';
 import DiagnosticsPage from './pages/DiagnosticsPage';
+import ProjectsPage from './pages/ProjectsPage';
+import ProjectDetailPage from './pages/ProjectDetailPage';
 
 interface AppProps {
   api?: DesktopApi;
 }
 
-const PLACEHOLDER_KEYS: PlaceholderKey[] = ['overview', 'projects', 'tasks', 'activity', 'agents', 'github'];
+const PLACEHOLDER_KEYS: PlaceholderKey[] = ['overview', 'tasks', 'activity', 'agents', 'github'];
 
 export function ApplicationRoutes({ api = tauriApi }: AppProps) {
   return (
@@ -22,6 +24,8 @@ export function ApplicationRoutes({ api = tauriApi }: AppProps) {
         {PLACEHOLDER_KEYS.map((key) => (
           <Route key={key} path={MODULES[key].path.slice(1)} element={<ModulePlaceholder moduleKey={key} />} />
         ))}
+        <Route path="projects" element={<ProjectsPage api={api} />} />
+        <Route path="projects/:projectId" element={<ProjectDetailPage api={api} />} />
         <Route path="settings" element={<DiagnosticsPage api={api} />} />
         <Route path="*" element={<Navigate to={MODULES.settings.path} replace />} />
       </Route>
