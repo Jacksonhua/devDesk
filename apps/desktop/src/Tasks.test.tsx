@@ -1,7 +1,14 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
-import type { DesktopApi, Project, Task, TaskPriority, TaskStatus } from './api';
+import type {
+  DesktopApi,
+  Project,
+  Task,
+  TaskLifecycleResult,
+  TaskPriority,
+  TaskStatus,
+} from './api';
 import TasksPage from './pages/TasksPage';
 
 const T0 = 1_797_610_000_000;
@@ -52,6 +59,7 @@ function makeTask(overrides: Partial<Task> = {}): Task {
     createdAt: T0,
     updatedAt: T0,
     completedAt: null,
+    deletedAt: null,
     ...overrides,
   };
 }
@@ -100,6 +108,9 @@ function makeApi(overrides: Partial<DesktopApi> = {}): DesktopApi {
     createTask: vi.fn(),
     updateTask: vi.fn(),
     setTaskStatus: vi.fn(),
+    listDeletedTasks: vi.fn().mockResolvedValue([]),
+    deleteTask: vi.fn(),
+    restoreTask: vi.fn(),
     ...overrides,
   };
 }
@@ -110,8 +121,38 @@ function makeStatefulApi(initialTasks: Task[], projects: Project[] = []): Deskto
   const tasks = initialTasks.map((task) => ({ ...task }));
   let clock = T0 + 1_000;
   return makeApi({
-    listTasks: vi.fn(async () => tasks.map((task) => ({ ...task }))),
+    listTasks: vi.fn(async () =>
+      tasks.filter((task) => task.deletedAt === null).map((task) => ({ ...task })),
+    ),
+    listDeletedTasks: vi.fn(async () =>
+      tasks
+        .filter((task) => task.deletedAt !== null)
+        .sort(
+          (a, b) =>
+            (b.deletedAt ?? 0) - (a.deletedAt ?? 0) ||
+            (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+        )
+        .map((task) => ({ ...task })),
+    ),
     listProjects: vi.fn(async () => projects),
+    deleteTask: vi.fn(async (taskId: string): Promise<TaskLifecycleResult> => {
+      const task = tasks.find((candidate) => candidate.id === taskId);
+      if (!task) throw new Error('task missing');
+      if (task.deletedAt !== null) return { task: { ...task }, changed: false };
+      clock += 1;
+      task.deletedAt = clock;
+      task.updatedAt = clock;
+      return { task: { ...task }, changed: true };
+    }),
+    restoreTask: vi.fn(async (taskId: string): Promise<TaskLifecycleResult> => {
+      const task = tasks.find((candidate) => candidate.id === taskId);
+      if (!task) throw new Error('task missing');
+      if (task.deletedAt === null) return { task: { ...task }, changed: false };
+      clock += 1;
+      task.deletedAt = null;
+      task.updatedAt = clock;
+      return { task: { ...task }, changed: true };
+    }),
     setTaskStatus: vi.fn(async (taskId: string, status: TaskStatus) => {
       const task = tasks.find((candidate) => candidate.id === taskId);
       if (!task) throw new Error('task missing');
@@ -1240,5 +1281,369 @@ describe('Tasks kanban page', () => {
         else env.TZ = originalTz;
       }
     }
+  });
+});
+
+describe('Task soft delete, restore and history preservation (0008)', () => {
+  it('soft-deletes only after confirmation, removes the card and updates active counts', async () => {
+    const doneTask = makeTask({
+      id: 'task-done',
+      title: 'Done task',
+      status: 'DONE',
+      completedAt: T0 + 50,
+    });
+    const todoTask = makeTask({ id: 'task-todo', title: 'Todo task', status: 'TODO' });
+    const backlogTask = makeTask({ id: 'task-backlog', title: 'Backlog task', status: 'BACKLOG' });
+    const api = makeStatefulApi([doneTask, todoTask, backlogTask]);
+    const view = render(<TasksPage api={api} />);
+    await screen.findByRole('region', { name: 'Task 看板' });
+    expect(screen.getByText('共 3 个 Task · 已完成 1')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '已删除 Task…' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: '删除 Task「Todo task」' }));
+    let dialog = screen.getByRole('dialog', { name: '删除 Task？' });
+    expect(api.deleteTask).not.toHaveBeenCalled();
+    expect(dialog.textContent).toContain('Todo task');
+    expect(dialog.textContent).toContain('Activity 历史');
+    expect(dialog.textContent).toContain('恢复');
+    expect(dialog.textContent).toContain('仍保留');
+    expect(within(dialog).queryByRole('button', { name: /永久删除|彻底删除|清空/ })).toBeNull();
+    expect(within(dialog).queryByRole('button', { name: /取消.*状态|标记取消/ })).toBeNull();
+
+    // Cancel is a real cancel: nothing is called and the card stays.
+    fireEvent.click(within(dialog).getByRole('button', { name: '取消' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(api.deleteTask).not.toHaveBeenCalled();
+    expect(screen.getByRole('article', { name: 'Todo task' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: '删除 Task「Todo task」' }));
+    dialog = screen.getByRole('dialog', { name: '删除 Task？' });
+    fireEvent.click(within(dialog).getByRole('button', { name: '删除 Task' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(api.deleteTask).toHaveBeenCalledWith('task-todo');
+    expect(screen.queryByRole('article', { name: 'Todo task' })).toBeNull();
+    expect(within(columnFor('TODO')).queryAllByRole('article')).toHaveLength(0);
+    expect(screen.getByText('共 2 个 Task · 已完成 1')).toBeTruthy();
+    expect(screen.getByRole('status').textContent).toContain('已删除');
+    // Deleting is not a status change: no status/completion mutation or other Task API ran.
+    expect(api.setTaskStatus).not.toHaveBeenCalled();
+    expect(api.updateTask).not.toHaveBeenCalled();
+    expect(api.createTask).not.toHaveBeenCalled();
+
+    // The separate deleted list is the discoverable restore entry.
+    fireEvent.click(screen.getByRole('button', { name: '已删除 Task…' }));
+    const deletedDialog = await screen.findByRole('dialog', { name: '已删除 Task' });
+    expect(await within(deletedDialog).findByText('Todo task')).toBeTruthy();
+    expect(within(deletedDialog).getByText('TODO · 待办')).toBeTruthy();
+    expect(within(deletedDialog).getByRole('button', { name: '恢复 Task「Todo task」' })).toBeTruthy();
+    expect(within(deletedDialog).queryByRole('button', { name: /永久删除|彻底删除|清空/ })).toBeNull();
+    fireEvent.click(within(deletedDialog).getByRole('button', { name: '关闭' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    view.unmount();
+  });
+
+  it('keeps the delete confirmation open while pending and retains the Task on failure for retry', async () => {
+    const pending = deferred<TaskLifecycleResult>();
+    const deleteTask = vi.fn(() => pending.promise);
+    const api = makeApi({
+      listTasks: vi.fn().mockResolvedValue([makeTask({ id: 'task-1', title: 'Keep on failure' })]),
+      deleteTask,
+    });
+    await renderLoaded(api);
+
+    fireEvent.click(screen.getByRole('button', { name: '删除 Task「Keep on failure」' }));
+    const dialog = screen.getByRole('dialog', { name: '删除 Task？' });
+    fireEvent.click(within(dialog).getByRole('button', { name: '删除 Task' }));
+    expect(deleteTask).toHaveBeenCalledWith('task-1');
+    const pendingButton = within(dialog).getByRole('button', {
+      name: '正在删除…',
+    }) as HTMLButtonElement;
+    expect(pendingButton.disabled).toBe(true);
+    expect(
+      (within(dialog).getByRole('button', { name: '取消' }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    // Pending cannot be dismissed by Escape or backdrop; the confirmation stays visible.
+    fireEvent.keyDown(window, { key: 'Escape' });
+    fireEvent.mouseDown(dialog.closest('.ui-modal-layer') as HTMLElement);
+    expect(screen.getByRole('dialog', { name: '删除 Task？' })).toBeTruthy();
+
+    await act(async () => {
+      pending.reject(new Error('删除暂时失败'));
+    });
+    const alert = await within(dialog).findByRole('alert');
+    expect(alert.textContent).toContain('删除暂时失败');
+    expect(screen.getByRole('article', { name: 'Keep on failure' })).toBeTruthy();
+    expect(screen.getByText('共 1 个 Task · 已完成 0')).toBeTruthy();
+    expect(
+      (within(dialog).getByRole('button', { name: '删除 Task' }) as HTMLButtonElement).disabled,
+    ).toBe(false);
+
+    deleteTask.mockResolvedValueOnce({
+      task: makeTask({
+        id: 'task-1',
+        title: 'Keep on failure',
+        updatedAt: T0 + 5,
+        deletedAt: T0 + 5,
+      }),
+      changed: true,
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: '删除 Task' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(deleteTask).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('article', { name: 'Keep on failure' })).toBeNull();
+    expect(screen.getByText('共 0 个 Task · 已完成 0')).toBeTruthy();
+  });
+
+  it('opens the deleted-Task entry without navigation and shows honest loading then empty state', async () => {
+    const pending = deferred<Task[]>();
+    const listDeletedTasks = vi.fn(() => pending.promise);
+    const api = makeApi({
+      listTasks: vi.fn().mockResolvedValue([makeTask()]),
+      listDeletedTasks,
+    });
+    await renderLoaded(api);
+
+    const entry = screen.getByRole('button', { name: '已删除 Task…' });
+    expect(listDeletedTasks).not.toHaveBeenCalled();
+    fireEvent.click(entry);
+    const dialog = screen.getByRole('dialog', { name: '已删除 Task' });
+    expect(within(dialog).getByRole('status').textContent).toContain('正在读取已删除的 Task');
+    expect(listDeletedTasks).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('heading', { level: 1, name: 'Tasks' })).toBeTruthy();
+
+    await act(async () => {
+      pending.resolve([]);
+    });
+    await waitFor(() => expect(within(dialog).getByText('没有已删除的 Task')).toBeTruthy());
+    expect(dialog.textContent).toContain('恢复');
+    expect(dialog.textContent).toContain('历史');
+    expect(within(dialog).queryAllByRole('button', { name: /删除/ })).toHaveLength(0);
+    expect(within(dialog).queryByRole('button', { name: /清空/ })).toBeNull();
+    expect(api.listTasks).toHaveBeenCalledTimes(1);
+    expect(api.deleteTask).not.toHaveBeenCalled();
+  });
+
+  it('shows a real error with retry for the deleted list, renders metadata and never mixes deleted Tasks into the board', async () => {
+    const deletedTask = makeTask({
+      id: 'task-deleted',
+      title: 'Hidden history',
+      status: 'REVIEW',
+      priority: 'URGENT',
+      dueDate: '2025-06-30',
+      projectId: 'project-a',
+      updatedAt: T0 + 500,
+      deletedAt: T0 + 500,
+    });
+    const activeTask = makeTask({ id: 'task-active', title: 'Still visible', status: 'TODO' });
+    const listDeletedTasks = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('已删除列表读取失败'))
+      .mockResolvedValueOnce([deletedTask])
+      .mockResolvedValue([deletedTask]);
+    const api = makeApi({
+      // listTasks is contractually active-only. Even if a deleted row leaks into the
+      // response, the board, columns and counts must still exclude it consistently.
+      listTasks: vi.fn().mockResolvedValue([activeTask, deletedTask]),
+      listProjects: vi.fn().mockResolvedValue([makeProject()]),
+      listDeletedTasks,
+    });
+    await renderLoaded(api);
+    expect(cardTitlesIn('TODO')).toEqual(['Still visible']);
+    expect(cardTitlesIn('REVIEW')).toEqual([]);
+    expect(screen.queryByRole('article', { name: 'Hidden history' })).toBeNull();
+    expect(screen.getByText('共 1 个 Task · 已完成 0')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: '已删除 Task…' }));
+    let dialog = screen.getByRole('dialog', { name: '已删除 Task' });
+    const alert = await within(dialog).findByRole('alert');
+    expect(alert.textContent).toContain('已删除列表读取失败');
+    expect(within(dialog).getByText('无法读取已删除的 Task')).toBeTruthy();
+    // A failed deleted-list read is not an empty list and does not touch the live board.
+    expect(screen.queryByRole('article', { name: 'Hidden history' })).toBeNull();
+    expect(cardTitlesIn('TODO')).toEqual(['Still visible']);
+
+    fireEvent.click(within(dialog).getByRole('button', { name: '重试' }));
+    await within(dialog).findByText('Hidden history');
+    expect(listDeletedTasks).toHaveBeenCalledTimes(2);
+    expect(within(dialog).getByText('REVIEW · 待评审')).toBeTruthy();
+    expect(within(dialog).getByText('URGENT · 紧急')).toBeTruthy();
+    expect(within(dialog).getByText('2025-06-30')).toBeTruthy();
+    expect(within(dialog).getByText('Project A')).toBeTruthy();
+    const deletedTime = within(dialog).getByText(/删除于/);
+    expect(deletedTime.querySelector('time')?.getAttribute('dateTime')).toBe(
+      new Date(T0 + 500).toISOString(),
+    );
+    expect(
+      within(dialog).getByRole('button', { name: '恢复 Task「Hidden history」' }),
+    ).toBeTruthy();
+    expect(within(dialog).queryByRole('button', { name: /永久删除|彻底删除|清空/ })).toBeNull();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: '关闭' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    // Reopening reads the deleted list again instead of keeping stale list state.
+    fireEvent.click(screen.getByRole('button', { name: '已删除 Task…' }));
+    dialog = screen.getByRole('dialog', { name: '已删除 Task' });
+    await within(dialog).findByText('Hidden history');
+    expect(listDeletedTasks).toHaveBeenCalledTimes(3);
+  });
+
+  it('restores a deleted Task into its original column and sort position with the same identity', async () => {
+    const urgent = makeTask({
+      id: 'task-urgent',
+      title: 'Urgent existing',
+      status: 'BACKLOG',
+      priority: 'URGENT',
+      createdAt: T0 + 50,
+    });
+    const restoreMe = makeTask({
+      id: 'task-restore',
+      title: 'Restore me',
+      description: 'Description kept through delete and restore',
+      status: 'BACKLOG',
+      priority: 'HIGH',
+      dueDate: '2024-03-01',
+      projectId: 'project-a',
+      createdAt: T0 + 100,
+      updatedAt: T0 + 100,
+    });
+    const highEarlier = makeTask({
+      id: 'task-high',
+      title: 'High earlier',
+      status: 'BACKLOG',
+      priority: 'HIGH',
+      dueDate: '2024-03-01',
+      createdAt: T0 + 10,
+    });
+    const todo = makeTask({ id: 'task-todo', title: 'Todo untouched', status: 'TODO' });
+    const api = makeStatefulApi([restoreMe, urgent, highEarlier, todo], [makeProject()]);
+    const view = render(<TasksPage api={api} />);
+    await screen.findByRole('region', { name: 'Task 看板' });
+    expect(cardTitlesIn('BACKLOG')).toEqual(['Urgent existing', 'High earlier', 'Restore me']);
+
+    fireEvent.click(screen.getByRole('button', { name: '删除 Task「Restore me」' }));
+    const confirm = screen.getByRole('dialog', { name: '删除 Task？' });
+    fireEvent.click(within(confirm).getByRole('button', { name: '删除 Task' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(cardTitlesIn('BACKLOG')).toEqual(['Urgent existing', 'High earlier']);
+    expect(screen.getByText('共 3 个 Task · 已完成 0')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: '已删除 Task…' }));
+    const dialog = await screen.findByRole('dialog', { name: '已删除 Task' });
+    await within(dialog).findByText('Restore me');
+    expect(within(dialog).getByText('BACKLOG · 待整理')).toBeTruthy();
+    expect(within(dialog).getByText('HIGH · 高')).toBeTruthy();
+    expect(within(dialog).getByText('2024-03-01')).toBeTruthy();
+    expect(within(dialog).getByText('Project A')).toBeTruthy();
+    const deleteButton = within(dialog).getByRole('button', {
+      name: '恢复 Task「Restore me」',
+    });
+    fireEvent.click(deleteButton);
+
+    await waitFor(() =>
+      expect(
+        within(dialog).queryByRole('button', { name: '恢复 Task「Restore me」' }),
+      ).toBeNull(),
+    );
+    expect(api.restoreTask).toHaveBeenCalledWith('task-restore');
+    expect(api.setTaskStatus).not.toHaveBeenCalled();
+    expect(api.createTask).not.toHaveBeenCalled();
+    expect(within(dialog).getByText('没有已删除的 Task')).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: '关闭' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    // The same Task identity returns to BACKLOG in its original priority/date/created order.
+    expect(cardTitlesIn('BACKLOG')).toEqual(['Urgent existing', 'High earlier', 'Restore me']);
+    const restoredCard = screen.getByRole('article', { name: 'Restore me' });
+    expect(restoredCard.getAttribute('data-task-id')).toBe('task-restore');
+    expect(restoredCard.closest('section')?.dataset.status).toBe('BACKLOG');
+    expect(within(restoredCard).getByText('Description kept through delete and restore')).toBeTruthy();
+    expect(within(restoredCard).getByText('2024-03-01')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '恢复 Task「Restore me」' })).toBeNull();
+    expect(screen.getByText('共 4 个 Task · 已完成 0')).toBeTruthy();
+    expect(screen.getAllByRole('article')).toHaveLength(4);
+    expect(document.querySelector('.task-notice')?.textContent).toContain('恢复');
+
+    // Refreshing the app reads the active-only list and still shows the restored Task.
+    view.unmount();
+    render(<TasksPage api={api} />);
+    await screen.findByRole('region', { name: 'Task 看板' });
+    expect(cardTitlesIn('BACKLOG')).toEqual(['Urgent existing', 'High earlier', 'Restore me']);
+    expect(screen.getByText('共 4 个 Task · 已完成 0')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '已删除 Task…' }));
+    const reopenedDialog = await screen.findByRole('dialog', { name: '已删除 Task' });
+    await waitFor(() =>
+      expect(within(reopenedDialog).getByText('没有已删除的 Task')).toBeTruthy(),
+    );
+  });
+
+  it('retains a deleted Task while restore is pending or fails and restores it on retry', async () => {
+    const pendingRestore = deferred<TaskLifecycleResult>();
+    const activeTask = makeTask({
+      id: 'task-1',
+      title: 'Restore on retry',
+      status: 'REVIEW',
+      priority: 'HIGH',
+    });
+    const deletedTask = makeTask({
+      id: 'task-1',
+      title: 'Restore on retry',
+      status: 'REVIEW',
+      priority: 'HIGH',
+      updatedAt: T0 + 100,
+      deletedAt: T0 + 100,
+    });
+    const restoreTask = vi.fn(() => pendingRestore.promise);
+    const api = makeApi({
+      listTasks: vi.fn().mockResolvedValue([]),
+      listDeletedTasks: vi.fn().mockResolvedValue([deletedTask]),
+      restoreTask,
+    });
+    await renderLoaded(api);
+
+    fireEvent.click(screen.getByRole('button', { name: '已删除 Task…' }));
+    const dialog = await screen.findByRole('dialog', { name: '已删除 Task' });
+    await within(dialog).findByText('Restore on retry');
+    fireEvent.click(within(dialog).getByRole('button', { name: '恢复 Task「Restore on retry」' }));
+    expect(restoreTask).toHaveBeenCalledWith('task-1');
+    const pendingButton = within(dialog).getByRole('button', {
+      name: '正在恢复 Task「Restore on retry」',
+    }) as HTMLButtonElement;
+    expect(pendingButton.disabled).toBe(true);
+    expect(pendingButton.textContent).toContain('正在恢复');
+    expect(within(dialog).getByText('Restore on retry')).toBeTruthy();
+    // Pending restore keeps the deleted row and the panel open on Escape/backdrop.
+    fireEvent.keyDown(window, { key: 'Escape' });
+    fireEvent.mouseDown(dialog.closest('.ui-modal-layer') as HTMLElement);
+    expect(screen.getByRole('dialog', { name: '已删除 Task' })).toBeTruthy();
+
+    await act(async () => {
+      pendingRestore.reject(new Error('恢复暂时失败'));
+    });
+    const alert = await within(dialog).findByRole('alert');
+    expect(alert.textContent).toContain('恢复暂时失败');
+    expect(within(dialog).getByText('Restore on retry')).toBeTruthy();
+    expect(
+      within(dialog).getByRole('button', { name: '恢复 Task「Restore on retry」' }),
+    ).toBeTruthy();
+    expect(screen.queryByRole('article', { name: 'Restore on retry' })).toBeNull();
+    expect(screen.getByText('共 0 个 Task · 已完成 0')).toBeTruthy();
+
+    restoreTask.mockResolvedValueOnce({
+      task: { ...activeTask, updatedAt: T0 + 200 },
+      changed: true,
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: '恢复 Task「Restore on retry」' }));
+    await waitFor(() => expect(within(dialog).queryByText('Restore on retry')).toBeNull());
+    expect(restoreTask).toHaveBeenCalledTimes(2);
+    const restoredCard = within(columnFor('REVIEW')).getByRole('article', {
+      name: 'Restore on retry',
+    });
+    expect(restoredCard.getAttribute('data-task-id')).toBe('task-1');
+    expect(screen.getByText('共 1 个 Task · 已完成 0')).toBeTruthy();
+    expect(within(dialog).getByText('没有已删除的 Task')).toBeTruthy();
+    expect(within(dialog).queryByRole('alert')).toBeNull();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: '关闭' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 });

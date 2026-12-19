@@ -480,9 +480,12 @@ impl TaskPriority {
 /// current state; `completed_at` is set only while the status is DONE.
 ///
 /// `priority` is `None` when unset (never LOW). `due_date` is an optional local calendar
-/// date (`YYYY-MM-DD` TEXT) and is never a UTC instant (ADR-0020). `deleted_at` is reserved
-/// in the schema for 0008 and is deliberately absent from this read model because deleted
-/// rows are never returned.
+/// date (`YYYY-MM-DD` TEXT) and is never a UTC instant (ADR-0020).
+///
+/// `deleted_at` (UTC Unix ms) is `None` for live Tasks. Live-only reads (`list_tasks`,
+/// create/update/status results) therefore always carry `null`; only `list_deleted_tasks`
+/// and the idempotent delete/restore results may carry a timestamp. Soft-deleted rows stay
+/// in SQLite with every other field unchanged (ADR-0017).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Task {
@@ -497,6 +500,45 @@ pub struct Task {
     pub created_at: i64,
     pub updated_at: i64,
     pub completed_at: Option<i64>,
+    pub deleted_at: Option<i64>,
+}
+
+/// Result of an idempotent Task lifecycle command (`delete_task` / `restore_task`).
+///
+/// `changed == true` means this call actually wrote `deleted_at` and appended exactly one
+/// `TASK_DELETED` / `TASK_RESTORED` ActivityEvent. `changed == false` means the requested
+/// state was already the current state: no column (including timestamps) changed and no
+/// event was written. `task` is always the persisted Task in the requested state, so a
+/// repeated call still gives the caller a clear, complete result.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TaskLifecycleResult {
+    pub task: Task,
+    pub changed: bool,
+}
+
+/// Generic read model for one ActivityEvent row (DATA_MODEL §2.9), used by the reusable
+/// 0009 timeline read boundary. `source_type` / `event_type` stay raw enum strings;
+/// `payload_json` is the controlled JSON text exactly as stored.
+///
+/// `occurred_at` is the evidence-backed occurrence time and may be `None` (unknown) for
+/// non-TASK sources; `collected_at` is when DevDesk observed/confirmed the event and is
+/// never used to fill `occurred_at`. `is_backfilled` mirrors the 0/1 SQLite flag.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ActivityEvent {
+    pub id: String,
+    pub project_id: Option<String>,
+    pub source_type: String,
+    pub source_id: String,
+    pub event_type: String,
+    pub title: String,
+    pub description: Option<String>,
+    pub payload_json: Option<String>,
+    pub occurred_at: Option<i64>,
+    pub collected_at: i64,
+    pub time_source: Option<String>,
+    pub is_backfilled: bool,
+    pub dedupe_key: Option<String>,
 }
 
 /// Structured error returned by Task IPC commands. Messages are fixed, user-facing

@@ -4,8 +4,9 @@ title: Task 活动时间线
 milestone: M1
 type: AFK
 label: ready-for-agent
-status: open
+status: in_progress
 blocked_by: [6]
+started_at: 2026-12-19T10:32:46.685Z
 ---
 
 # 0009 — Task 活动时间线

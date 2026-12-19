@@ -15,6 +15,8 @@ pub const TASK_EVENT_TIME_SOURCE: &str = "user_operation";
 pub const TASK_CREATED_EVENT: &str = "TASK_CREATED";
 pub const TASK_STATUS_CHANGED_EVENT: &str = "TASK_STATUS_CHANGED";
 pub const TASK_COMPLETED_EVENT: &str = "TASK_COMPLETED";
+pub const TASK_DELETED_EVENT: &str = "TASK_DELETED";
+pub const TASK_RESTORED_EVENT: &str = "TASK_RESTORED";
 
 /// Validated values for creating one Task. The service has already trimmed/validated the
 /// title, normalized empty descriptions/Project ids to `None`, parsed the priority and
@@ -63,6 +65,26 @@ pub enum SetTaskStatusResult {
     NotFound,
 }
 
+#[derive(Debug)]
+pub enum DeleteTaskResult {
+    /// The Task was live: `deleted_at` / `updated_at` were written and one TASK_DELETED
+    /// event was appended in the same transaction.
+    Deleted(Task),
+    /// The Task was already deleted: complete no-op (no write, no timestamp or event change).
+    Unchanged(Task),
+    NotFound,
+}
+
+#[derive(Debug)]
+pub enum RestoreTaskResult {
+    /// The Task was deleted: `deleted_at` was cleared, `updated_at` written and one
+    /// TASK_RESTORED event appended in the same transaction.
+    Restored(Task),
+    /// The Task was already live: complete no-op (no write, no timestamp or event change).
+    Unchanged(Task),
+    NotFound,
+}
+
 pub struct TaskRepository<'a> {
     pool: &'a SqlitePool,
 }
@@ -78,7 +100,7 @@ impl<'a> TaskRepository<'a> {
     pub async fn list_tasks(&self) -> Result<Vec<Task>, sqlx::Error> {
         let rows = sqlx::query(
             "SELECT id, title, description, status, priority, due_date, project_id, \
-             created_at, updated_at, completed_at \
+             created_at, updated_at, completed_at, deleted_at \
              FROM tasks WHERE deleted_at IS NULL \
              ORDER BY \
                CASE priority \
@@ -92,6 +114,21 @@ impl<'a> TaskRepository<'a> {
                due_date ASC, \
                created_at ASC, \
                id ASC",
+        )
+        .fetch_all(self.pool)
+        .await?;
+        rows.iter().map(task_from_row).collect()
+    }
+
+    /// Soft-deleted Tasks only, for the explicit restore entry. Deterministic order:
+    /// `deleted_at DESC` (most recently deleted first), then UUID ASC. The active
+    /// `list_tasks` read and this deleted-only read are disjoint. Pure read.
+    pub async fn list_deleted_tasks(&self) -> Result<Vec<Task>, sqlx::Error> {
+        let rows = sqlx::query(
+            "SELECT id, title, description, status, priority, due_date, project_id, \
+             created_at, updated_at, completed_at, deleted_at \
+             FROM tasks WHERE deleted_at IS NOT NULL \
+             ORDER BY deleted_at DESC, id ASC",
         )
         .fetch_all(self.pool)
         .await?;
@@ -124,6 +161,7 @@ impl<'a> TaskRepository<'a> {
             created_at: input.now,
             updated_at: input.now,
             completed_at: None,
+            deleted_at: None,
         };
         sqlx::query(
             "INSERT INTO tasks \
@@ -216,6 +254,7 @@ impl<'a> TaskRepository<'a> {
             created_at: existing.created_at,
             updated_at: input.now,
             completed_at: existing.completed_at,
+            deleted_at: existing.deleted_at,
         };
         transaction.commit().await?;
         Ok(UpdateTaskResult::Updated(updated))
@@ -288,6 +327,102 @@ impl<'a> TaskRepository<'a> {
         transaction.commit().await?;
         Ok(SetTaskStatusResult::Changed(updated))
     }
+
+    /// Logically deletes a live Task: writes `deleted_at = now` and `updated_at = now`,
+    /// leaves every other column (status, completed_at, priority, due date, Project,
+    /// content, created_at) untouched, and appends one TASK_DELETED event in the same
+    /// `BEGIN IMMEDIATE` transaction. A Task that is already deleted is an idempotent
+    /// no-op: no timestamp change and no event. Unknown id => `NotFound`.
+    pub async fn delete_task(
+        &self,
+        task_id: &str,
+        now: i64,
+    ) -> Result<DeleteTaskResult, sqlx::Error> {
+        let mut transaction = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let Some(existing) = fetch_task_including_deleted(&mut transaction, task_id).await? else {
+            transaction.rollback().await?;
+            return Ok(DeleteTaskResult::NotFound);
+        };
+        if existing.deleted_at.is_some() {
+            transaction.rollback().await?;
+            return Ok(DeleteTaskResult::Unchanged(existing));
+        }
+
+        sqlx::query(
+            "UPDATE tasks SET deleted_at = ?, updated_at = ? \
+             WHERE id = ? AND deleted_at IS NULL",
+        )
+        .bind(now)
+        .bind(now)
+        .bind(task_id)
+        .execute(&mut *transaction)
+        .await?;
+
+        let updated = Task {
+            deleted_at: Some(now),
+            updated_at: now,
+            ..existing
+        };
+        // Task row already written in this transaction: if the event insert fails the
+        // open transaction rolls back and neither the deleted marker nor timestamps survive.
+        insert_task_event(
+            &mut transaction,
+            &updated,
+            TASK_DELETED_EVENT,
+            json!({ "status": updated.status.as_str() }),
+            now,
+        )
+        .await?;
+        transaction.commit().await?;
+        Ok(DeleteTaskResult::Deleted(updated))
+    }
+
+    /// Restores a soft-deleted Task: clears `deleted_at`, writes `updated_at = now`, and
+    /// appends one TASK_RESTORED event in the same `BEGIN IMMEDIATE` transaction. Every
+    /// other column (identity, status, completed_at, priority, due date, Project,
+    /// content, created_at) is preserved. A Task that is already live is an idempotent
+    /// no-op: no timestamp change and no event. Unknown id => `NotFound`.
+    pub async fn restore_task(
+        &self,
+        task_id: &str,
+        now: i64,
+    ) -> Result<RestoreTaskResult, sqlx::Error> {
+        let mut transaction = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let Some(existing) = fetch_task_including_deleted(&mut transaction, task_id).await? else {
+            transaction.rollback().await?;
+            return Ok(RestoreTaskResult::NotFound);
+        };
+        if existing.deleted_at.is_none() {
+            transaction.rollback().await?;
+            return Ok(RestoreTaskResult::Unchanged(existing));
+        }
+
+        sqlx::query(
+            "UPDATE tasks SET deleted_at = NULL, updated_at = ? \
+             WHERE id = ? AND deleted_at IS NOT NULL",
+        )
+        .bind(now)
+        .bind(task_id)
+        .execute(&mut *transaction)
+        .await?;
+
+        let updated = Task {
+            deleted_at: None,
+            updated_at: now,
+            ..existing
+        };
+        // Atomic with the Task UPDATE above, exactly like TASK_DELETED.
+        insert_task_event(
+            &mut transaction,
+            &updated,
+            TASK_RESTORED_EVENT,
+            json!({ "status": updated.status.as_str() }),
+            now,
+        )
+        .await?;
+        transaction.commit().await?;
+        Ok(RestoreTaskResult::Restored(updated))
+    }
 }
 
 fn decode_error(column: &str, value: &str) -> sqlx::Error {
@@ -317,6 +452,7 @@ fn task_from_row(row: &SqliteRow) -> Result<Task, sqlx::Error> {
         created_at: row.try_get("created_at")?,
         updated_at: row.try_get("updated_at")?,
         completed_at: row.try_get("completed_at")?,
+        deleted_at: row.try_get("deleted_at")?,
     })
 }
 
@@ -326,8 +462,25 @@ async fn fetch_task(
 ) -> Result<Option<Task>, sqlx::Error> {
     let row = sqlx::query(
         "SELECT id, title, description, status, priority, due_date, project_id, \
-         created_at, updated_at, completed_at \
+         created_at, updated_at, completed_at, deleted_at \
          FROM tasks WHERE id = ? AND deleted_at IS NULL",
+    )
+    .bind(task_id)
+    .fetch_optional(&mut *connection)
+    .await?;
+    row.as_ref().map(task_from_row).transpose()
+}
+
+/// Reads a Task row regardless of its `deleted_at` marker. Used only by the explicit
+/// lifecycle operations (idempotent delete / restore); live-only edits keep `fetch_task`.
+async fn fetch_task_including_deleted(
+    connection: &mut SqliteConnection,
+    task_id: &str,
+) -> Result<Option<Task>, sqlx::Error> {
+    let row = sqlx::query(
+        "SELECT id, title, description, status, priority, due_date, project_id, \
+         created_at, updated_at, completed_at, deleted_at \
+         FROM tasks WHERE id = ?",
     )
     .bind(task_id)
     .fetch_optional(&mut *connection)

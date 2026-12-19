@@ -89,6 +89,9 @@ function makeFailedApi(overrides: Partial<DesktopApi> = {}): DesktopApi {
     createTask: vi.fn(),
     updateTask: vi.fn(),
     setTaskStatus: vi.fn(),
+    listDeletedTasks: vi.fn().mockResolvedValue([]),
+    deleteTask: vi.fn(),
+    restoreTask: vi.fn(),
     ...overrides,
   };
 }

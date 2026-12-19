@@ -8,11 +8,15 @@ use std::collections::HashSet;
 use std::fs;
 use std::path::Path;
 
+use devdesk_lib::activity::list_visible_activity_events;
 use devdesk_lib::application::{inspect_health, list_persistence_checks};
 use devdesk_lib::database::{database_file, initialize_database, Database};
-use devdesk_lib::domain::{HealthState, Task, TaskError, TaskPriority, TaskStatus};
+use devdesk_lib::domain::{ActivityEvent, HealthState, Task, TaskError, TaskPriority, TaskStatus};
 use devdesk_lib::projects::list_projects;
-use devdesk_lib::tasks::{create_task, list_tasks, set_task_status, update_task};
+use devdesk_lib::tasks::{
+    create_task, delete_task, list_deleted_tasks, list_tasks, restore_task, set_task_status,
+    update_task,
+};
 use serde_json::{json, Value};
 use sqlx::migrate::Migrator;
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
@@ -182,6 +186,85 @@ async fn drop_activity_failure_trigger(database: &Database) {
         .execute(database.pool())
         .await
         .expect("test-only failure trigger drops");
+}
+
+/// Complete raw row snapshot used to prove logical delete / restore preserve every stored
+/// field (and that rollbacks and no-ops leave the row byte-for-byte unchanged).
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct RawTaskRow {
+    id: String,
+    title: String,
+    description: Option<String>,
+    status: String,
+    priority: Option<String>,
+    due_date: Option<String>,
+    project_id: Option<String>,
+    created_at: i64,
+    updated_at: i64,
+    completed_at: Option<i64>,
+    deleted_at: Option<i64>,
+}
+
+async fn raw_task_row(database: &Database, task_id: &str) -> RawTaskRow {
+    let row = sqlx::query(
+        "SELECT id, title, description, status, priority, due_date, project_id, \
+         created_at, updated_at, completed_at, deleted_at \
+         FROM tasks WHERE id = ?",
+    )
+    .bind(task_id)
+    .fetch_one(database.pool())
+    .await
+    .unwrap();
+    RawTaskRow {
+        id: row.try_get("id").unwrap(),
+        title: row.try_get("title").unwrap(),
+        description: row.try_get("description").unwrap(),
+        status: row.try_get("status").unwrap(),
+        priority: row.try_get("priority").unwrap(),
+        due_date: row.try_get("due_date").unwrap(),
+        project_id: row.try_get("project_id").unwrap(),
+        created_at: row.try_get("created_at").unwrap(),
+        updated_at: row.try_get("updated_at").unwrap(),
+        completed_at: row.try_get("completed_at").unwrap(),
+        deleted_at: row.try_get("deleted_at").unwrap(),
+    }
+}
+
+/// Raw ActivityEvent fixture for the generic visible-event read tests (non-TASK sources,
+/// unknown occurrence times and orphan TASK rows). No Task service involved.
+#[allow(clippy::too_many_arguments)]
+async fn insert_raw_activity(
+    database: &Database,
+    id: &str,
+    project_id: Option<&str>,
+    source_type: &str,
+    source_id: &str,
+    event_type: &str,
+    title: &str,
+    occurred_at: Option<i64>,
+    collected_at: i64,
+) {
+    sqlx::query(
+        "INSERT INTO activity_events \
+         (id, project_id, source_type, source_id, event_type, title, description, payload_json, \
+          occurred_at, collected_at, time_source, is_backfilled, dedupe_key) \
+         VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, NULL, 0, NULL)",
+    )
+    .bind(id)
+    .bind(project_id)
+    .bind(source_type)
+    .bind(source_id)
+    .bind(event_type)
+    .bind(title)
+    .bind(occurred_at)
+    .bind(collected_at)
+    .execute(database.pool())
+    .await
+    .unwrap();
+}
+
+fn event_types(rows: &[EventRow]) -> Vec<&str> {
+    rows.iter().map(|event| event.event_type.as_str()).collect()
 }
 
 #[tokio::test]
@@ -1497,7 +1580,10 @@ async fn task_dto_serializes_stable_camel_case_contract_with_nullable_fields() {
     assert_eq!(value["createdAt"], 42);
     assert_eq!(value["updatedAt"], 42);
     assert!(value["completedAt"].is_null());
-    assert!(value.get("deletedAt").is_none());
+    // 0008 adds the nullable deleted marker to the read model so the separate deleted list
+    // can show when a Task was hidden. Live Tasks always carry `deletedAt: null`.
+    assert!(value.get("deletedAt").is_some());
+    assert!(value["deletedAt"].is_null());
 
     let error = create_task(&database, "   ", None, None, None, None, 0)
         .await
@@ -2870,4 +2956,1163 @@ async fn priority_and_due_date_survive_closing_and_reopening_the_database() {
     assert_eq!(after_clear[0].due_date, None);
     assert_eq!(task_events(&again, &task.id).await, history);
     assert_eq!(count(&again, "activity_events").await, 2);
+}
+
+// ---------------------------------------------------------------------------------------------
+// 0008 — Task soft delete, restore, hidden-by-default Activity read and history preservation.
+// Every test below uses a fresh real SQLite database in a tempdir; no AppData, network or Git.
+// ---------------------------------------------------------------------------------------------
+
+#[tokio::test]
+async fn soft_delete_keeps_the_same_row_and_fields_hides_it_and_survives_reopen() {
+    let tmp = tempdir().unwrap();
+    let database = open_db(tmp.path()).await;
+    insert_project(&database, "project-a", "Project A", "ACTIVE").await;
+    let created = create_task(
+        &database,
+        "Deletable",
+        Some("Keep this description"),
+        Some("project-a"),
+        Some("MEDIUM"),
+        Some("2024-02-29"),
+        T0,
+    )
+    .await
+    .unwrap();
+    let done = set_task_status(&database, &created.id, TaskStatus::Done, T0 + 10)
+        .await
+        .unwrap();
+    assert_eq!(done.completed_at, Some(T0 + 10));
+    let before = raw_task_row(&database, &created.id).await;
+    let before_events = events(&database).await;
+    assert_eq!(before_events.len(), 2, "created + completed");
+
+    let deleted = delete_task(&database, &created.id, T0 + 20).await.unwrap();
+    assert!(deleted.changed, "first delete is an actual operation");
+    assert_eq!(deleted.task.id, created.id);
+    assert_eq!(deleted.task.deleted_at, Some(T0 + 20));
+    assert_eq!(deleted.task.updated_at, T0 + 20);
+    assert_eq!(deleted.task.status, TaskStatus::Done);
+    assert_eq!(deleted.task.completed_at, Some(T0 + 10));
+    let lifecycle_value = serde_json::to_value(&deleted).unwrap();
+    assert_eq!(lifecycle_value["changed"], true);
+    assert_eq!(lifecycle_value["task"]["deletedAt"], T0 + 20);
+    assert_eq!(lifecycle_value["task"]["completedAt"], T0 + 10);
+
+    let after = raw_task_row(&database, &created.id).await;
+    assert_eq!(after.id, before.id);
+    assert_eq!(after.title, before.title);
+    assert_eq!(after.description, before.description);
+    assert_eq!(after.status, before.status);
+    assert_eq!(after.priority, before.priority);
+    assert_eq!(after.due_date, before.due_date);
+    assert_eq!(after.project_id, before.project_id);
+    assert_eq!(after.created_at, before.created_at);
+    assert_eq!(after.completed_at, before.completed_at);
+    assert_eq!(after.updated_at, T0 + 20);
+    assert_eq!(after.deleted_at, Some(T0 + 20));
+    assert_eq!(
+        count(&database, "tasks").await,
+        1,
+        "logical delete must not physically remove the Task row"
+    );
+
+    assert!(list_tasks(&database).await.unwrap().is_empty());
+    let deleted_list = list_deleted_tasks(&database).await.unwrap();
+    assert_eq!(deleted_list, vec![deleted.task.clone()]);
+
+    // Live-only edits and status moves must not silently resurrect a deleted Task.
+    let update_error = update_task(
+        &database,
+        &created.id,
+        "Resurrect?",
+        Some("body"),
+        Some("project-a"),
+        Some("HIGH"),
+        Some("2025-01-01"),
+        T0 + 30,
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(update_error.code, "task-not-found");
+    let status_error = set_task_status(&database, &created.id, TaskStatus::Backlog, T0 + 30)
+        .await
+        .unwrap_err();
+    assert_eq!(status_error.code, "task-not-found");
+    assert_eq!(raw_task_row(&database, &created.id).await, after);
+
+    let recorded = events(&database).await;
+    assert_eq!(recorded.len(), before_events.len() + 1);
+    assert_eq!(recorded[..before_events.len()], before_events[..]);
+    let delete_event = &recorded[recorded.len() - 1];
+    assert_task_event_envelope(delete_event, &deleted.task, "TASK_DELETED", T0 + 20);
+    assert_eq!(delete_event.title, "Deletable");
+    assert_eq!(delete_event.project_id.as_deref(), Some("project-a"));
+    assert_eq!(delete_event.payload(), json!({ "status": "DONE" }));
+    let expected_key = format!("TASK_DELETED:{}:{}", created.id, delete_event.id);
+    assert_eq!(
+        delete_event.dedupe_key.as_deref(),
+        Some(expected_key.as_str())
+    );
+
+    // Closing and reopening keeps the same logical-delete row, listing and hidden history.
+    database.close().await;
+    let reopened = open_db(tmp.path()).await;
+    assert!(list_tasks(&reopened).await.unwrap().is_empty());
+    assert_eq!(
+        list_deleted_tasks(&reopened).await.unwrap(),
+        vec![deleted.task.clone()]
+    );
+    assert_eq!(raw_task_row(&reopened, &created.id).await, after);
+    assert_eq!(events(&reopened).await, recorded);
+    assert!(list_visible_activity_events(&reopened)
+        .await
+        .unwrap()
+        .is_empty());
+    reopened.close().await;
+}
+
+#[tokio::test]
+async fn soft_delete_and_restore_keep_cancelled_status_without_completion() {
+    let tmp = tempdir().unwrap();
+    let database = open_db(tmp.path()).await;
+    let created = create_task(&database, "Cancelled work", None, None, None, None, T0)
+        .await
+        .unwrap();
+    let cancelled = set_task_status(&database, &created.id, TaskStatus::Cancelled, T0 + 10)
+        .await
+        .unwrap();
+    assert_eq!(cancelled.completed_at, None);
+
+    let deleted = delete_task(&database, &created.id, T0 + 20).await.unwrap();
+    assert!(deleted.changed);
+    assert_eq!(deleted.task.status, TaskStatus::Cancelled);
+    assert_eq!(deleted.task.completed_at, None);
+    let raw_deleted = raw_task_row(&database, &created.id).await;
+    assert_eq!(raw_deleted.status, "CANCELLED");
+    assert_eq!(raw_deleted.completed_at, None);
+    assert_eq!(raw_deleted.deleted_at, Some(T0 + 20));
+    assert_eq!(
+        event_types(&task_events(&database, &created.id).await),
+        vec!["TASK_CREATED", "TASK_STATUS_CHANGED", "TASK_DELETED"]
+    );
+
+    let restored = restore_task(&database, &created.id, T0 + 30).await.unwrap();
+    assert!(restored.changed);
+    assert_eq!(restored.task.id, created.id);
+    assert_eq!(restored.task.status, TaskStatus::Cancelled);
+    assert_eq!(restored.task.completed_at, None);
+    assert_eq!(restored.task.deleted_at, None);
+    assert_eq!(restored.task.updated_at, T0 + 30);
+    assert_eq!(restored.task.created_at, T0);
+    let raw_restored = raw_task_row(&database, &created.id).await;
+    assert_eq!(raw_restored.status, "CANCELLED");
+    assert_eq!(raw_restored.completed_at, None);
+    assert_eq!(raw_restored.deleted_at, None);
+    assert_eq!(
+        list_tasks(&database).await.unwrap(),
+        vec![restored.task.clone()]
+    );
+    assert!(list_deleted_tasks(&database).await.unwrap().is_empty());
+
+    let recorded = task_events(&database, &created.id).await;
+    assert_eq!(
+        event_types(&recorded),
+        vec![
+            "TASK_CREATED",
+            "TASK_STATUS_CHANGED",
+            "TASK_DELETED",
+            "TASK_RESTORED"
+        ]
+    );
+    assert!(
+        recorded
+            .iter()
+            .all(|event| event.event_type != "TASK_COMPLETED"),
+        "cancelled work must never become completed through delete/restore"
+    );
+    assert_eq!(recorded[2].payload(), json!({ "status": "CANCELLED" }));
+    assert_eq!(recorded[3].payload(), json!({ "status": "CANCELLED" }));
+    assert_eq!(recorded[3].occurred_at, Some(T0 + 30));
+    assert_eq!(recorded[3].collected_at, T0 + 30);
+    assert_eq!(count(&database, "tasks").await, 1);
+}
+
+#[tokio::test]
+async fn soft_delete_and_restore_keep_done_completion_without_a_new_completion_event() {
+    let tmp = tempdir().unwrap();
+    let database = open_db(tmp.path()).await;
+    let created = create_task(&database, "Finished work", None, None, None, None, T0)
+        .await
+        .unwrap();
+    let done = set_task_status(&database, &created.id, TaskStatus::Done, T0 + 10)
+        .await
+        .unwrap();
+    assert_eq!(done.completed_at, Some(T0 + 10));
+
+    let deleted = delete_task(&database, &created.id, T0 + 20).await.unwrap();
+    assert!(deleted.changed);
+    assert_eq!(deleted.task.status, TaskStatus::Done);
+    assert_eq!(deleted.task.completed_at, Some(T0 + 10));
+    let raw_deleted = raw_task_row(&database, &created.id).await;
+    assert_eq!(raw_deleted.status, "DONE");
+    assert_eq!(raw_deleted.completed_at, Some(T0 + 10));
+
+    let restored = restore_task(&database, &created.id, T0 + 30).await.unwrap();
+    assert!(restored.changed);
+    assert_eq!(restored.task.id, created.id);
+    assert_eq!(restored.task.status, TaskStatus::Done);
+    assert_eq!(restored.task.completed_at, Some(T0 + 10));
+    assert_eq!(restored.task.created_at, T0);
+    assert_eq!(restored.task.updated_at, T0 + 30);
+    assert_eq!(restored.task.deleted_at, None);
+    let raw_restored = raw_task_row(&database, &created.id).await;
+    assert_eq!(raw_restored.status, "DONE");
+    assert_eq!(raw_restored.completed_at, Some(T0 + 10));
+    assert_eq!(
+        list_tasks(&database).await.unwrap(),
+        vec![restored.task.clone()]
+    );
+    assert!(list_deleted_tasks(&database).await.unwrap().is_empty());
+
+    let recorded = task_events(&database, &created.id).await;
+    assert_eq!(
+        event_types(&recorded),
+        vec![
+            "TASK_CREATED",
+            "TASK_COMPLETED",
+            "TASK_DELETED",
+            "TASK_RESTORED"
+        ]
+    );
+    let completions: Vec<&EventRow> = recorded
+        .iter()
+        .filter(|event| event.event_type == "TASK_COMPLETED")
+        .collect();
+    assert_eq!(completions.len(), 1);
+    assert_eq!(completions[0].occurred_at, Some(T0 + 10));
+    assert_eq!(completions[0].collected_at, T0 + 10);
+    assert_eq!(
+        completions[0].payload(),
+        json!({ "fromStatus": "BACKLOG", "toStatus": "DONE" })
+    );
+}
+
+#[tokio::test]
+async fn restore_preserves_identity_fields_project_priority_due_date_and_sort_position() {
+    let tmp = tempdir().unwrap();
+    let database = open_db(tmp.path()).await;
+    insert_project(&database, "project-a", "Project A", "ACTIVE").await;
+    let urgent = create_task(
+        &database,
+        "Urgent no date",
+        None,
+        None,
+        Some("URGENT"),
+        None,
+        T0 + 50,
+    )
+    .await
+    .unwrap();
+    let high_early = create_task(
+        &database,
+        "High early",
+        Some("details"),
+        Some("project-a"),
+        Some("HIGH"),
+        Some("2024-03-01"),
+        T0 + 10,
+    )
+    .await
+    .unwrap();
+    let high_late = create_task(
+        &database,
+        "High late",
+        None,
+        None,
+        Some("HIGH"),
+        Some("2024-03-01"),
+        T0 + 20,
+    )
+    .await
+    .unwrap();
+    let medium = create_task(
+        &database,
+        "Medium dated",
+        None,
+        None,
+        Some("MEDIUM"),
+        Some("2024-01-01"),
+        T0 + 5,
+    )
+    .await
+    .unwrap();
+    let unset = create_task(&database, "Unset", None, None, None, None, T0)
+        .await
+        .unwrap();
+
+    let original_order = vec![
+        urgent.id.clone(),
+        high_early.id.clone(),
+        high_late.id.clone(),
+        medium.id.clone(),
+        unset.id.clone(),
+    ];
+    assert_eq!(
+        list_tasks(&database)
+            .await
+            .unwrap()
+            .iter()
+            .map(|task| task.id.clone())
+            .collect::<Vec<_>>(),
+        original_order
+    );
+    let original_row = raw_task_row(&database, &high_early.id).await;
+
+    let deleted = delete_task(&database, &high_early.id, T0 + 100)
+        .await
+        .unwrap();
+    assert!(deleted.changed);
+    assert_eq!(
+        list_tasks(&database)
+            .await
+            .unwrap()
+            .iter()
+            .map(|task| task.id.clone())
+            .collect::<Vec<_>>(),
+        vec![
+            urgent.id.clone(),
+            high_late.id.clone(),
+            medium.id.clone(),
+            unset.id.clone()
+        ]
+    );
+    assert_eq!(
+        list_deleted_tasks(&database).await.unwrap(),
+        vec![deleted.task.clone()]
+    );
+
+    let restored = restore_task(&database, &high_early.id, T0 + 110)
+        .await
+        .unwrap();
+    assert!(restored.changed);
+    let task = &restored.task;
+    assert_eq!(
+        task.id, high_early.id,
+        "restore keeps the same Task identity"
+    );
+    assert_eq!(task.title, "High early");
+    assert_eq!(task.description.as_deref(), Some("details"));
+    assert_eq!(task.status, TaskStatus::Backlog);
+    assert_eq!(task.priority, Some(TaskPriority::High));
+    assert_eq!(task.due_date.as_deref(), Some("2024-03-01"));
+    assert_eq!(task.project_id.as_deref(), Some("project-a"));
+    assert_eq!(task.created_at, T0 + 10);
+    assert_eq!(task.completed_at, None);
+    assert_eq!(task.updated_at, T0 + 110);
+    assert_eq!(task.deleted_at, None);
+    assert_eq!(
+        list_tasks(&database)
+            .await
+            .unwrap()
+            .iter()
+            .map(|task| task.id.clone())
+            .collect::<Vec<_>>(),
+        original_order,
+        "a restored Task returns to its original priority/due-date/created sort position"
+    );
+    assert_eq!(
+        count(&database, "tasks").await,
+        5,
+        "restore never creates a duplicate Task row"
+    );
+    let restored_row = raw_task_row(&database, &high_early.id).await;
+    assert_eq!(restored_row.id, original_row.id);
+    assert_eq!(restored_row.title, original_row.title);
+    assert_eq!(restored_row.description, original_row.description);
+    assert_eq!(restored_row.status, original_row.status);
+    assert_eq!(restored_row.priority, original_row.priority);
+    assert_eq!(restored_row.due_date, original_row.due_date);
+    assert_eq!(restored_row.project_id, original_row.project_id);
+    assert_eq!(restored_row.created_at, original_row.created_at);
+    assert_eq!(restored_row.completed_at, original_row.completed_at);
+    assert_eq!(restored_row.updated_at, T0 + 110);
+    assert_eq!(restored_row.deleted_at, None);
+    assert!(list_deleted_tasks(&database).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn deleted_task_list_is_separate_and_ordered_by_deleted_at_desc_then_id_asc() {
+    let tmp = tempdir().unwrap();
+    let database = open_db(tmp.path()).await;
+    let a = create_task(&database, "A", None, None, None, None, T0)
+        .await
+        .unwrap();
+    let b = create_task(&database, "B", None, None, None, None, T0)
+        .await
+        .unwrap();
+    let c = create_task(&database, "C", None, None, None, None, T0)
+        .await
+        .unwrap();
+    let d = create_task(&database, "D", None, None, None, None, T0)
+        .await
+        .unwrap();
+    let live = create_task(&database, "Live", None, None, None, None, T0)
+        .await
+        .unwrap();
+
+    for (id, now) in [
+        (&a.id, T0 + 200),
+        (&b.id, T0 + 200),
+        (&c.id, T0 + 300),
+        (&d.id, T0 + 400),
+    ] {
+        let outcome = delete_task(&database, id, now).await.unwrap();
+        assert!(outcome.changed);
+        assert_eq!(outcome.task.deleted_at, Some(now));
+    }
+    let mut tie = [a.id.clone(), b.id.clone()];
+    tie.sort();
+    let expected = vec![d.id.clone(), c.id.clone(), tie[0].clone(), tie[1].clone()];
+    let listed_ids = |tasks: Vec<Task>| {
+        tasks
+            .into_iter()
+            .map(|task| task.id)
+            .collect::<Vec<String>>()
+    };
+    assert_eq!(
+        listed_ids(list_deleted_tasks(&database).await.unwrap()),
+        expected,
+        "deleted Tasks are ordered deleted_at DESC, then id ASC"
+    );
+    assert_eq!(
+        listed_ids(list_deleted_tasks(&database).await.unwrap()),
+        expected,
+        "the deleted listing is deterministic across reads"
+    );
+    assert_eq!(
+        listed_ids(list_tasks(&database).await.unwrap()),
+        vec![live.id.clone()],
+        "the active and deleted lists are disjoint"
+    );
+
+    let events_after_deletes = count(&database, "activity_events").await;
+    assert_eq!(events_after_deletes, 9, "5 created + 4 real deletes");
+    let unchanged = delete_task(&database, &a.id, T0 + 999).await.unwrap();
+    assert!(!unchanged.changed);
+    assert_eq!(unchanged.task.deleted_at, Some(T0 + 200));
+    assert_eq!(
+        listed_ids(list_deleted_tasks(&database).await.unwrap()),
+        expected,
+        "a repeated delete does not change deleted_at or reorder the list"
+    );
+    assert_eq!(
+        count(&database, "activity_events").await,
+        events_after_deletes,
+        "a repeated delete writes no event"
+    );
+
+    assert!(
+        restore_task(&database, &b.id, T0 + 500)
+            .await
+            .unwrap()
+            .changed
+    );
+    assert_eq!(
+        listed_ids(list_deleted_tasks(&database).await.unwrap()),
+        vec![d.id.clone(), c.id.clone(), a.id.clone()]
+    );
+    assert!(list_tasks(&database)
+        .await
+        .unwrap()
+        .iter()
+        .any(|task| task.id == b.id));
+
+    let re_deleted = delete_task(&database, &b.id, T0 + 600).await.unwrap();
+    assert!(re_deleted.changed);
+    assert_eq!(re_deleted.task.deleted_at, Some(T0 + 600));
+    assert_eq!(
+        listed_ids(list_deleted_tasks(&database).await.unwrap()),
+        vec![b.id.clone(), d.id.clone(), c.id.clone(), a.id.clone()]
+    );
+    assert_eq!(count(&database, "tasks").await, 5);
+    assert_eq!(count(&database, "activity_events").await, 11);
+}
+
+#[tokio::test]
+async fn repeated_delete_and_restore_are_idempotent_and_redelete_is_a_new_operation() {
+    let tmp = tempdir().unwrap();
+    let database = open_db(tmp.path()).await;
+    let created = create_task(&database, "Lifecycle", None, None, None, None, T0)
+        .await
+        .unwrap();
+
+    let first_delete = delete_task(&database, &created.id, T0 + 10).await.unwrap();
+    assert!(first_delete.changed);
+    assert_eq!(first_delete.task.deleted_at, Some(T0 + 10));
+    assert_eq!(first_delete.task.updated_at, T0 + 10);
+    let row_after_delete = raw_task_row(&database, &created.id).await;
+    let events_after_delete = task_events(&database, &created.id).await;
+    assert_eq!(
+        event_types(&events_after_delete),
+        vec!["TASK_CREATED", "TASK_DELETED"]
+    );
+    let first_delete_event_id = events_after_delete[1].id.clone();
+    let first_delete_dedupe = events_after_delete[1].dedupe_key.clone();
+
+    let second_delete = delete_task(&database, &created.id, T0 + 20).await.unwrap();
+    assert!(!second_delete.changed);
+    assert_eq!(second_delete.task, first_delete.task);
+    assert_eq!(raw_task_row(&database, &created.id).await, row_after_delete);
+    assert_eq!(
+        task_events(&database, &created.id).await,
+        events_after_delete
+    );
+
+    let first_restore = restore_task(&database, &created.id, T0 + 30).await.unwrap();
+    assert!(first_restore.changed);
+    assert_eq!(first_restore.task.deleted_at, None);
+    assert_eq!(first_restore.task.updated_at, T0 + 30);
+    assert_eq!(first_restore.task.created_at, T0);
+    let row_after_restore = raw_task_row(&database, &created.id).await;
+    let events_after_restore = task_events(&database, &created.id).await;
+    assert_eq!(
+        event_types(&events_after_restore),
+        vec!["TASK_CREATED", "TASK_DELETED", "TASK_RESTORED"]
+    );
+    let first_restore_event_id = events_after_restore[2].id.clone();
+    let first_restore_dedupe = events_after_restore[2].dedupe_key.clone();
+
+    let second_restore = restore_task(&database, &created.id, T0 + 40).await.unwrap();
+    assert!(!second_restore.changed);
+    assert_eq!(second_restore.task, first_restore.task);
+    assert_eq!(
+        raw_task_row(&database, &created.id).await,
+        row_after_restore
+    );
+    assert_eq!(
+        task_events(&database, &created.id).await,
+        events_after_restore
+    );
+
+    // Deleting a restored Task again is a new operation on the same row: new deleted_at,
+    // new TASK_DELETED event id/dedupe key, never a duplicate Task.
+    let re_delete = delete_task(&database, &created.id, T0 + 50).await.unwrap();
+    assert!(re_delete.changed);
+    assert_eq!(re_delete.task.id, created.id);
+    assert_eq!(re_delete.task.deleted_at, Some(T0 + 50));
+    assert_eq!(re_delete.task.updated_at, T0 + 50);
+    assert_eq!(re_delete.task.created_at, T0);
+    let re_delete_events = task_events(&database, &created.id).await;
+    assert_eq!(
+        event_types(&re_delete_events),
+        vec![
+            "TASK_CREATED",
+            "TASK_DELETED",
+            "TASK_RESTORED",
+            "TASK_DELETED"
+        ]
+    );
+    let second_delete_event = &re_delete_events[3];
+    assert_ne!(second_delete_event.id, first_delete_event_id);
+    assert_ne!(second_delete_event.dedupe_key, first_delete_dedupe);
+    assert_eq!(
+        second_delete_event.dedupe_key.as_deref(),
+        Some(format!("TASK_DELETED:{}:{}", created.id, second_delete_event.id).as_str())
+    );
+    assert_eq!(second_delete_event.occurred_at, Some(T0 + 50));
+    assert_eq!(second_delete_event.collected_at, T0 + 50);
+    assert_eq!(
+        second_delete_event.payload(),
+        json!({ "status": "BACKLOG" })
+    );
+
+    let re_restore = restore_task(&database, &created.id, T0 + 60).await.unwrap();
+    assert!(re_restore.changed);
+    let final_events = task_events(&database, &created.id).await;
+    assert_eq!(
+        event_types(&final_events),
+        vec![
+            "TASK_CREATED",
+            "TASK_DELETED",
+            "TASK_RESTORED",
+            "TASK_DELETED",
+            "TASK_RESTORED"
+        ]
+    );
+    let second_restore_event = &final_events[4];
+    assert_ne!(second_restore_event.id, first_restore_event_id);
+    assert_ne!(second_restore_event.dedupe_key, first_restore_dedupe);
+    assert_eq!(
+        second_restore_event.dedupe_key.as_deref(),
+        Some(format!("TASK_RESTORED:{}:{}", created.id, second_restore_event.id).as_str())
+    );
+    assert_eq!(second_restore_event.occurred_at, Some(T0 + 60));
+    assert_eq!(
+        second_restore_event.payload(),
+        json!({ "status": "BACKLOG" })
+    );
+    assert_eq!(
+        list_tasks(&database).await.unwrap(),
+        vec![re_restore.task.clone()]
+    );
+    assert!(list_deleted_tasks(&database).await.unwrap().is_empty());
+    assert_eq!(count(&database, "tasks").await, 1);
+    let dedupe_keys: HashSet<&str> = final_events
+        .iter()
+        .map(|event| event.dedupe_key.as_deref().unwrap())
+        .collect();
+    assert_eq!(
+        dedupe_keys.len(),
+        5,
+        "every Task event keeps a unique dedupe key"
+    );
+
+    // Unknown or blank ids are structured task-not-found and write nothing.
+    for bad_id in ["missing-task-id", "   ", ""] {
+        let delete_error = delete_task(&database, bad_id, T0 + 70).await.unwrap_err();
+        assert_eq!(delete_error.code, "task-not-found");
+        let restore_error = restore_task(&database, bad_id, T0 + 70).await.unwrap_err();
+        assert_eq!(restore_error.code, "task-not-found");
+        assert!(delete_error.message.contains("Task"));
+        assert!(!delete_error.message.contains("SQL"));
+    }
+    assert_eq!(count(&database, "tasks").await, 1);
+    assert_eq!(count(&database, "activity_events").await, 5);
+}
+
+#[tokio::test]
+async fn delete_and_restore_events_snapshot_operation_time_title_and_project_with_controlled_payloads(
+) {
+    let tmp = tempdir().unwrap();
+    let database = open_db(tmp.path()).await;
+    insert_project(&database, "project-a", "Project A", "ACTIVE").await;
+    insert_project(&database, "project-b", "Project B", "ACTIVE").await;
+    let created = create_task(
+        &database,
+        "Original title",
+        Some("body"),
+        Some("project-a"),
+        None,
+        None,
+        T0,
+    )
+    .await
+    .unwrap();
+    update_task(
+        &database,
+        &created.id,
+        "Edited title",
+        Some("body"),
+        Some("project-b"),
+        Some("HIGH"),
+        Some("2025-01-02"),
+        T0 + 5,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        count(&database, "activity_events").await,
+        1,
+        "editing non-status fields does not add an event"
+    );
+
+    let deleted = delete_task(&database, &created.id, T0 + 10).await.unwrap();
+    let restored = restore_task(&database, &created.id, T0 + 20).await.unwrap();
+    let recorded = task_events(&database, &created.id).await;
+    assert_eq!(
+        event_types(&recorded),
+        vec!["TASK_CREATED", "TASK_DELETED", "TASK_RESTORED"]
+    );
+
+    // Existing creation event keeps its creation-time title and Project snapshot.
+    assert_eq!(recorded[0].title, "Original title");
+    assert_eq!(recorded[0].project_id.as_deref(), Some("project-a"));
+    assert_eq!(recorded[0].occurred_at, Some(T0));
+    assert_eq!(recorded[0].collected_at, T0);
+    assert_eq!(recorded[0].payload(), json!({ "status": "BACKLOG" }));
+
+    assert_task_event_envelope(&recorded[1], &deleted.task, "TASK_DELETED", T0 + 10);
+    assert_eq!(recorded[1].title, "Edited title");
+    assert_eq!(recorded[1].project_id.as_deref(), Some("project-b"));
+    assert_eq!(recorded[1].payload(), json!({ "status": "BACKLOG" }));
+    let delete_key = format!("TASK_DELETED:{}:{}", created.id, recorded[1].id);
+    assert_eq!(recorded[1].dedupe_key.as_deref(), Some(delete_key.as_str()));
+
+    assert_task_event_envelope(&recorded[2], &restored.task, "TASK_RESTORED", T0 + 20);
+    assert_eq!(recorded[2].title, "Edited title");
+    assert_eq!(recorded[2].project_id.as_deref(), Some("project-b"));
+    assert_eq!(recorded[2].payload(), json!({ "status": "BACKLOG" }));
+    let restore_key = format!("TASK_RESTORED:{}:{}", created.id, recorded[2].id);
+    assert_eq!(
+        recorded[2].dedupe_key.as_deref(),
+        Some(restore_key.as_str())
+    );
+    assert_ne!(recorded[1].id, recorded[2].id);
+    assert_ne!(recorded[1].dedupe_key, recorded[2].dedupe_key);
+
+    // The old event rows are not rewritten by a delete, restore or later edit.
+    let original_created_event = &recorded[0];
+    update_task(
+        &database,
+        &created.id,
+        "Later title",
+        None,
+        None,
+        None,
+        None,
+        T0 + 30,
+    )
+    .await
+    .unwrap();
+    let after_edit = task_events(&database, &created.id).await;
+    assert_eq!(after_edit, recorded);
+    assert_eq!(after_edit[0], *original_created_event);
+    assert_eq!(after_edit[1].title, "Edited title");
+    assert_eq!(after_edit[1].project_id.as_deref(), Some("project-b"));
+}
+
+#[tokio::test]
+async fn delete_and_restore_roll_back_with_their_event_when_activity_insert_fails_and_retry_succeeds(
+) {
+    let tmp = tempdir().unwrap();
+    let database = open_db(tmp.path()).await;
+    let created = create_task(&database, "Atomic lifecycle", None, None, None, None, T0)
+        .await
+        .unwrap();
+    let done = set_task_status(&database, &created.id, TaskStatus::Done, T0 + 10)
+        .await
+        .unwrap();
+    assert_eq!(done.completed_at, Some(T0 + 10));
+    let baseline_row = raw_task_row(&database, &created.id).await;
+    let baseline_events = events(&database).await;
+    assert_eq!(baseline_events.len(), 2);
+
+    // Delete: the UPDATE runs first, then the event insert fails -> both roll back.
+    install_activity_failure_trigger(&database).await;
+    let delete_error = delete_task(&database, &created.id, T0 + 20)
+        .await
+        .unwrap_err();
+    assert_eq!(delete_error.code, "database-error");
+    assert_eq!(raw_task_row(&database, &created.id).await, baseline_row);
+    assert_eq!(events(&database).await, baseline_events);
+    assert_eq!(list_tasks(&database).await.unwrap(), vec![done.clone()]);
+    assert!(list_deleted_tasks(&database).await.unwrap().is_empty());
+    drop_activity_failure_trigger(&database).await;
+
+    let deleted = delete_task(&database, &created.id, T0 + 30).await.unwrap();
+    assert!(deleted.changed);
+    let deleted_row = raw_task_row(&database, &created.id).await;
+    assert_eq!(deleted_row.deleted_at, Some(T0 + 30));
+    assert_eq!(deleted_row.updated_at, T0 + 30);
+    assert_eq!(deleted_row.status, "DONE");
+    assert_eq!(deleted_row.completed_at, Some(T0 + 10));
+    assert_eq!(count(&database, "tasks").await, 1);
+    let deleted_events = events(&database).await;
+    assert_eq!(deleted_events.len(), 3);
+    assert_eq!(deleted_events[2].event_type, "TASK_DELETED");
+    assert_eq!(deleted_events[2].occurred_at, Some(T0 + 30));
+    assert!(list_tasks(&database).await.unwrap().is_empty());
+    assert_eq!(
+        list_deleted_tasks(&database).await.unwrap(),
+        vec![deleted.task.clone()]
+    );
+
+    // Restore: same failure injection; the Task must stay deleted with unchanged timestamps
+    // and the TASK_RESTORED event must not be committed on its own.
+    install_activity_failure_trigger(&database).await;
+    let restore_error = restore_task(&database, &created.id, T0 + 40)
+        .await
+        .unwrap_err();
+    assert_eq!(restore_error.code, "database-error");
+    assert_eq!(raw_task_row(&database, &created.id).await, deleted_row);
+    assert_eq!(events(&database).await, deleted_events);
+    assert!(list_tasks(&database).await.unwrap().is_empty());
+    assert_eq!(
+        list_deleted_tasks(&database).await.unwrap(),
+        vec![deleted.task.clone()]
+    );
+    assert!(list_visible_activity_events(&database)
+        .await
+        .unwrap()
+        .is_empty());
+    drop_activity_failure_trigger(&database).await;
+
+    let restored = restore_task(&database, &created.id, T0 + 50).await.unwrap();
+    assert!(restored.changed);
+    let restored_row = raw_task_row(&database, &created.id).await;
+    assert_eq!(restored_row.deleted_at, None);
+    assert_eq!(restored_row.updated_at, T0 + 50);
+    assert_eq!(restored_row.status, "DONE");
+    assert_eq!(restored_row.completed_at, Some(T0 + 10));
+    assert_eq!(restored_row.title, baseline_row.title);
+    assert_eq!(restored_row.created_at, baseline_row.created_at);
+    assert_eq!(
+        list_tasks(&database).await.unwrap(),
+        vec![restored.task.clone()]
+    );
+    assert!(list_deleted_tasks(&database).await.unwrap().is_empty());
+    let final_events = events(&database).await;
+    assert_eq!(final_events.len(), 4);
+    assert_eq!(final_events[..2], baseline_events[..]);
+    assert_eq!(final_events[3].event_type, "TASK_RESTORED");
+    assert_eq!(final_events[3].occurred_at, Some(T0 + 50));
+    assert_eq!(final_events[3].collected_at, T0 + 50);
+    assert_eq!(count(&database, "tasks").await, 1);
+}
+
+#[tokio::test]
+async fn visible_activity_hides_deleted_task_history_and_restore_brings_back_the_same_rows() {
+    let tmp = tempdir().unwrap();
+    let database = open_db(tmp.path()).await;
+    let created = create_task(
+        &database,
+        "Historic",
+        Some("body"),
+        None,
+        Some("LOW"),
+        None,
+        T0,
+    )
+    .await
+    .unwrap();
+    set_task_status(&database, &created.id, TaskStatus::Todo, T0 + 10)
+        .await
+        .unwrap();
+    set_task_status(&database, &created.id, TaskStatus::Done, T0 + 20)
+        .await
+        .unwrap();
+    let visible_before: Vec<ActivityEvent> = list_visible_activity_events(&database).await.unwrap();
+    let raw_before = events(&database).await;
+    assert_eq!(visible_before.len(), 3);
+    assert_eq!(
+        visible_before
+            .iter()
+            .map(|event| event.id.clone())
+            .collect::<Vec<_>>(),
+        raw_before
+            .iter()
+            .rev()
+            .map(|event| event.id.clone())
+            .collect::<Vec<_>>(),
+        "visible events are newest occurred_at first"
+    );
+
+    let deleted = delete_task(&database, &created.id, T0 + 30).await.unwrap();
+    assert!(deleted.changed);
+    assert!(
+        list_visible_activity_events(&database)
+            .await
+            .unwrap()
+            .is_empty(),
+        "all TASK_* history for a deleted Task is hidden by default"
+    );
+    let raw_deleted = events(&database).await;
+    assert_eq!(raw_deleted.len(), 4);
+    assert_eq!(
+        raw_deleted[..3],
+        raw_before[..],
+        "delete does not modify existing ActivityEvent rows"
+    );
+    assert_eq!(raw_deleted[3].event_type, "TASK_DELETED");
+    assert_eq!(raw_deleted[3].occurred_at, Some(T0 + 30));
+
+    let restored = restore_task(&database, &created.id, T0 + 40).await.unwrap();
+    assert!(restored.changed);
+    let visible_after = list_visible_activity_events(&database).await.unwrap();
+    assert_eq!(visible_after.len(), 5);
+    for original in &visible_before {
+        let current = visible_after
+            .iter()
+            .find(|event| event.id == original.id)
+            .expect("the same original event is visible again after restore");
+        assert_eq!(
+            current, original,
+            "id, title, payload, occurred_at and collected_at are unchanged"
+        );
+    }
+    let recorded = task_events(&database, &created.id).await;
+    assert_eq!(recorded.len(), 5);
+    assert_eq!(recorded[..3], raw_before[..]);
+    assert_eq!(recorded[0].title, "Historic");
+    assert_eq!(recorded[0].payload(), json!({ "status": "BACKLOG" }));
+    assert_eq!(recorded[0].occurred_at, Some(T0));
+    assert_eq!(recorded[0].collected_at, T0);
+    assert_eq!(recorded[1].occurred_at, Some(T0 + 10));
+    assert_eq!(recorded[2].occurred_at, Some(T0 + 20));
+    assert_eq!(recorded[3].event_type, "TASK_DELETED");
+    assert_eq!(recorded[3].occurred_at, Some(T0 + 30));
+    assert_eq!(recorded[4].event_type, "TASK_RESTORED");
+    assert_eq!(recorded[4].occurred_at, Some(T0 + 40));
+    assert_eq!(
+        visible_after
+            .iter()
+            .map(|event| event.id.clone())
+            .collect::<Vec<_>>(),
+        vec![
+            recorded[4].id.clone(),
+            recorded[3].id.clone(),
+            recorded[2].id.clone(),
+            recorded[1].id.clone(),
+            recorded[0].id.clone()
+        ],
+        "visible events are ordered newest operation first"
+    );
+
+    // Deleting again hides the original and lifecycle events alike; the raw history only
+    // grows by the new TASK_DELETED event.
+    assert!(
+        delete_task(&database, &created.id, T0 + 50)
+            .await
+            .unwrap()
+            .changed
+    );
+    assert!(list_visible_activity_events(&database)
+        .await
+        .unwrap()
+        .is_empty());
+    let raw_after_second_delete = events(&database).await;
+    assert_eq!(raw_after_second_delete.len(), 6);
+    assert_eq!(raw_after_second_delete[..5], recorded[..]);
+    assert_eq!(raw_after_second_delete[5].event_type, "TASK_DELETED");
+    assert_eq!(count(&database, "tasks").await, 1);
+}
+
+#[tokio::test]
+async fn visible_activity_read_keeps_non_task_sources_and_orders_known_times_before_unknown() {
+    let tmp = tempdir().unwrap();
+    let database = open_db(tmp.path()).await;
+    let active = create_task(&database, "Active task", None, None, None, None, T0)
+        .await
+        .unwrap();
+    let hidden = create_task(&database, "Hidden task", None, None, None, None, T0 + 1)
+        .await
+        .unwrap();
+    delete_task(&database, &hidden.id, T0 + 2).await.unwrap();
+    let active_created_id = task_events(&database, &active.id).await[0].id.clone();
+
+    // A non-TASK source whose source_id happens to equal the deleted Task's id must stay
+    // visible: only `source_type = 'TASK'` rows are filtered through the Task lifecycle.
+    insert_raw_activity(
+        &database,
+        "e-git",
+        None,
+        "GIT",
+        &hidden.id,
+        "GIT_COMMIT_CREATED",
+        "Git commit",
+        Some(300),
+        10,
+    )
+    .await;
+    insert_raw_activity(
+        &database,
+        "e-github",
+        None,
+        "GITHUB",
+        "pr-1",
+        "GITHUB_PR_OPENED",
+        "PR opened",
+        Some(300),
+        30,
+    )
+    .await;
+    insert_raw_activity(
+        &database,
+        "e-agent",
+        None,
+        "AGENT",
+        "sess-1",
+        "AGENT_SESSION_STARTED",
+        "Session",
+        Some(100),
+        50,
+    )
+    .await;
+    insert_raw_activity(
+        &database,
+        "e-system-unknown",
+        None,
+        "SYSTEM",
+        "sys-1",
+        "SYSTEM_NOTICE",
+        "Unknown time",
+        None,
+        500,
+    )
+    .await;
+    insert_raw_activity(
+        &database,
+        "e-orphan-task",
+        None,
+        "TASK",
+        "missing-task",
+        "TASK_CREATED",
+        "Orphan",
+        Some(400),
+        60,
+    )
+    .await;
+    insert_raw_activity(
+        &database,
+        "e-active-task",
+        None,
+        "TASK",
+        &active.id,
+        "TASK_CREATED",
+        "Raw active",
+        Some(350),
+        70,
+    )
+    .await;
+
+    let visible = list_visible_activity_events(&database).await.unwrap();
+    let ids: Vec<&str> = visible.iter().map(|event| event.id.as_str()).collect();
+    assert_eq!(
+        ids,
+        vec![
+            active_created_id.as_str(),
+            "e-active-task",
+            "e-github",
+            "e-git",
+            "e-agent",
+            "e-system-unknown"
+        ],
+        "known occurred_at descending, then collected_at descending, then id ascending; \
+         unknown occurred_at last; TASK events of the deleted Task and orphan TASK rows hidden"
+    );
+    assert!(!ids.contains(&"e-orphan-task"));
+    assert!(!visible
+        .iter()
+        .any(|event| event.source_type == "TASK" && event.source_id == hidden.id));
+    let git = visible.iter().find(|event| event.id == "e-git").unwrap();
+    assert_eq!(git.source_type, "GIT");
+    assert_eq!(git.source_id, hidden.id);
+    assert_eq!(
+        visible
+            .iter()
+            .filter(|event| event.source_type == "TASK" && event.source_id == active.id)
+            .count(),
+        2
+    );
+    assert!(visible
+        .iter()
+        .any(|event| event.event_type == "GIT_COMMIT_CREATED"));
+    assert!(visible
+        .iter()
+        .any(|event| event.event_type == "GITHUB_PR_OPENED"));
+    assert!(visible
+        .iter()
+        .any(|event| event.event_type == "AGENT_SESSION_STARTED"));
+    assert!(visible
+        .iter()
+        .any(|event| event.event_type == "SYSTEM_NOTICE"));
+
+    // Typed read model consumed by 0009: camelCase ActivityEvent fields, raw payload JSON.
+    let active_created = visible
+        .iter()
+        .find(|event| event.event_type == "TASK_CREATED" && event.source_id == active.id)
+        .unwrap();
+    let value = serde_json::to_value(active_created).unwrap();
+    assert_eq!(value["id"], active_created.id);
+    assert_eq!(value["sourceType"], "TASK");
+    assert_eq!(value["sourceId"], active.id);
+    assert_eq!(value["eventType"], "TASK_CREATED");
+    assert_eq!(value["title"], "Active task");
+    assert_eq!(value["occurredAt"], T0);
+    assert_eq!(value["collectedAt"], T0);
+    assert_eq!(value["timeSource"], "user_operation");
+    assert_eq!(value["isBackfilled"], false);
+    assert_eq!(
+        value["payloadJson"],
+        json!({ "status": "BACKLOG" }).to_string()
+    );
+    assert_eq!(value["dedupeKey"], format!("task:{}:created", active.id));
+    assert_eq!(value["projectId"], Value::Null);
+    assert!(value.get("source_type").is_none());
+}
+
+#[tokio::test]
+async fn concurrent_duplicate_deletes_and_restores_emit_exactly_one_event_each() {
+    let tmp = tempdir().unwrap();
+    let database = open_db(tmp.path()).await;
+    let task = create_task(
+        &database,
+        "Racing lifecycle clicks",
+        None,
+        None,
+        None,
+        None,
+        T0,
+    )
+    .await
+    .unwrap();
+
+    let mut handles = Vec::new();
+    for _ in 0..8 {
+        let database = database.clone();
+        let task_id = task.id.clone();
+        handles.push(tokio::spawn(async move {
+            delete_task(&database, &task_id, T0 + 1).await
+        }));
+    }
+    let mut changed_count = 0;
+    for handle in handles {
+        let outcome = handle.await.unwrap().unwrap();
+        if outcome.changed {
+            changed_count += 1;
+        }
+        assert_eq!(outcome.task.deleted_at, Some(T0 + 1));
+        assert_eq!(outcome.task.updated_at, T0 + 1);
+    }
+    assert_eq!(
+        changed_count, 1,
+        "only the first serialized delete is an actual operation"
+    );
+    let after_delete = task_events(&database, &task.id).await;
+    assert_eq!(
+        event_types(&after_delete),
+        vec!["TASK_CREATED", "TASK_DELETED"]
+    );
+    assert!(list_tasks(&database).await.unwrap().is_empty());
+    assert_eq!(list_deleted_tasks(&database).await.unwrap().len(), 1);
+    assert!(list_visible_activity_events(&database)
+        .await
+        .unwrap()
+        .is_empty());
+
+    let mut handles = Vec::new();
+    for _ in 0..8 {
+        let database = database.clone();
+        let task_id = task.id.clone();
+        handles.push(tokio::spawn(async move {
+            restore_task(&database, &task_id, T0 + 2).await
+        }));
+    }
+    let mut changed_count = 0;
+    for handle in handles {
+        let outcome = handle.await.unwrap().unwrap();
+        if outcome.changed {
+            changed_count += 1;
+        }
+        assert_eq!(outcome.task.deleted_at, None);
+        assert_eq!(outcome.task.updated_at, T0 + 2);
+    }
+    assert_eq!(
+        changed_count, 1,
+        "only the first serialized restore is an actual operation"
+    );
+    let after_restore = task_events(&database, &task.id).await;
+    assert_eq!(
+        event_types(&after_restore),
+        vec!["TASK_CREATED", "TASK_DELETED", "TASK_RESTORED"]
+    );
+    assert_eq!(count(&database, "tasks").await, 1);
+    assert_eq!(count(&database, "activity_events").await, 3);
+    assert_eq!(list_tasks(&database).await.unwrap().len(), 1);
+    assert!(list_deleted_tasks(&database).await.unwrap().is_empty());
+    assert_eq!(
+        list_visible_activity_events(&database).await.unwrap().len(),
+        3
+    );
 }

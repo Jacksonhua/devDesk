@@ -2,6 +2,8 @@
 
 0007 在 0006 的真实 Task 看板上加入可空优先级、可空本机日历截止日期、创建／编辑／清空、确定性排序与服务端严格校验。依据为 [PRD Tasks §5.4](../../DevDesk_Documentation/product/PRD.md)、[DATA_MODEL §2.6](../../DevDesk_Documentation/architecture/DATA_MODEL.md)、[ADR-0020](../../DevDesk_Documentation/adr/0020-task-due-date-is-calendar-date.md) 与 [ADR-0017](../../DevDesk_Documentation/adr/0017-task-lifecycle-and-atomic-activity.md)。0006 的看板、状态流转、原子 `TASK_*` 事件与 Project 归属语义保持不变。
 
+> 0008 后记：本文件保留 0007 当时的范围与「无逻辑删除／恢复」限制。0008 已加入可恢复的逻辑删除：`Task` DTO 新增可空 `deletedAt`；`list_tasks` 仍是默认 active-only 列表且排序规则不变，已删除 Task 由独立的 `list_deleted_tasks`（`deleted_at DESC, id ASC`）返回，恢复后按本文件的四级排序回到原位置。删除／恢复不改优先级、日期或完成时间，当前行为见 [task-soft-delete-0008.md](task-soft-delete-0008.md)。
+
 ## 1. 范围与边界
 
 交付：
