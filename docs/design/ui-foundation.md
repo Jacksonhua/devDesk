@@ -6,14 +6,14 @@
 
 - **唯一应用壳：** `apps/desktop/src/AppShell.tsx`。左侧是持久导航，右侧是 `Outlet`；不在业务页面内再造第二套侧栏、全局头部或独立主题。
 - **路由：** `apps/desktop/src/App.tsx` 用 `HashRouter` 承载，打包后的 Tauri 本地页面也稳定。`navigation.ts` 是路径、标签、图标、描述的单一注册表。
-- **真实数据边界：** Settings 诊断页调用 0001/0002 的真实 IPC；`/projects` 与 `/projects/:projectId` 已由 0003 接入真实 Projects 数据；`/tasks` 已由 0006 接入真实 Task 看板数据（另见第 11–13 节）；`/activity` 已由 0009 接入只读 Activity 时间线（第 14 节）；`/github` 已由 0024–0026 接入真实的 GitHub 连接、同步范围选择与仓库快照。仅 Overview、Agents 仍诚实显示“尚未接入”，不调用数据库、不展示假统计、不从 mock 初始化 UI。
-- **不是业务实现：** 这里不实现 Overview 聚合（0012）等；0003 的 Projects 内容渲染进这个壳并复用控件（见第 8 节），0006 的 Tasks 内容同样渲染进这个壳（第 11 节）。
+- **真实数据边界：** Settings 诊断页调用 0001/0002 的真实 IPC；`/projects` 与 `/projects/:projectId` 已由 0003 接入真实 Projects 数据；`/tasks` 已由 0006 接入真实 Task 看板数据（另见第 11–13 节）；`/activity` 已由 0009 接入只读 Activity 时间线（第 14 节）；`/github` 已由 0024–0026 接入真实的 GitHub 连接、同步范围选择与仓库快照；`/overview` 已由 0012 接入真实的 Project／Task／Activity 只读汇总与诚实的 GitHub／Agent 状态（第 16 节）。仅 Agents 仍诚实显示“尚未接入”，不调用数据库、不展示假统计、不从 mock 初始化 UI。
+- **不是业务实现：** 这里不实现来源聚合业务逻辑；0003 的 Projects 内容渲染进这个壳并复用控件（见第 8 节），0006 的 Tasks 内容同样渲染进这个壳（第 11 节），0012 的 Overview 聚合与页面见第 16 节。
 
 ## 2. 导航与窗口
 
 | 分组 | 路由 | 标签 | 图标（lucide-react） | 当前状态 |
 |---|---|---|---|---|
-| 工作台 | `#/overview` | Overview | `LayoutDashboard` | 未接入 |
+| 工作台 | `#/overview` | Overview | `LayoutDashboard` | 0012 真实页面：Project／Task／Activity 只读汇总、预留 Needs Attention 与诚实上游状态 |
 | 工作台 | `#/projects` | Projects | `FolderKanban` | 0003 真实页面：扫描本地 Git 工作副本、候选、显式确认、列表与详情 |
 | 工作台 | `#/tasks` | Tasks | `SquareCheckBig` | 0006 真实页面：个人 Task 看板、六状态自由流转、创建／编辑与原子 `TASK_*` 活动 |
 | 工作台 | `#/activity` | Activity | `Activity` | 0009 真实页面：只读证据时间线、本地日期范围、发生／确认时间与未知发生时间分区 |
@@ -159,3 +159,11 @@
 
 - `/activity` 仍是唯一 AppShell 内的 0009 只读页面，没有新增导航、路由、按钮、写 API、颜色、tokens、依赖或远程资源。真实 `GIT_COMMIT_CREATED` 事件由 0010 的 Git Source 刷新产生，0009 的通用卡片（标题、来源/原始类型、Project、发生/确认时间、回填徽标与说明）已能完整显示；仅 `pages/activityFormat.ts` 增加一个聚焦映射：`sourceType === 'GIT' && eventType === 'GIT_COMMIT_CREATED'` 时标题为 `提交「<存储主题>」`、详情为 `提交哈希 <sourceId 前 8 位>`（仅合法 40/64 位 hex 才生成，否则 detail 为 null）；空标题用 `（无标题）`，其余来源与其他 Git 事件类型保持原通用降级，Task / payload / 未知发生时间规则不变。
 - 回填提交显示「历史回填」及来源历史说明，按 committer `occurredAt` 的本地日期分桶，与 `collectedAt`（DevDesk 导入/确认时间）分列；真实新提交（`isBackfilled=false`）不显示历史徽标。Project 名称仍通过真实 `listProjects()` 解析（归档／缺失不隐藏），不显示原始 payload。无新组件或布局变更；完整 0010 语义见 [git-commit-history-0010.md](git-commit-history-0010.md)。
+
+## 16. 0012 补充：Overview 真实数据 Dashboard
+
+- `/overview` 不再渲染 `ModulePlaceholder`：`src/pages/OverviewPage.tsx` 在唯一 `AppShell`／既有导航内复用 `PageHeader`、`Button`、`StatePanel`、`StatusBadge` 与既有 tokens；`App.tsx` 的 `PLACEHOLDER_KEYS` 与 `navigation.ts` 的 `PlaceholderKey` 只剩 `agents`，导航入口未增删。没有新后端命令、迁移、写 API、依赖、远程资源或第二套壳。
+- 四块真实只读来源：`listProjects()`（仅已确认、活跃且至少一个可访问路径、且有真实证据的最近项目，按提交／活动／确认证据排序，最多 5 个；排除计数如实显示）、`listTasks()`（今日 = 本机日历日到期或创建，排除 `deletedAt`；状态分布覆盖全部未删除 Task 的六状态并显示 raw＋中文＋真实计数）、`listActivityEvents()`（复用 0009 的格式／比较器：已知与未知发生时间分开、最多 5＋3 条、按 id 去重、回填徽标与发生／确认分列保留）、`getGitHubConnection()`（真实连接状态；不虚构 PR／Issue 数量）。Agent 只用共享 `StatePanel kind="unavailable"` 说明“尚未接入 Agent 数据”；Needs Attention 仅是为 0013 预留的明确标注容器，不计算或显示任何条目／数量。
+- 每个来源是独立面板：挂载即 `Promise.allSettled` 读取；初始 loading／error＋“重试”用共享 `StatePanel`；刷新失败保留上次成功数据并显示页级与面板级 `role="alert"` 过期提示，不清空成 0／空状态；GitHub 状态失败只影响它自己的面板。页头“刷新 Overview”在读取中 disabled，完成后可再次手动刷新；“本次读取完成于 …”是 UI 读取时间，不是数据新鲜度；没有定时器或实时推送。
+- 语义：唯一 `h1`，各面板 `section[aria-labelledby]`（`region`）、面板 `h2`／列表 `h3`、具名列表与可访问状态文字；全部交互为原生按钮／真实 `href` 链接。新增 `.overview-*` 仅做布局；980px 以下单列，760px 以下沿用窄屏规则，420px 以下状态分布单列。
+- 完整定义、排序／截断规则、刷新与部分失败语义、测试与限制见 [overview-0012.md](overview-0012.md)；实现测试为 `overviewModel.test.ts`（20）、`Overview.test.tsx`（8）与更新后的 `App.navigation.test.tsx`（9）。
