@@ -18,7 +18,7 @@ started_at: 2026-12-19T05:17:03.471Z
 ## Acceptance criteria
 
 - [x] 项目详情区分显示“本地观察到的 remote URL”与用户确认的 ProjectRepo 关联，不把前者自动当后者。
-- [ ] 用户可确认多个 remote 候选、修正关联或解除关联；重复同一关联不产生重复记录，同一 Repo 可关联多个 Project。
+- [x] 用户可确认多个 remote 候选、修正关联或解除关联；重复同一关联不产生重复记录，同一 Repo 可关联多个 Project。
 - [ ] SSH／HTTPS 等 URL 规范化形式可用于提出候选，但提示这是候选证据；不从 URL 相同推导 Project 合并或远程对象身份。
 - [ ] 无 remote 或 remote 不可访问时能保持无关联，不报伪造关联；失败不删除现有 ProjectRepo。
 - [ ] 解除关联只删内部关联，不删除 Project、历史 Activity 或其他 Project 的关联。
