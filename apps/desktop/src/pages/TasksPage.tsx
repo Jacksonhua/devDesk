@@ -6,6 +6,7 @@ import {
   type DesktopApi,
   type Project,
   type Task,
+  type TaskPriority,
   type TaskStatus,
 } from '../api';
 import {
@@ -31,6 +32,9 @@ export const TASK_STATUSES: TaskStatus[] = [
   'CANCELLED',
 ];
 
+/** Allowed priority values in ascending weight order; the empty form value means unset. */
+export const TASK_PRIORITIES: TaskPriority[] = ['LOW', 'MEDIUM', 'HIGH', 'URGENT'];
+
 const STATUS_LABEL: Record<TaskStatus, string> = {
   BACKLOG: '待整理',
   TODO: '待办',
@@ -38,6 +42,21 @@ const STATUS_LABEL: Record<TaskStatus, string> = {
   REVIEW: '待评审',
   DONE: '已完成',
   CANCELLED: '已取消',
+};
+
+const PRIORITY_LABEL: Record<TaskPriority, string> = {
+  LOW: '低',
+  MEDIUM: '中',
+  HIGH: '高',
+  URGENT: '紧急',
+};
+
+/** Mirrors the server's documented weights; `null` (unset) is rank 0, below LOW. */
+const PRIORITY_RANK: Record<TaskPriority, number> = {
+  LOW: 1,
+  MEDIUM: 2,
+  HIGH: 3,
+  URGENT: 4,
 };
 
 function statusTone(status: TaskStatus): BadgeTone {
@@ -53,6 +72,16 @@ function projectLabel(project: Project): string {
 
 function sortTasks(tasks: Task[]): Task[] {
   return [...tasks].sort((a, b) => {
+    const rankA = a.priority === null ? 0 : PRIORITY_RANK[a.priority] ?? 0;
+    const rankB = b.priority === null ? 0 : PRIORITY_RANK[b.priority] ?? 0;
+    if (rankA !== rankB) return rankB - rankA;
+    // ISO YYYY-MM-DD strings sort chronologically as plain text; never construct a Date.
+    if (a.dueDate !== b.dueDate) {
+      if (a.dueDate === null) return 1;
+      if (b.dueDate === null) return -1;
+      if (a.dueDate < b.dueDate) return -1;
+      if (a.dueDate > b.dueDate) return 1;
+    }
     if (a.createdAt !== b.createdAt) return a.createdAt - b.createdAt;
     if (a.id < b.id) return -1;
     if (a.id > b.id) return 1;
@@ -66,9 +95,17 @@ interface TaskDraft {
   title: string;
   description: string;
   projectId: string;
+  priority: TaskPriority | '';
+  dueDate: string;
 }
 
-const EMPTY_DRAFT: TaskDraft = { title: '', description: '', projectId: '' };
+const EMPTY_DRAFT: TaskDraft = {
+  title: '',
+  description: '',
+  projectId: '',
+  priority: '',
+  dueDate: '',
+};
 
 function TaskCard({
   task,
@@ -108,9 +145,26 @@ function TaskCard({
         </StatusBadge>
       </div>
       {task.description && <p className="task-card-description">{task.description}</p>}
-      <p className="task-card-project">
+      <p className="task-card-meta-row">
         <span className="task-meta-label">Project</span>
-        <span className="task-card-project-value">{projectText}</span>
+        <span className="task-card-meta-value">{projectText}</span>
+      </p>
+      <p className="task-card-meta-row">
+        <span className="task-meta-label">优先级</span>
+        <span className="task-card-meta-value">
+          {task.priority ? `${task.priority} · ${PRIORITY_LABEL[task.priority]}` : '未设置'}
+        </span>
+      </p>
+      <p className="task-card-meta-row">
+        <span className="task-meta-label">截止日期</span>
+        {task.dueDate ? (
+          // Calendar date only: the stored YYYY-MM-DD text is displayed verbatim.
+          <time className="task-card-meta-value task-card-due-date" dateTime={task.dueDate}>
+            {task.dueDate}
+          </time>
+        ) : (
+          <span className="task-card-meta-value">未设置</span>
+        )}
       </p>
       {task.status === 'DONE' && task.completedAt !== null && (
         <p className="task-card-completed">
@@ -208,6 +262,9 @@ export default function TasksPage({ api = tauriApi }: { api?: DesktopApi }) {
       title: task.title,
       description: task.description ?? '',
       projectId: task.projectId ?? '',
+      priority: task.priority ?? '',
+      // The date string is copied verbatim: no Date parsing or timezone conversion.
+      dueDate: task.dueDate ?? '',
     });
     setFormError(null);
     setEditor({ mode: 'edit', taskId: task.id });
@@ -231,14 +288,23 @@ export default function TasksPage({ api = tauriApi }: { api?: DesktopApi }) {
     }
     const description = draft.description.trim() === '' ? null : draft.description;
     const projectId = draft.projectId === '' ? null : draft.projectId;
+    const priority = draft.priority === '' ? null : draft.priority;
+    const dueDate = draft.dueDate === '' ? null : draft.dueDate;
     setFormPending(true);
     setFormError(null);
     setNotice(null);
     try {
       const saved =
         editor.mode === 'create'
-          ? await api.createTask(title, description, projectId)
-          : await api.updateTask(editor.taskId, title, description, projectId);
+          ? await api.createTask(title, description, projectId, priority, dueDate)
+          : await api.updateTask(
+              editor.taskId,
+              title,
+              description,
+              projectId,
+              priority,
+              dueDate,
+            );
       setTasks((current) => {
         const list = current ?? [];
         return sortTasks(
@@ -296,7 +362,7 @@ export default function TasksPage({ api = tauriApi }: { api?: DesktopApi }) {
       <PageHeader
         eyebrow="WORKSPACE / TASKS"
         title="Tasks"
-        description="个人 Task 看板：六个状态固定展示、可自由流转。进入 DONE 记录完成时间，CANCELLED 不视为完成。"
+        description="个人 Task 看板：六个状态固定展示、可自由流转，列内按优先级与截止日期稳定排序。进入 DONE 记录完成时间，CANCELLED 不视为完成。"
         actions={
           <Button onClick={openCreate} disabled={!ready || busyTaskId !== null}>
             新建 Task
@@ -350,7 +416,8 @@ export default function TasksPage({ api = tauriApi }: { api?: DesktopApi }) {
               共 {tasks.length} 个 Task · 已完成 {completedTotal}
             </p>
             <p className="task-board-order">
-              列顺序只是建议：任何 Task 都可以通过卡片上的状态选择移动到任意状态，不依赖拖拽。
+              列内按 优先级（URGENT &gt; HIGH &gt; MEDIUM &gt; LOW &gt; 未设置）→ 截止日期（早→晚，未设置在后）→
+              创建时间 → ID 排序。列顺序只是建议：任何 Task 都可以通过卡片上的状态选择移动到任意状态，不依赖拖拽。
             </p>
           </div>
           <div
@@ -458,9 +525,52 @@ export default function TasksPage({ api = tauriApi }: { api?: DesktopApi }) {
                 <option value={draft.projectId}>未知 Project（保留当前关联）</option>
               )}
             </SelectField>
+            <div className="task-form-optional-grid">
+              <SelectField
+                label="优先级"
+                value={draft.priority}
+                onChange={(event) =>
+                  setDraft((current) => ({
+                    ...current,
+                    priority: event.target.value as TaskPriority | '',
+                  }))
+                }
+                disabled={formPending}
+                hint="可选。排序权重：URGENT > HIGH > MEDIUM > LOW > 未设置。"
+              >
+                <option value="">未设置</option>
+                {TASK_PRIORITIES.map((priority) => (
+                  <option key={priority} value={priority}>
+                    {priority} · {PRIORITY_LABEL[priority]}
+                  </option>
+                ))}
+              </SelectField>
+              <div className="task-form-date">
+                <TextField
+                  label="截止日期"
+                  type="date"
+                  value={draft.dueDate}
+                  onChange={(event) =>
+                    setDraft((current) => ({ ...current, dueDate: event.target.value }))
+                  }
+                  disabled={formPending}
+                  hint="可选。本机日历日期 YYYY-MM-DD（0001–9999），不含时刻。"
+                />
+                <Button
+                  variant="ghost"
+                  onClick={() =>
+                    setDraft((current) => ({ ...current, dueDate: '' }))
+                  }
+                  disabled={formPending || draft.dueDate === ''}
+                >
+                  清空日期
+                </Button>
+              </div>
+            </div>
             <p className="task-form-note">
-              一个 Task 最多直接归属一个 Project，可不关联。Task 是 DevDesk 本地工作项，不会根据 Session 或
-              PR 状态自动改变。
+              一个 Task 最多直接归属一个 Project，可不关联。优先级与截止日期可选且可清空；截止日期只表示本机日历日期，
+              不含时刻、不做时区换算，也不会发送提醒。Task 是 DevDesk 本地工作项，不会根据 Session 或 PR
+              状态自动改变。
             </p>
             {formError && (
               <p className="form-message is-error" role="alert">
