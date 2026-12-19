@@ -159,6 +159,8 @@ Task 当前状态表是事实源。Task Service 处理创建、状态变更、�
 
 鲜度纯粹比较“当前时间－最近一次成功确认时间”和来源声明的 TTL：无成功确认时为 `UNVERIFIED`；成功但未变化的扫描重置计时，不推进内容变化时间，也不生成活动事件。同步失败属于 Sync Result，本身不会立即把仍在 TTL 内的数据改为 `STALE`，到期后由时间与 TTL 判定；部分同步按实际覆盖范围／对象分别判断。V1 的刷新周期与 TTL 都是按来源声明的内部固定默认值，Settings 不暴露可编辑项；默认值在实现前以真实测量与测试校准，不直接把建议轮询间隔当阈值。
 
+**0011 实现：** 新增 `sources`、`source_sync_records`、`source_sync_coverage` 三张表。`sources` 以 `id` 为主键，并用 `(source_type, COALESCE(provider_key, ''))` 唯一索引保证每个采集身份一个实例；`enabled` 与六值 `health` 分列。每次同步及其全部 coverage 在同一事务写入；coverage 仅对实际刷新的 scope 写 `confirmed_at`，失败／未覆盖 scope 保留原因并继续使用历史成功确认。Git 以每个活跃 Git ProjectPath 为 scope，Project Scanner 以上次成功扫描根为当前 scope；Source 汇总鲜度取当前 scope 的最弱值。实现与内部默认 TTL 见 [Source 健康、同步结果、覆盖与鲜度（0011）](../../docs/design/sources-0011.md)。
+
 `Notification` 完全不属于 V1：不建立通知实体、通知表、通知中心或规则引擎。Dashboard 的被动 Needs Attention 是应用查询结果，每项带来源、原因和时间。通知只有作为独立后续项目重新决策后才进入范围。
 
 ## 3. 关系概览

@@ -195,6 +195,29 @@ fn extend_already_confirmed(
     }
 }
 
+/// Outcome of one path validation. The path availability and snapshot are
+/// already persisted; the outcome lets the caller attribute the observation to
+/// the Git Source's sync coverage without re-reading the database.
+#[derive(Debug, Clone)]
+pub(crate) struct PathValidationOutcome {
+    pub success: bool,
+    pub issue: Option<PathIssue>,
+}
+
+fn validation_success() -> PathValidationOutcome {
+    PathValidationOutcome {
+        success: true,
+        issue: None,
+    }
+}
+
+fn validation_failure(issue: PathIssue) -> PathValidationOutcome {
+    PathValidationOutcome {
+        success: false,
+        issue: Some(issue),
+    }
+}
+
 struct CandidateGroup {
     normalized_locator: String,
     locator_kind: RemoteLocatorKind,
@@ -309,95 +332,126 @@ fn enrich_projects(projects: Vec<Project>) -> Vec<Project> {
 ///   never touches the Git snapshot table, so no branch/commit/remote data is invented.
 ///
 /// Availability is an observation independent of the Project's ACTIVE/ARCHIVED intent.
-async fn validate_confirmed_path(
+pub(crate) async fn validate_confirmed_path(
     repository: &ProjectRepository<'_>,
     path: &ProjectPath,
     now: i64,
-) -> Result<(), ProjectError> {
+) -> Result<PathValidationOutcome, ProjectError> {
     match path.kind {
         ProjectPathKind::Git => match observe_worktree(Path::new(&path.root_path), now).await {
             Ok(observation) => {
                 let observed_hash = canonical_path_hash(&observation.canonical_root);
                 if observed_hash != path.canonical_path_hash {
                     // The stored ProjectPath is canonical and is not silently rewritten.
+                    let issue = identity_changed_issue(ProjectPathKind::Git);
                     repository
-                        .record_observation_failure(
-                            &path.id,
-                            now,
-                            &identity_changed_issue(ProjectPathKind::Git),
-                        )
+                        .record_observation_failure(&path.id, now, &issue)
                         .await?;
+                    Ok(validation_failure(issue))
                 } else {
                     repository
                         .record_observation_success(&path.id, now, &observation.snapshot)
                         .await?;
+                    Ok(validation_success())
                 }
             }
             Err(error) => {
                 // Keep the last good snapshot; availability and last_scanned_at record the
                 // failed read and its reason.
+                let issue = issue_from_error(&error);
                 repository
-                    .record_observation_failure(&path.id, now, &issue_from_error(&error))
+                    .record_observation_failure(&path.id, now, &issue)
                     .await?;
+                Ok(validation_failure(issue))
             }
         },
         ProjectPathKind::NonGit => match canonical_fs_path(Path::new(&path.root_path)) {
             Ok(canonical_root) => {
                 if canonical_path_hash(&canonical_root) != path.canonical_path_hash {
+                    let issue = identity_changed_issue(ProjectPathKind::NonGit);
                     repository
-                        .record_observation_failure(
-                            &path.id,
-                            now,
-                            &identity_changed_issue(ProjectPathKind::NonGit),
-                        )
+                        .record_observation_failure(&path.id, now, &issue)
                         .await?;
+                    Ok(validation_failure(issue))
                 } else {
                     match fs::metadata(&canonical_root) {
                         Ok(metadata) if metadata.is_dir() => {
                             repository
                                 .record_path_validation_success(&path.id, now)
                                 .await?;
+                            Ok(validation_success())
                         }
                         Ok(_) => {
+                            let issue = non_git_not_directory_issue();
                             repository
-                                .record_observation_failure(
-                                    &path.id,
-                                    now,
-                                    &non_git_not_directory_issue(),
-                                )
+                                .record_observation_failure(&path.id, now, &issue)
                                 .await?;
+                            Ok(validation_failure(issue))
                         }
                         Err(_) => {
+                            let issue = non_git_unavailable_issue();
                             repository
-                                .record_observation_failure(
-                                    &path.id,
-                                    now,
-                                    &non_git_unavailable_issue(),
-                                )
+                                .record_observation_failure(&path.id, now, &issue)
                                 .await?;
+                            Ok(validation_failure(issue))
                         }
                     }
                 }
             }
             Err(_) => {
+                let issue = non_git_unavailable_issue();
                 repository
-                    .record_observation_failure(&path.id, now, &non_git_unavailable_issue())
+                    .record_observation_failure(&path.id, now, &issue)
                     .await?;
+                Ok(validation_failure(issue))
             }
         },
     }
-    Ok(())
+}
+
+struct ScanExecution {
+    result: ScanResult,
+    git_validations: Vec<crate::sources::GitPathRefreshRecord>,
 }
 
 /// Scans a user-chosen directory for actual Git working copies. It never creates a
 /// Project and never deletes anything. Confirmed paths inside the scan scope are
 /// re-validated (success updates the observation, failure marks the path unavailable
 /// while preserving the snapshot); all other confirmed Projects are left untouched.
+///
+/// The successful result and its uncovered gaps are recorded against the unique
+/// Project Scanner Source. Confirmed Git paths re-observed during the scan are
+/// recorded as their own Git Source batch when at least one such path exists.
 pub async fn scan_directory(
     database: &Database,
     root: &str,
     now: i64,
 ) -> Result<ScanResult, ProjectError> {
+    match scan_directory_inner(database, root, now).await {
+        Ok(execution) => {
+            crate::sources::record_project_scanner_success(database, &execution.result, now)
+                .await?;
+            if !execution.git_validations.is_empty() {
+                crate::sources::record_git_path_refresh(database, &execution.git_validations, now)
+                    .await?;
+            }
+            Ok(execution.result)
+        }
+        Err(error) => {
+            // Best effort: a failed attempt is useful history, but recording it
+            // must not replace the real scan error returned to the caller.
+            let _ =
+                crate::sources::record_project_scanner_failure(database, root, &error, now).await;
+            Err(error)
+        }
+    }
+}
+
+async fn scan_directory_inner(
+    database: &Database,
+    root: &str,
+    now: i64,
+) -> Result<ScanExecution, ProjectError> {
     let trimmed = root.trim();
     if trimmed.is_empty() {
         return Err(ProjectError::new(
@@ -482,9 +536,20 @@ pub async fn scan_directory(
     // Re-validate every already-confirmed path in the scanned scope, including a path whose
     // directory was deleted (it is not discovered by the walk but is still verified so its
     // availability is honest). Failures never delete a Project/ProjectPath or snapshot.
+    let mut git_validations: Vec<crate::sources::GitPathRefreshRecord> = Vec::new();
     for confirmed in &confirmed_paths {
         if is_within_scan_root(&confirmed.path.root_path, &display_root) {
-            validate_confirmed_path(&repository, &confirmed.path, now).await?;
+            let outcome = validate_confirmed_path(&repository, &confirmed.path, now).await?;
+            if confirmed.path.kind == ProjectPathKind::Git {
+                git_validations.push(crate::sources::GitPathRefreshRecord {
+                    project_id: confirmed.project_id.clone(),
+                    project_name: confirmed.project_name.clone(),
+                    path_id: confirmed.path.id.clone(),
+                    root_path: confirmed.path.root_path.clone(),
+                    success: outcome.success,
+                    issue: outcome.issue,
+                });
+            }
         }
     }
 
@@ -536,13 +601,16 @@ pub async fn scan_directory(
     already_confirmed.sort_by(|left, right| left.root_path.cmp(&right.root_path));
     attach_shared_remote_hints(&mut candidates);
 
-    Ok(ScanResult {
-        scan_root: display_root,
-        scanned_at: now,
-        candidates,
-        already_confirmed,
-        warnings,
-        truncated,
+    Ok(ScanExecution {
+        result: ScanResult {
+            scan_root: display_root,
+            scanned_at: now,
+            candidates,
+            already_confirmed,
+            warnings,
+            truncated,
+        },
+        git_validations,
     })
 }
 
@@ -624,8 +692,22 @@ pub async fn refresh_project(
         .get_project(project_id)
         .await?
         .ok_or_else(not_found)?;
+    let mut git_validations = Vec::new();
     for path in &project.paths {
-        validate_confirmed_path(&repository, path, now).await?;
+        let outcome = validate_confirmed_path(&repository, path, now).await?;
+        if path.kind == ProjectPathKind::Git {
+            git_validations.push(crate::sources::GitPathRefreshRecord {
+                project_id: project.id.clone(),
+                project_name: project.name.clone(),
+                path_id: path.id.clone(),
+                root_path: path.root_path.clone(),
+                success: outcome.success,
+                issue: outcome.issue,
+            });
+        }
+    }
+    if !git_validations.is_empty() {
+        crate::sources::record_git_path_refresh(database, &git_validations, now).await?;
     }
     let refreshed = repository
         .get_project(project_id)

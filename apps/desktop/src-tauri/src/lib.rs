@@ -7,6 +7,8 @@ pub mod logging;
 pub mod project_repository;
 pub mod projects;
 pub mod repositories;
+pub mod source_repository;
+pub mod sources;
 pub mod startup;
 
 use std::sync::{RwLock, RwLockReadGuard};
@@ -130,6 +132,9 @@ pub fn run() {
             commands::add_non_git_project_root,
             commands::share_project_path,
             commands::remove_project_path,
+            commands::list_sources,
+            commands::set_source_enabled,
+            commands::refresh_source,
             commands::confirm_project_repo,
             commands::update_project_repo,
             commands::remove_project_repo

@@ -1414,15 +1414,15 @@ async fn version_2_database_upgrades_to_lifecycle_schema_and_preserves_projects_
         .expect("a version-2 database upgrades in place");
     let health = inspect_health(&upgraded).await.unwrap();
     assert_eq!(health.state, devdesk_lib::domain::HealthState::Ready);
-    assert_eq!(health.migration_version, 4);
-    assert_eq!(health.migrations.len(), 4);
+    assert_eq!(health.migration_version, 5);
+    assert_eq!(health.migrations.len(), 5);
     assert_eq!(
         health
             .migrations
             .iter()
             .map(|migration| migration.version)
             .collect::<Vec<_>>(),
-        vec![1, 2, 3, 4]
+        vec![1, 2, 3, 4, 5]
     );
     assert!(health.migrations.iter().all(|migration| migration.success));
 
@@ -1503,8 +1503,8 @@ async fn version_2_database_upgrades_to_lifecycle_schema_and_preserves_projects_
     upgraded.close().await;
     let reopened = initialize_database(app_data.path()).await.unwrap();
     let health = inspect_health(&reopened).await.unwrap();
-    assert_eq!(health.migration_version, 4);
-    assert_eq!(health.migrations.len(), 4);
+    assert_eq!(health.migration_version, 5);
+    assert_eq!(health.migrations.len(), 5);
     assert_eq!(list_persistence_checks(&reopened).await.unwrap().len(), 1);
     assert_eq!(table_count(&reopened, "projects").await, 1);
 }
@@ -1528,9 +1528,12 @@ async fn schema_contains_no_out_of_scope_future_entities() {
             "project_path_git_snapshots",
             "project_paths",
             "project_repos",
-            "projects"
+            "projects",
+            "source_sync_coverage",
+            "source_sync_records",
+            "sources"
         ],
-        "0005 adds only ProjectRepo (user-confirmed associations): still no GitHubRepo, Task, ActivityEvent, AgentSession or notification placeholders"
+        "0005 adds ProjectRepo and 0011 adds the three Source tables; still no GitHubRepo, Task, ActivityEvent, AgentSession or notification placeholders"
     );
     // Foreign keys stay enabled with the existing RESTRICT boundary: the schema has no
     // Project hard-delete cascade. (project_path_git_snapshots keeps its 0002 per-path
