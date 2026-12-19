@@ -15,6 +15,7 @@
 | [COLLECTOR_SPEC.md](DevDesk_Documentation/architecture/COLLECTOR_SPEC.md) | 统一采集器规范、调度、增量、幂等和故障处理 |
 | [AGENT_ADAPTER.md](DevDesk_Documentation/architecture/AGENT_ADAPTER.md) | Codex、Claude Code、OpenCode、DSH 适配规范 |
 | [GITHUB_INTEGRATION.md](DevDesk_Documentation/architecture/GITHUB_INTEGRATION.md) | GitHub 授权、只读同步、限流和同步策略 |
+| [docs/integrations/github-app-readonly-0023.md](docs/integrations/github-app-readonly-0023.md) | 0023 GitHub App 非秘密前置配置、最小只读权限依据与撤销／重新授权记录 |
 | [UI_UX_SPEC.md](DevDesk_Documentation/design/UI_UX_SPEC.md) | 页面结构、交互原则、状态展示和视觉方向 |
 | [DEVELOPMENT_PLAN.md](DevDesk_Documentation/development/DEVELOPMENT_PLAN.md) | MVP 阶段、工作项和验收标准 |
 | [issues/README.md](issues/README.md) | 本地工单索引：5 个里程碑、37 个任务（原 V1 35 项＋看板工作流 0036＋ UI 基座 0037）、类型与阻塞关系 |

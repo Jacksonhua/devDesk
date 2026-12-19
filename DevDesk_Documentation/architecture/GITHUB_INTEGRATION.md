@@ -10,7 +10,7 @@
 ## 2. 权限与授权
 
 - 仅支持 `github.com` 的单个已连接账号；使用 **GitHub App + device flow**，不以 OAuth App 宽泛 `repo` scope 或手填 PAT 作为默认路径（ADR-0018）。
-- App 只安装到用户明确选择的仓库，申请读取 Repo／PR／Issue 所需的最小只读权限；具体权限集合在 API 验证后锁定。App 权限而非 scopes 决定访问范围。
+- App 只安装到用户明确选择的仓库，申请读取 Repo／PR／Issue 所需的最小只读权限；0023 锁定的初始最小集合为 Repository permissions 的 Metadata、Pull requests、Issues Read-only，真实令牌的逐端点验证在 0024／0035 完成，见 [GitHub App 只读前置记录（0023）](../../docs/integrations/github-app-readonly-0023.md)。如实测需要额外权限，先回写说明并让用户确认，不能默默扩大权限。App 权限而非 scopes 决定访问范围。
 - 使用短时会过期的 user access token 与 refresh token；令牌只存操作系统安全凭据存储，数据库只保存凭据引用或授权元数据，不保存明文 Token。
 - 刷新令牌、撤销授权与清除本地凭据都是正常流程；授权失效时停止同步并提示用户重新授权，不无限重试。
 
