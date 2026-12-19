@@ -281,4 +281,100 @@ pub struct Project {
     pub created_at: i64,
     pub updated_at: i64,
     pub paths: Vec<ProjectPath>,
+    /// Active user-confirmed ProjectRepo associations. Never created by observation.
+    pub repos: Vec<ProjectRepo>,
+    /// Candidate associations derived on read from local Git snapshot remotes. Never
+    /// persisted and never an automatic association.
+    pub repo_candidates: Vec<ProjectRepoCandidate>,
+}
+
+/// How a normalized remote locator was classified for candidate grouping.
+///
+/// The classification is a local normalization hint only: it never proves reachability,
+/// provider ownership or external-repository identity.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RemoteLocatorKind {
+    /// A network remote URL form (scheme/host/port/user/.git/trailing slash normalized).
+    Network,
+    /// A `file://` URL or a local filesystem path remote (never contacted).
+    Local,
+    /// An unusual locator that could not be classified safely; kept as sanitized raw text.
+    Generic,
+}
+
+impl RemoteLocatorKind {
+    pub fn as_db_str(self) -> &'static str {
+        match self {
+            Self::Network => "NETWORK",
+            Self::Local => "LOCAL",
+            Self::Generic => "GENERIC",
+        }
+    }
+
+    pub fn from_db_str(value: &str) -> Option<Self> {
+        match value {
+            "NETWORK" => Some(Self::Network),
+            "LOCAL" => Some(Self::Local),
+            "GENERIC" => Some(Self::Generic),
+            _ => None,
+        }
+    }
+}
+
+/// A user-confirmed Project to remote-repository association (DATA_MODEL §2.3).
+///
+/// The row identity is `id` (internal UUID). `repo_url` / `normalized_repo_url` are
+/// user-confirmed locator metadata, not a stable external-repository identity. In this
+/// slice `provider` is `"local"` and `external_repo_id` is always `None`; a later explicit
+/// GitHubRepo match (0026/0027) may supply a verified external ID.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectRepo {
+    pub id: String,
+    pub project_id: String,
+    pub provider: String,
+    pub external_repo_id: Option<String>,
+    /// Which normalized candidate family this confirmed association was created from
+    /// (`network` / `local` / `generic`). Part of the candidate identity pair together
+    /// with `normalized_repo_url`; it is not an external provider identity.
+    pub locator_kind: RemoteLocatorKind,
+    /// User-confirmed current locator (display metadata only; credentials stripped).
+    pub repo_url: String,
+    /// Normalized locator used only for candidate matching and per-Project dedupe.
+    pub normalized_repo_url: String,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+/// One observed remote occurrence backing a candidate. It is read from a Git snapshot of
+/// a Git ProjectPath; a NonGit root never contributes evidence.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RepoEvidence {
+    pub project_path_id: String,
+    pub root_path: String,
+    pub remote_name: String,
+    /// The sanitized URL stored in the Git snapshot (credentials already removed).
+    pub observed_url: String,
+    pub redacted: bool,
+    /// Time of the snapshot this evidence comes from.
+    pub observed_at: i64,
+    /// False when the path is currently unavailable: the evidence is from the last
+    /// successful observation and must be presented as stale, not as current truth.
+    pub path_available: bool,
+}
+
+/// A suggestion derived on read from local remote evidence. Only an explicit confirmation
+/// by the user creates a ProjectRepo; a candidate stays unconfirmed until then.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectRepoCandidate {
+    /// Normalized candidate locator used only to group equivalent observations.
+    pub normalized_locator: String,
+    pub locator_kind: RemoteLocatorKind,
+    pub evidence: Vec<RepoEvidence>,
+    /// True when an active ProjectRepo of this Project already uses this normalized
+    /// locator. Matching by normalized URL is a hint, never an external identity.
+    pub confirmed: bool,
 }

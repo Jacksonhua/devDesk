@@ -2,6 +2,8 @@
 
 0004 在 [0003](projects-0003.md) 的扫描／候选／确认基础上，实现 ProjectPath 的完整生命周期：规范化真实身份与按 Project 去重、显式共享已登记根、Git worktree 顶层与非 Git 根、可访问性观察、归档／恢复，以及非破坏性的移除关联。依据：PRD Projects、[DATA_MODEL.md](../../DevDesk_Documentation/architecture/DATA_MODEL.md) §2.1–2.3、[ADR-0013](../../DevDesk_Documentation/adr/0013-non-destructive-project-merge.md)、[ADR-0014](../../DevDesk_Documentation/adr/0014-canonical-project-paths-and-availability.md)、[ADR-0015](../../DevDesk_Documentation/adr/0015-observed-remote-association-and-github-identity.md)。未修改 PRD/ADR。
 
+> **0005 后续：** ProjectRepo 的用户确认关联（从本地 remote 证据提出候选）已由 0005 实现，见 [project-repo-association-0005.md](project-repo-association-0005.md)。ProjectPath 模型、迁移 0003 与 0004 的语义未变；0005 新增迁移 0004 与 ProjectRepo 操作。远程同步仍未实现。
+
 **非目标（刻意没有实现）**：Project 合并／拆分及别名（ADR-0013 的合并/拆分流程属于 0014，本切片只遵守其非破坏性约束）；ProjectRepo 用户关联与 remote 同步（0005）；Task、ActivityEvent、AgentSession、GitHub 采集、通知、自动更新、云或分析；未来实体的占位表；任何 Project／Task／ActivityEvent 的物理删除、级联删除或清空历史入口；自动保留期清理；路径修复 UI（重新确认一致路径即可，不自动改写已确认根）。
 
 ## 1. 语义模型

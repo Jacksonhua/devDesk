@@ -122,3 +122,7 @@
 
 - `ProjectsPage` 的已确认区域增加 `显示项目` 筛选（`SelectField`，默认只显示活跃；可查看已归档／全部并带真实计数）；`ProjectDetailPage` 增加 `管理路径`（`添加路径…`／`共享已登记的路径…`）、`归档 Project`／`恢复为活跃 Project` 与每路径 `移除关联…`。这些确认弹窗全部复用 `Modal`、`Button`、`SelectField`、`TextField`、`StatePanel`、`StatusBadge` 与既有 tokens（实现位于 `pages/ProjectLifecycleModals.tsx`），没有新增设计系统；窄屏下筛选、弹窗操作与添加路径字段纵向堆叠。
 - `Modal` 补强键盘焦点：打开时记录打开前焦点并聚焦弹窗内首个可聚焦控件；Tab／Shift+Tab 在弹窗内循环；Escape／关闭后把焦点还给仍然存在的打开者。`role=dialog`、`aria-modal`、`aria-labelledby` 保持不变。完整语义、状态与边界见 [project-path-lifecycle-0004.md](project-path-lifecycle-0004.md)。
+
+## 10. 0005 补充：ProjectRepo 关联区块
+
+- `ProjectDetailPage` 新增 `ProjectRepoSection`（`pages/ProjectRepoSection.tsx`）：在唯一 AppShell 内用既有 `panel`、`StatusBadge`、`Button` 与 tokens 分区显示「已确认的 ProjectRepo 关联」与「remote 候选证据」，常驻 `远程同步未实现` 徽标；未确认候选的 `确认关联…`、已确认行的 `修正关联…`／`解除关联…` 分别打开 `pages/ProjectRepoModals.tsx` 中的确认／修正／解除弹窗（`Modal`、`SelectField`、`TextField`、`Button`、`StatusBadge`）。未新增导航、设计系统、远程资源或新色值；样式 `.project-repo-*` 仅布局，窄屏下卡片与操作按钮收敛／伸展。完整行为与测试见 [project-repo-association-0005.md](project-repo-association-0005.md)。

@@ -5,11 +5,15 @@ import { describe, expect, it, vi } from 'vitest';
 import { ApplicationRoutes } from './App';
 import type {
   AddProjectPathResult,
+  ConfirmProjectRepoResult,
   DesktopApi,
   GitSnapshot,
   Project,
   ProjectCandidate,
   ProjectPath,
+  ProjectRepo,
+  ProjectRepoCandidate,
+  RemoteLocatorKind,
   ScanResult,
 } from './api';
 
@@ -78,6 +82,48 @@ function makeProject(name = 'demo', overrides: Partial<Project> = {}): Project {
     createdAt: T0 - 10_000,
     updatedAt: T0,
     paths: [makePath(name)],
+    repos: [],
+    repoCandidates: [],
+    ...overrides,
+  };
+}
+
+function makeRepo(name = 'app', overrides: Partial<ProjectRepo> = {}): ProjectRepo {
+  const repoUrl = `example.com/team/${name}`;
+  return {
+    id: `repo-${name}`,
+    projectId: 'project-demo',
+    provider: 'local',
+    externalRepoId: null,
+    locatorKind: 'network',
+    repoUrl,
+    normalizedRepoUrl: repoUrl,
+    createdAt: T0 - 5_000,
+    updatedAt: T0 - 1_000,
+    ...overrides,
+  };
+}
+
+function makeRepoCandidate(
+  name = 'app',
+  overrides: Partial<ProjectRepoCandidate> = {},
+): ProjectRepoCandidate {
+  const locator = `example.com/team/${name}`;
+  return {
+    normalizedLocator: locator,
+    locatorKind: 'network',
+    confirmed: false,
+    evidence: [
+      {
+        projectPathId: 'path-demo',
+        rootPath: 'C:\\work\\demo',
+        remoteName: 'origin',
+        observedUrl: `https://${locator}.git`,
+        redacted: false,
+        observedAt: T0,
+        pathAvailable: true,
+      },
+    ],
     ...overrides,
   };
 }
@@ -112,6 +158,9 @@ function makeApi(overrides: Partial<DesktopApi> = {}): DesktopApi {
     addNonGitRootToProject: vi.fn(),
     shareProjectPath: vi.fn(),
     removeProjectPath: vi.fn(),
+    confirmProjectRepo: vi.fn(),
+    updateProjectRepo: vi.fn(),
+    removeProjectRepo: vi.fn(),
     ...overrides,
   };
 }
@@ -505,9 +554,11 @@ describe('Project detail', () => {
     expect(screen.getByTestId('path-last-verified').getAttribute('datetime')).toBe(
       new Date(T0).toISOString(),
     );
-    expect(screen.getByText('https://example.com/team/demo.git')).toBeTruthy();
-    expect(screen.getByText('origin')).toBeTruthy();
-    expect(screen.getByText(/不会据此创建 ProjectRepo 关联，也不会连接或同步 GitHub/)).toBeTruthy();
+    expect(screen.getAllByText('https://example.com/team/demo.git').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('origin').length).toBeGreaterThan(0);
+    expect(
+      screen.getByText(/不会自动创建 ProjectRepo 关联，也不会连接或同步 GitHub/),
+    ).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Projects' }).getAttribute('aria-current')).toBe('page');
     expect(api.listProjects).not.toHaveBeenCalled();
     expect(api.refreshProject).not.toHaveBeenCalled();
@@ -1170,5 +1221,762 @@ describe('Project lifecycle: archive, restore, paths and sharing', () => {
     expect(within(dialog).queryByLabelText('已登记的路径')).toBeNull();
     fireEvent.click(within(dialog).getByRole('button', { name: '取消' }));
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
+
+describe('ProjectRepo associations from local remote evidence', () => {
+  function repoFixture() {
+    const path = makePath('demo', {
+      id: 'path-demo',
+      snapshot: snapshot({
+        remotes: [
+          { name: 'origin', url: 'https://example.com/team/demo.git', redacted: false },
+          { name: 'upstream', url: 'git@example.com:team/demo.git', redacted: false },
+          { name: 'mirror', url: 'ssh://git@mirror.example.com/team/demo.git', redacted: false },
+        ],
+      }),
+    });
+    const appRepo = makeRepo('demo', {
+      id: 'repo-a',
+      projectId: 'project-demo',
+      repoUrl: 'example.com/team/demo',
+      normalizedRepoUrl: 'example.com/team/demo',
+    });
+    const toolsRepo = makeRepo('tools', {
+      id: 'repo-b',
+      projectId: 'project-demo',
+      repoUrl: 'https://other.example.com/team/tools.git',
+      normalizedRepoUrl: 'other.example.com/team/tools',
+      createdAt: T0 - 4_000,
+      updatedAt: T0 - 2_000,
+    });
+    const demoCandidate: ProjectRepoCandidate = {
+      normalizedLocator: 'example.com/team/demo',
+      locatorKind: 'network',
+      confirmed: true,
+      evidence: [
+        {
+          projectPathId: path.id,
+          rootPath: path.rootPath,
+          remoteName: 'origin',
+          observedUrl: 'https://example.com/team/demo.git',
+          redacted: false,
+          observedAt: T0,
+          pathAvailable: true,
+        },
+        {
+          projectPathId: path.id,
+          rootPath: path.rootPath,
+          remoteName: 'upstream',
+          observedUrl: 'git@example.com:team/demo.git',
+          redacted: false,
+          observedAt: T0,
+          pathAvailable: true,
+        },
+      ],
+    };
+    const mirrorCandidate: ProjectRepoCandidate = {
+      normalizedLocator: 'mirror.example.com/team/demo',
+      locatorKind: 'network',
+      confirmed: false,
+      evidence: [
+        {
+          projectPathId: path.id,
+          rootPath: path.rootPath,
+          remoteName: 'mirror',
+          observedUrl: 'ssh://git@mirror.example.com/team/demo.git',
+          redacted: false,
+          observedAt: T0,
+          pathAvailable: true,
+        },
+      ],
+    };
+    return {
+      path,
+      appRepo,
+      toolsRepo,
+      project: makeProject('demo', {
+        paths: [path],
+        repos: [appRepo, toolsRepo],
+        repoCandidates: [demoCandidate, mirrorCandidate],
+      }),
+    };
+  }
+
+  it('keeps observed remotes as evidence until the user explicitly confirms a candidate', async () => {
+    const candidate = makeRepoCandidate('demo');
+    const repo = makeRepo('demo', { projectId: 'project-demo' });
+    const before = makeProject('demo', { repoCandidates: [candidate] });
+    const after = makeProject('demo', {
+      updatedAt: T0 + 1_000,
+      repos: [repo],
+      repoCandidates: [{ ...candidate, confirmed: true }],
+    });
+    const pending = deferred<ConfirmProjectRepoResult>();
+    const confirmProjectRepo = vi.fn().mockReturnValue(pending.promise);
+    const api = makeApi({
+      getProject: vi.fn().mockResolvedValue(before),
+      confirmProjectRepo,
+    });
+    renderAt('/projects/project-demo', api);
+    await screen.findByRole('heading', { level: 1, name: 'demo' });
+
+    const section = screen.getByRole('region', { name: 'ProjectRepo 关联' });
+    expect(within(section).getByText('远程同步未实现')).toBeTruthy();
+    expect(within(section).getByText(/远程同步（包括 GitHub API）尚未实现/)).toBeTruthy();
+    expect(within(section).getByText('尚未确认任何 ProjectRepo 关联。')).toBeTruthy();
+
+    const candidateCard = within(section).getByRole('listitem', {
+      name: 'remote 候选 网络地址 example.com/team/demo',
+    });
+    expect(within(candidateCard).getByText('候选 · 未确认')).toBeTruthy();
+    expect(within(candidateCard).getByText('网络地址')).toBeTruthy();
+    expect(within(candidateCard).getByText('example.com/team/demo')).toBeTruthy();
+    expect(within(candidateCard).getByText('https://example.com/team/demo.git')).toBeTruthy();
+    expect(within(candidateCard).getByText(/remote origin/)).toBeTruthy();
+    expect(within(candidateCard).getByText('C:\\work\\demo')).toBeTruthy();
+    expect(
+      within(candidateCard).getByTestId('repo-evidence-observed-at').getAttribute('datetime'),
+    ).toBe(new Date(T0).toISOString());
+    expect(confirmProjectRepo).not.toHaveBeenCalled();
+    expect(within(section).queryByText('已确认关联')).toBeNull();
+    expect(within(section).queryByText('已确认')).toBeNull();
+
+    fireEvent.click(
+      within(candidateCard).getByRole('button', {
+        name: '确认 remote 候选 网络地址 example.com/team/demo',
+      }),
+    );
+    const dialog = screen.getByRole('dialog', { name: '确认 ProjectRepo 关联？' });
+    expect(within(dialog).getByText('example.com/team/demo')).toBeTruthy();
+    expect(within(dialog).getByText(/只会创建 DevDesk 内部的 ProjectRepo 关联/)).toBeTruthy();
+    expect(within(dialog).getByText(/不会访问、同步或修改任何远程仓库/)).toBeTruthy();
+    expect(confirmProjectRepo).not.toHaveBeenCalled();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: '确认 ProjectRepo 关联' }));
+    expect(confirmProjectRepo).toHaveBeenCalledWith('project-demo', 'network', 'example.com/team/demo');
+    const confirming = within(dialog).getByRole('button', { name: '正在确认…' });
+    expect((confirming as HTMLButtonElement).disabled).toBe(true);
+
+    await act(async () => {
+      pending.resolve({ project: after, repo, created: true });
+    });
+    expect(await screen.findByText(/已确认 ProjectRepo 关联/)).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    const confirmedItem = within(section).getByRole('listitem', {
+      name: '已确认 ProjectRepo 关联 网络地址 example.com/team/demo',
+    });
+    expect(within(confirmedItem).getByText('已确认')).toBeTruthy();
+    expect(within(confirmedItem).getByText('本地确认')).toBeTruthy();
+    expect(within(section).getAllByText('已确认关联')).toHaveLength(1);
+    expect(
+      within(section).queryByRole('button', {
+        name: '确认 remote 候选 网络地址 example.com/team/demo',
+      }),
+    ).toBeNull();
+    // The evidence is still displayed next to the now-confirmed association.
+    expect(within(section).getByText('https://example.com/team/demo.git')).toBeTruthy();
+    expect(api.getProject).toHaveBeenCalledTimes(1);
+  });
+
+  it('lists multiple remotes and treats a candidate already confirmed by normalized form as confirmed', async () => {
+    const app = makeRepo('app', { id: 'repo-app' });
+    const docs = makeRepo('docs', { id: 'repo-docs' });
+    const appCandidate = makeRepoCandidate('app', { confirmed: true });
+    const docsCandidate = makeRepoCandidate('docs', {
+      evidence: [
+        {
+          projectPathId: 'path-demo',
+          rootPath: 'C:\\work\\demo',
+          remoteName: 'upstream',
+          observedUrl: 'git@example.com:team/docs.git',
+          redacted: false,
+          observedAt: T0,
+          pathAvailable: true,
+        },
+      ],
+    });
+    const before = makeProject('demo', {
+      repos: [app],
+      repoCandidates: [appCandidate, docsCandidate],
+    });
+    const after = makeProject('demo', {
+      updatedAt: T0 + 2_000,
+      repos: [app, docs],
+      repoCandidates: [appCandidate, { ...docsCandidate, confirmed: true }],
+    });
+    const confirmProjectRepo = vi
+      .fn()
+      .mockResolvedValue({ project: after, repo: docs, created: true });
+    const api = makeApi({
+      getProject: vi.fn().mockResolvedValue(before),
+      confirmProjectRepo,
+    });
+    renderAt('/projects/project-demo', api);
+    await screen.findByRole('heading', { level: 1, name: 'demo' });
+
+    const section = screen.getByRole('region', { name: 'ProjectRepo 关联' });
+    expect(within(section).getAllByRole('listitem', { name: /^已确认 ProjectRepo 关联 / })).toHaveLength(1);
+    expect(within(section).getAllByText('已确认关联')).toHaveLength(1);
+    expect(
+      within(section).queryByRole('button', { name: '确认 remote 候选 网络地址 example.com/team/app' }),
+    ).toBeNull();
+
+    const docsCard = within(section).getByRole('listitem', {
+      name: 'remote 候选 网络地址 example.com/team/docs',
+    });
+    expect(within(docsCard).getByText('候选 · 未确认')).toBeTruthy();
+    expect(within(docsCard).getByText('git@example.com:team/docs.git')).toBeTruthy();
+    fireEvent.click(
+      within(docsCard).getByRole('button', { name: '确认 remote 候选 网络地址 example.com/team/docs' }),
+    );
+    fireEvent.click(
+      within(screen.getByRole('dialog', { name: '确认 ProjectRepo 关联？' })).getByRole('button', {
+        name: '确认 ProjectRepo 关联',
+      }),
+    );
+    expect(await screen.findByText(/已确认 ProjectRepo 关联/)).toBeTruthy();
+    expect(confirmProjectRepo).toHaveBeenCalledWith('project-demo', 'network', 'example.com/team/docs');
+    expect(within(section).getAllByRole('listitem', { name: /^已确认 ProjectRepo 关联 / })).toHaveLength(2);
+    expect(within(section).getAllByText('已确认关联')).toHaveLength(2);
+    expect(within(section).queryByRole('button', { name: /^确认 remote 候选/ })).toBeNull();
+  });
+
+  it('does not pretend a duplicate confirmation created a new association', async () => {
+    const candidate = makeRepoCandidate('demo');
+    const repo = makeRepo('demo', { id: 'repo-demo', projectId: 'project-demo' });
+    const before = makeProject('demo', { repoCandidates: [candidate] });
+    const after = makeProject('demo', {
+      repos: [repo],
+      repoCandidates: [{ ...candidate, confirmed: true }],
+    });
+    const confirmProjectRepo = vi
+      .fn()
+      .mockResolvedValue({ project: after, repo, created: false });
+    const api = makeApi({
+      getProject: vi.fn().mockResolvedValue(before),
+      confirmProjectRepo,
+    });
+    renderAt('/projects/project-demo', api);
+    await screen.findByRole('heading', { level: 1, name: 'demo' });
+    const section = screen.getByRole('region', { name: 'ProjectRepo 关联' });
+    fireEvent.click(
+      within(section).getByRole('button', { name: '确认 remote 候选 网络地址 example.com/team/demo' }),
+    );
+    fireEvent.click(
+      within(screen.getByRole('dialog', { name: '确认 ProjectRepo 关联？' })).getByRole('button', {
+        name: '确认 ProjectRepo 关联',
+      }),
+    );
+    expect(
+      await screen.findByText('这个 Project 已经确认过相同的规范化地址；未重复创建关联。'),
+    ).toBeTruthy();
+    expect(within(section).getAllByRole('listitem', { name: /^已确认 ProjectRepo 关联 / })).toHaveLength(1);
+    expect(within(section).getAllByText('已确认关联')).toHaveLength(1);
+  });
+
+  it('keeps the confirmation dialog open with a real error and can retry', async () => {
+    const candidate = makeRepoCandidate('demo');
+    const repo = makeRepo('demo', { id: 'repo-demo', projectId: 'project-demo' });
+    const before = makeProject('demo', { repoCandidates: [candidate] });
+    const after = makeProject('demo', {
+      repos: [repo],
+      repoCandidates: [{ ...candidate, confirmed: true }],
+    });
+    const confirmProjectRepo = vi
+      .fn()
+      .mockRejectedValueOnce({
+        code: 'database-error',
+        message: '本地 Project 数据读取或保存失败，请重试。',
+      })
+      .mockResolvedValueOnce({ project: after, repo, created: true });
+    const api = makeApi({
+      getProject: vi.fn().mockResolvedValue(before),
+      confirmProjectRepo,
+    });
+    renderAt('/projects/project-demo', api);
+    await screen.findByRole('heading', { level: 1, name: 'demo' });
+    const section = screen.getByRole('region', { name: 'ProjectRepo 关联' });
+    fireEvent.click(
+      within(section).getByRole('button', { name: '确认 remote 候选 网络地址 example.com/team/demo' }),
+    );
+    const dialog = screen.getByRole('dialog', { name: '确认 ProjectRepo 关联？' });
+    fireEvent.click(within(dialog).getByRole('button', { name: '确认 ProjectRepo 关联' }));
+    expect(await within(dialog).findByRole('alert')).toBeTruthy();
+    expect(within(dialog).getByText('本地 Project 数据读取或保存失败，请重试。')).toBeTruthy();
+    expect(screen.getByRole('dialog', { name: '确认 ProjectRepo 关联？' })).toBeTruthy();
+    expect(within(section).getByText('尚未确认任何 ProjectRepo 关联。')).toBeTruthy();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: '确认 ProjectRepo 关联' }));
+    expect(await screen.findByText(/已确认 ProjectRepo 关联/)).toBeTruthy();
+    expect(confirmProjectRepo).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('corrects an association by choosing observed evidence or editing it explicitly, keeping the row identity', async () => {
+    const { appRepo, toolsRepo, project } = repoFixture();
+    const updatedRepo = {
+      ...appRepo,
+      repoUrl: 'ssh://mirror.example.com/team/demo.git',
+      normalizedRepoUrl: 'mirror.example.com/team/demo',
+      updatedAt: T0 + 3_000,
+    };
+    const after: Project = {
+      ...project,
+      updatedAt: T0 + 3_000,
+      repos: [updatedRepo, toolsRepo],
+      repoCandidates: project.repoCandidates.map((candidate) => ({
+        ...candidate,
+        confirmed: candidate.normalizedLocator === 'mirror.example.com/team/demo',
+      })),
+    };
+    const updateProjectRepo = vi.fn().mockResolvedValue(after);
+    const api = makeApi({
+      getProject: vi.fn().mockResolvedValue(project),
+      updateProjectRepo,
+    });
+    renderAt('/projects/project-demo', api);
+    await screen.findByRole('heading', { level: 1, name: 'demo' });
+    const section = screen.getByRole('region', { name: 'ProjectRepo 关联' });
+    expect(within(section).getAllByRole('listitem', { name: /^已确认 ProjectRepo 关联 / })).toHaveLength(2);
+
+    fireEvent.click(
+      within(section).getByRole('button', { name: '修正 ProjectRepo 关联：网络地址 example.com/team/demo' }),
+    );
+    let dialog = screen.getByRole('dialog', { name: '修正 ProjectRepo 关联' });
+    const field = within(dialog).getByLabelText('ProjectRepo 当前显示地址') as HTMLInputElement;
+    expect(field.value).toBe('example.com/team/demo');
+    const select = within(dialog).getByLabelText('从已观察到的 remote 地址中选择') as HTMLSelectElement;
+    const optionValues = Array.from(select.options).map((option) => option.value);
+    expect(optionValues).toEqual(
+      expect.arrayContaining([
+        'https://example.com/team/demo.git',
+        'git@example.com:team/demo.git',
+        'ssh://git@mirror.example.com/team/demo.git',
+      ]),
+    );
+    fireEvent.change(select, {
+      target: { value: 'ssh://git@mirror.example.com/team/demo.git' },
+    });
+    expect(field.value).toBe('ssh://git@mirror.example.com/team/demo.git');
+    fireEvent.change(field, { target: { value: 'https://mirror.example.com/team/demo.git' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: '保存修正' }));
+    expect(updateProjectRepo).toHaveBeenCalledWith(
+      'project-demo',
+      'repo-a',
+      'https://mirror.example.com/team/demo.git',
+    );
+    expect(await screen.findByText(/已修正 ProjectRepo 关联/)).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(within(section).getAllByRole('listitem', { name: /^已确认 ProjectRepo 关联 / })).toHaveLength(2);
+    expect(
+      within(section).getByRole('listitem', {
+        name: '已确认 ProjectRepo 关联 网络地址 ssh://mirror.example.com/team/demo.git',
+      }),
+    ).toBeTruthy();
+    expect(
+      within(section).getByRole('listitem', {
+        name: '已确认 ProjectRepo 关联 网络地址 https://other.example.com/team/tools.git',
+      }),
+    ).toBeTruthy();
+    expect(within(section).getAllByText('已确认关联')).toHaveLength(1);
+    expect(within(section).getAllByText('C:\\work\\demo').length).toBeGreaterThan(0);
+
+    // Empty explicit edit is rejected before any write; the dialog still lets the user cancel.
+    fireEvent.click(
+      within(section).getByRole('button', {
+        name: '修正 ProjectRepo 关联：网络地址 ssh://mirror.example.com/team/demo.git',
+      }),
+    );
+    dialog = screen.getByRole('dialog', { name: '修正 ProjectRepo 关联' });
+    fireEvent.change(within(dialog).getByLabelText('ProjectRepo 当前显示地址'), {
+      target: { value: '   ' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: '保存修正' }));
+    expect(within(dialog).getByRole('alert').textContent).toContain(
+      '请输入或选择一个 remote 地址。',
+    );
+    expect(updateProjectRepo).toHaveBeenCalledTimes(1);
+    fireEvent.click(within(dialog).getByRole('button', { name: '取消' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('shows a duplicate-locator error in the correction dialog without changing the association', async () => {
+    const { project } = repoFixture();
+    const updateProjectRepo = vi.fn().mockRejectedValue({
+      code: 'project-repo-exists',
+      message: '这个 Project 已经确认过相同规范化地址的 ProjectRepo 关联；请先修正或解除已有那条关联。',
+    });
+    const api = makeApi({
+      getProject: vi.fn().mockResolvedValue(project),
+      updateProjectRepo,
+    });
+    renderAt('/projects/project-demo', api);
+    await screen.findByRole('heading', { level: 1, name: 'demo' });
+    const section = screen.getByRole('region', { name: 'ProjectRepo 关联' });
+    fireEvent.click(
+      within(section).getByRole('button', { name: '修正 ProjectRepo 关联：网络地址 example.com/team/demo' }),
+    );
+    const dialog = screen.getByRole('dialog', { name: '修正 ProjectRepo 关联' });
+    const field = within(dialog).getByLabelText('ProjectRepo 当前显示地址') as HTMLInputElement;
+    fireEvent.change(field, { target: { value: 'https://example.com/team/tools.git' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: '保存修正' }));
+    expect(await within(dialog).findByRole('alert')).toBeTruthy();
+    expect(
+      within(dialog).getByText(
+        '这个 Project 已经确认过相同规范化地址的 ProjectRepo 关联；请先修正或解除已有那条关联。',
+      ),
+    ).toBeTruthy();
+    expect(field.value).toBe('https://example.com/team/tools.git');
+    expect(screen.getByRole('dialog', { name: '修正 ProjectRepo 关联' })).toBeTruthy();
+    expect(within(section).getAllByText('example.com/team/demo').length).toBeGreaterThan(0);
+    expect(within(section).queryByText('https://example.com/team/tools.git')).toBeNull();
+    expect(within(section).getAllByRole('listitem', { name: /^已确认 ProjectRepo 关联 / })).toHaveLength(2);
+    expect(updateProjectRepo).toHaveBeenCalledTimes(1);
+  });
+
+  it('unlinks only the selected association after explicit confirmation, even for an archived Project', async () => {
+    const { toolsRepo, project } = repoFixture();
+    const archived: Project = { ...project, status: 'archived' };
+    const pending = deferred<Project>();
+    const removeProjectRepo = vi.fn().mockReturnValue(pending.promise);
+    const api = makeApi({
+      getProject: vi.fn().mockResolvedValue(archived),
+      removeProjectRepo,
+    });
+    renderAt('/projects/project-demo', api);
+    await screen.findByRole('heading', { level: 1, name: 'demo' });
+    expect(screen.getByText('已确认 · ARCHIVED')).toBeTruthy();
+    const section = screen.getByRole('region', { name: 'ProjectRepo 关联' });
+    const removeButton = within(section).getByRole('button', {
+      name: '解除 ProjectRepo 关联：网络地址 example.com/team/demo',
+    });
+    expect((removeButton as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(removeButton);
+    let dialog = screen.getByRole('dialog', { name: '解除 ProjectRepo 关联？' });
+    expect(
+      within(dialog).getByText(/只解除这个 Project 与下面地址之间的内部关联/),
+    ).toBeTruthy();
+    expect(
+      within(dialog).getByText(/不会删除 Project、ProjectPath、Git 快照或其他 ProjectRepo 关联/),
+    ).toBeTruthy();
+    expect(within(dialog).getByText('example.com/team/demo')).toBeTruthy();
+    expect(removeProjectRepo).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole('button', { name: '取消' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(removeProjectRepo).not.toHaveBeenCalled();
+
+    fireEvent.click(removeButton);
+    dialog = screen.getByRole('dialog', { name: '解除 ProjectRepo 关联？' });
+    fireEvent.click(within(dialog).getByRole('button', { name: '确认解除关联' }));
+    expect(removeProjectRepo).toHaveBeenCalledWith('project-demo', 'repo-a');
+    expect(within(dialog).getByRole('button', { name: '正在解除…' })).toBeTruthy();
+
+    const after: Project = {
+      ...archived,
+      updatedAt: T0 + 4_000,
+      repos: [toolsRepo],
+      repoCandidates: archived.repoCandidates.map((candidate) =>
+        candidate.normalizedLocator === 'example.com/team/demo'
+          ? { ...candidate, confirmed: false }
+          : candidate,
+      ),
+    };
+    await act(async () => {
+      pending.resolve(after);
+    });
+    expect(
+      await screen.findByText(
+        '已解除 ProjectRepo 关联。Project、ProjectPath、快照与其他关联仍保留。',
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(within(section).getAllByRole('listitem', { name: /^已确认 ProjectRepo 关联 / })).toHaveLength(1);
+    expect(
+      within(section).getByRole('listitem', {
+        name: '已确认 ProjectRepo 关联 网络地址 https://other.example.com/team/tools.git',
+      }),
+    ).toBeTruthy();
+    expect(screen.getByText('已确认 · ARCHIVED')).toBeTruthy();
+    expect(within(section).getAllByText('C:\\work\\demo').length).toBeGreaterThan(0);
+    expect(
+      within(section).getByRole('listitem', { name: 'remote 候选 网络地址 example.com/team/demo' }),
+    ).toBeTruthy();
+    expect(within(section).getAllByText('候选 · 未确认')).toHaveLength(2);
+  });
+
+  it('keeps the unlink dialog and all associations when removal fails', async () => {
+    const { project } = repoFixture();
+    const removeProjectRepo = vi.fn().mockRejectedValue({
+      code: 'database-error',
+      message: '本地 Project 数据读取或保存失败，请重试。',
+    });
+    const api = makeApi({
+      getProject: vi.fn().mockResolvedValue(project),
+      removeProjectRepo,
+    });
+    renderAt('/projects/project-demo', api);
+    await screen.findByRole('heading', { level: 1, name: 'demo' });
+    const section = screen.getByRole('region', { name: 'ProjectRepo 关联' });
+    fireEvent.click(
+      within(section).getByRole('button', { name: '解除 ProjectRepo 关联：网络地址 example.com/team/demo' }),
+    );
+    const dialog = screen.getByRole('dialog', { name: '解除 ProjectRepo 关联？' });
+    fireEvent.click(within(dialog).getByRole('button', { name: '确认解除关联' }));
+    expect(await within(dialog).findByRole('alert')).toBeTruthy();
+    expect(within(dialog).getByText('本地 Project 数据读取或保存失败，请重试。')).toBeTruthy();
+    expect(screen.getByRole('dialog', { name: '解除 ProjectRepo 关联？' })).toBeTruthy();
+    expect(within(section).getAllByRole('listitem', { name: /^已确认 ProjectRepo 关联 / })).toHaveLength(2);
+    expect(removeProjectRepo).toHaveBeenCalledTimes(1);
+    fireEvent.click(within(dialog).getByRole('button', { name: '取消' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('marks evidence from an unavailable path as stale and shows redaction honestly', async () => {
+    const stale = makeProject('stale', {
+      paths: [
+        makePath('stale', {
+          id: 'path-stale',
+          availability: 'unavailable',
+          availabilityIssue: {
+            code: 'worktree-unavailable',
+            message: '工作副本目录不存在或当前不可访问。',
+          },
+          snapshot: snapshot({
+            observedAt: T0 - 9_000,
+            remotes: [
+              { name: 'origin', url: 'https://example.com/team/stale.git', redacted: true },
+            ],
+          }),
+        }),
+        makePath('stale', {
+          id: 'path-plain',
+          kind: 'nonGit',
+          isPrimary: false,
+          rootPath: 'C:\\work\\plain',
+          snapshot: null,
+        }),
+      ],
+      repoCandidates: [
+        {
+          normalizedLocator: 'example.com/team/stale',
+          locatorKind: 'network',
+          confirmed: false,
+          evidence: [
+            {
+              projectPathId: 'path-stale',
+              rootPath: 'C:\\work\\stale',
+              remoteName: 'origin',
+              observedUrl: 'https://example.com/team/stale.git',
+              redacted: true,
+              observedAt: T0 - 9_000,
+              pathAvailable: false,
+            },
+          ],
+        },
+      ],
+    });
+    const api = makeApi({ getProject: vi.fn().mockResolvedValue(stale) });
+    renderAt('/projects/project-stale', api);
+    await screen.findByRole('heading', { level: 1, name: 'stale' });
+    const section = screen.getByRole('region', { name: 'ProjectRepo 关联' });
+    const card = within(section).getByRole('listitem', {
+      name: 'remote 候选 网络地址 example.com/team/stale',
+    });
+    expect(within(card).getByText('候选 · 未确认')).toBeTruthy();
+    expect(within(card).getByText('上次成功观察 · 路径当前不可访问')).toBeTruthy();
+    expect(within(card).getByText('（已移除 URL 中的凭据）')).toBeTruthy();
+    expect(
+      within(card).getByTestId('repo-evidence-observed-at').getAttribute('datetime'),
+    ).toBe(new Date(T0 - 9_000).toISOString());
+    expect(within(card).queryByText('当前可用')).toBeNull();
+    expect(
+      within(card).getByRole('button', { name: '确认 remote 候选 网络地址 example.com/team/stale' }),
+    ).toBeTruthy();
+    expect(api.confirmProjectRepo).not.toHaveBeenCalled();
+    expect(within(section).getByText('尚未确认任何 ProjectRepo 关联。')).toBeTruthy();
+  });
+
+  it('never fabricates candidates or associations for non-Git roots', async () => {
+    const plain = makeProject('plain', {
+      paths: [
+        makePath('plain', {
+          id: 'path-plain-only',
+          kind: 'nonGit',
+          snapshot: null,
+          rootPath: 'C:\\work\\only-plain',
+        }),
+      ],
+      repos: [],
+      repoCandidates: [],
+    });
+    const plainApi = makeApi({ getProject: vi.fn().mockResolvedValue(plain) });
+    renderAt('/projects/project-plain', plainApi);
+    await screen.findByRole('heading', { level: 1, name: 'plain' });
+    const section = screen.getByRole('region', { name: 'ProjectRepo 关联' });
+    expect(within(section).getByText('尚未确认任何 ProjectRepo 关联。')).toBeTruthy();
+    expect(within(section).getByText(/没有 remote 候选/)).toBeTruthy();
+    expect(within(section).queryByRole('button', { name: /^确认 remote 候选/ })).toBeNull();
+    expect(within(section).queryByRole('listitem', { name: /^已确认 ProjectRepo 关联/ })).toBeNull();
+    expect(within(section).queryByRole('listitem', { name: /^remote 候选/ })).toBeNull();
+    expect(plainApi.confirmProjectRepo).not.toHaveBeenCalled();
+  });
+
+  it('sends the exact candidate identity picked and keeps collision-prone candidates separate', async () => {
+    const evidence = (
+      projectPathId: string,
+      rootPath: string,
+      remoteName: string,
+      observedUrl: string,
+    ) => ({
+      projectPathId,
+      rootPath,
+      remoteName,
+      observedUrl,
+      redacted: false,
+      observedAt: T0,
+      pathAvailable: true,
+    });
+    // A (explicit port in an ssh:// URL) and C (SCP-like URL whose path starts with
+    // "2222/") normalize to different strings. Re-normalizing A's already-normalized
+    // locator used to parse it as SCP-like and match C instead.
+    const sshPort = makeRepoCandidate('ssh-port', {
+      normalizedLocator: 'example.com:2222/team/mirror',
+      locatorKind: 'network',
+      evidence: [
+        evidence(
+          'path-ssh',
+          'C:\\work\\ssh',
+          'ssh_port',
+          'ssh://git@example.com:2222/team/mirror.git',
+        ),
+      ],
+    });
+    const scpPort = makeRepoCandidate('scp-port', {
+      normalizedLocator: 'example.com/2222/team/mirror',
+      locatorKind: 'network',
+      evidence: [
+        evidence(
+          'path-scp',
+          'C:\\work\\scp',
+          'scp_port',
+          'git@example.com:2222/team/mirror.git',
+        ),
+      ],
+    });
+    // Two different candidate families share the exact same normalized locator string.
+    const crossNetwork = makeRepoCandidate('cross-network', {
+      normalizedLocator: 'local:222/foo',
+      locatorKind: 'network',
+      evidence: [
+        evidence('path-net', 'C:\\work\\net', 'net_lookalike', 'ssh://git@local:222/foo.git'),
+      ],
+    });
+    const crossLocal = makeRepoCandidate('cross-local', {
+      normalizedLocator: 'local:222/foo',
+      locatorKind: 'local',
+      evidence: [evidence('path-local', 'C:\\work\\local', 'local_lookalike', '222/foo')],
+    });
+    const before = makeProject('collide', {
+      paths: [],
+      repos: [],
+      repoCandidates: [sshPort, scpPort, crossNetwork, crossLocal],
+    });
+    let current = before;
+    const confirmProjectRepo = vi.fn(
+      async (
+        _projectId: string,
+        locatorKind: RemoteLocatorKind,
+        normalizedLocator: string,
+      ): Promise<ConfirmProjectRepoResult> => {
+        const repo = makeRepo('picked', {
+          id: `repo-${locatorKind}-${normalizedLocator}`,
+          projectId: 'project-collide',
+          locatorKind,
+          repoUrl: normalizedLocator,
+          normalizedRepoUrl: normalizedLocator,
+        });
+        current = {
+          ...current,
+          repos: [...current.repos, repo],
+          repoCandidates: current.repoCandidates.map((candidate) =>
+            candidate.locatorKind === locatorKind &&
+            candidate.normalizedLocator === normalizedLocator
+              ? { ...candidate, confirmed: true }
+              : candidate,
+          ),
+        };
+        return { project: current, repo, created: true };
+      },
+    );
+    const api = makeApi({
+      getProject: vi.fn().mockResolvedValue(before),
+      confirmProjectRepo,
+    });
+    renderAt('/projects/project-collide', api);
+    await screen.findByRole('heading', { level: 1, name: 'collide' });
+    const section = screen.getByRole('region', { name: 'ProjectRepo 关联' });
+    expect(within(section).getAllByRole('listitem', { name: /^remote 候选/ })).toHaveLength(4);
+
+    // Pick candidate A (explicit-port network form). The UI must send A's exact identity,
+    // never C's lookalike locator.
+    fireEvent.click(
+      within(section).getByRole('button', {
+        name: '确认 remote 候选 网络地址 example.com:2222/team/mirror',
+      }),
+    );
+    let dialog = screen.getByRole('dialog', { name: '确认 ProjectRepo 关联？' });
+    expect(within(dialog).getByText('网络地址')).toBeTruthy();
+    expect(within(dialog).getByText('example.com:2222/team/mirror')).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: '确认 ProjectRepo 关联' }));
+    await waitFor(() => expect(confirmProjectRepo).toHaveBeenCalledTimes(1));
+    expect(confirmProjectRepo).toHaveBeenLastCalledWith(
+      'project-collide',
+      'network',
+      'example.com:2222/team/mirror',
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(
+      within(section).getByRole('listitem', {
+        name: '已确认 ProjectRepo 关联 网络地址 example.com:2222/team/mirror',
+      }),
+    ).toBeTruthy();
+    expect(
+      within(section).queryByRole('button', {
+        name: '确认 remote 候选 网络地址 example.com:2222/team/mirror',
+      }),
+    ).toBeNull();
+    expect(
+      within(section).getByRole('button', {
+        name: '确认 remote 候选 网络地址 example.com/2222/team/mirror',
+      }),
+    ).toBeTruthy();
+
+    // Pick the Local-kind candidate that shares the normalized string with a Network one.
+    fireEvent.click(
+      within(section).getByRole('button', {
+        name: '确认 remote 候选 本地路径 local:222/foo',
+      }),
+    );
+    dialog = screen.getByRole('dialog', { name: '确认 ProjectRepo 关联？' });
+    expect(within(dialog).getByText('本地路径')).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: '确认 ProjectRepo 关联' }));
+    await waitFor(() => expect(confirmProjectRepo).toHaveBeenCalledTimes(2));
+    expect(confirmProjectRepo).toHaveBeenLastCalledWith('project-collide', 'local', 'local:222/foo');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(
+      within(section).getByRole('listitem', {
+        name: '已确认 ProjectRepo 关联 本地路径 local:222/foo',
+      }),
+    ).toBeTruthy();
+    expect(
+      within(section).getByRole('button', { name: '确认 remote 候选 网络地址 local:222/foo' }),
+    ).toBeTruthy();
+    expect(
+      within(section).getByRole('button', {
+        name: '确认 remote 候选 网络地址 example.com/2222/team/mirror',
+      }),
+    ).toBeTruthy();
+    expect(confirmProjectRepo).toHaveBeenCalledTimes(2);
   });
 });

@@ -1,6 +1,6 @@
-# DevDesk Desktop — 应用壳、Windows 安装包、脱敏诊断与 Projects（0001 + 0002 + 0037 + 0003 + 0038 + 0004）
+# DevDesk Desktop — 应用壳、Windows 安装包、脱敏诊断与 Projects（0001 + 0002 + 0037 + 0003 + 0038 + 0004 + 0005）
 
-这是 DevDesk 的桌面应用：Tauri 2 + React + TypeScript + Rust + SQLx/SQLite。0001 提供数据库基础与健康页；0037 建立应用导航壳、共享控件和真实未接入状态；0002 增加可安装的 Windows 包、结构化脱敏诊断日志和可重试的启动失败恢复界面；0003 把 `/projects` 占位页替换为“确认本地 Git 工作副本为 Project”的真实纵向切片（只读扫描、候选、显式确认、已确认项目列表与详情）；0038 增加原生目录选择器与扫描表单对齐；0004 在 Projects 上实现 ProjectPath 规范化身份、显式共享根、显式非 Git 根、可用性观察、归档／恢复与非破坏性移除关联。Overview、Task、Activity、Agents、GitHub 等业务逻辑仍属于各自切片，尚未实现。
+这是 DevDesk 的桌面应用：Tauri 2 + React + TypeScript + Rust + SQLx/SQLite。0001 提供数据库基础与健康页；0037 建立应用导航壳、共享控件和真实未接入状态；0002 增加可安装的 Windows 包、结构化脱敏诊断日志和可重试的启动失败恢复界面；0003 把 `/projects` 占位页替换为“确认本地 Git 工作副本为 Project”的真实纵向切片（只读扫描、候选、显式确认、已确认项目列表与详情）；0038 增加原生目录选择器与扫描表单对齐；0004 在 Projects 上实现 ProjectPath 规范化身份、显式共享根、显式非 Git 根、可用性观察、归档／恢复与非破坏性移除关联；0005 在 Project 详情中把本地 Git 快照 remote 作为证据提出候选，由用户显式确认／修正／解除 ProjectRepo 关联（仅本地元数据，不做任何远程同步）。Overview、Task、Activity、Agents、GitHub 等业务逻辑仍属于各自切片，尚未实现。
 
 ## 前置环境
 
@@ -147,6 +147,19 @@ apps/desktop/src-tauri/target/release/bundle/nsis/DevDesk_0.1.0_x64-setup.exe
 - **只读：** 0004 所有操作只写 DevDesk 元数据；Git 仍仅只读命令（新增的 `probe_git_worktree` 仅 `rev-parse --show-toplevel`）。只读指纹测试对脏工作副本的完整工作树＋`.git` 及非 Git 目录逐文件哈希前后一致。
 - **边界：** 不做 Project 合并／拆分、ProjectRepo 关联／remote 同步、Task／ActivityEvent／AgentSession／GitHub／通知、路径修复 UI、自动归档、保留期清理或物理清除。
 
+## Projects：从本地 remote 证据确认 ProjectRepo 关联（0005）
+
+0005 的完整语义、规范化规则、schema、IPC、UI、限制与测试见 [docs/design/project-repo-association-0005.md](../../docs/design/project-repo-association-0005.md)。要点：
+
+- **证据 ≠ 关联：** 本地 Git 快照中的 remote URL 仍是观察证据；详情页新增 `ProjectRepo 关联` 区块，把只读推导的 `remote 候选证据`（规范化地址＋每条 path／remote name／原始已脱敏 URL／观察时间／是否来自上次成功观察）与用户确认的 `已确认的 ProjectRepo 关联` 分开显示。观察、扫描、刷新都不会创建 ProjectRepo；只有点击候选的 `确认关联…` 并在弹窗再次确认才写入。非 Git 根和无 remote 不产生候选；路径不可用保留旧证据并标注「上次成功观察 · 路径当前不可访问」。
+- **身份与去重：** 候选身份是 **`(locatorKind, normalizedLocator)`** 二元组（UI 按候选显示类别与地址；确认时把被点击候选的两者原样传 API／IPC，服务端**逐字精确校验，绝不重新规范化已规范化 locator**——避免 `example.com:2222/team/mirror` 这样的显式端口 key 被重新解析成另一个 SCP-like 候选 `example.com/2222/team/mirror`）。`project_repos.id` 是 UUID 身份；`locator_kind`、`repo_url`、`normalized_repo_url` 是用户确认的候选身份与显示元数据，**不是**外部仓库身份，也不合并 Project 或其他 Project 的关联。一个 Project 可确认多个候选（同一 remote 多种 URL 形式归为一个候选，证据全部保留；同字符串不同 kind 是两个独立候选）；同一候选身份可由多个 Project 各自确认，各得自己的 UUID 行（无全局唯一约束）。重复／并发确认同一精确候选身份是幂等无操作（`created=false`，不改写已确认 locator／`updated_at`）；软移除后再次确认复活同一行（保留 `created_at`）。
+- **修正／解除：** `修正关联…` 弹窗可从所有已观察的原始 remote URL 选择，或手动编辑地址（保存时按 §设计文档清洗：`scheme://`／protocol-relative `//`／SCP／scheme-less URL 形状去掉 userinfo、query、fragment，明确本地路径保留、仅丢弃 `?` 尾巴）；保留同一 UUID 和 `created_at`，只改这一条关联的地址／类别（由新地址规范化结果决定），不改 Project 名称／状态、ProjectPath、快照或 Git 配置（会更新关联与所属 Project 的 `updated_at` 时间记录，无变化时不更新）；同 Project 内 `(locatorKind, normalizedLocator)` 冲突返回 `project-repo-exists` 且两条都不变。`解除关联…` 是确认后的软移除（`removed_at`）：不删除 Project、ProjectPath、快照、其他关联、其他 Project 数据或未来历史，只更新该关联与所属 Project 的 `updated_at` 时间记录；重复解除幂等；已归档 Project 同样可修正／解除。
+- **规范化：** 纯函数 `normalize_remote_locator`／`sanitize_confirmed_locator`（`git.rs`）。网络形式（SCP、ssh://、git://、http(s)://）归为 `host[:port]/path`（小写 host、去 scheme／user、默认端口、尾部 `.git` 与 `/`，保留 path 大小写与非默认端口）；`file://`／本地路径为 `local:<路径>`；不能安全归类的为 `raw:<清洗原文>`（仍可确认的通用候选）。同字符串可跨 kind 出现（如网络 host 为 `local` 且带端口 vs 相对本地路径），故 kind 参与候选身份与唯一索引。仅作候选分组／查重，不做网络验证、不推断仓库身份。
+- **尚未远程同步：** 详情页常驻 `远程同步未实现` 徽标与说明。没有 GitHub API／gh／fetch／ls-remote／HTTP／令牌、没有后台任务或通知；没有 GitHubRepo／Task／ActivityEvent／AgentSession 表或占位。
+- **Schema：** 新迁移 `0004_project_repo_associations.sql`（SQLx version 4；round 2 在合并前修订，尚无已发布 v4 数据库）只加 `project_repos` 表与两个索引：`id`、`project_id`（FK ON DELETE RESTRICT）、`provider`（本切片恒 `local`）、`external_repo_id`（预留，恒 NULL；本地复活／修正置 NULL）、`locator_kind`（`NETWORK`／`LOCAL`／`GENERIC`）、`repo_url`、`normalized_repo_url`、`created_at`、`updated_at`、`removed_at`；部分唯一索引 `idx_project_repos_active_locator(project_id, locator_kind, normalized_repo_url) WHERE removed_at IS NULL` 只是同 Project 有效候选身份去重。0001–0003 未改；v3→v4 升级保留全部旧数据（探针、Project、路径、快照、软移除行），旧 remote 只成为未确认候选。未来 0026／0027 可追加 GitHubRepo 与显式外部 ID 关联，不把 URL 当身份。
+- **IPC／api：** 命令 `confirm_project_repo(projectId, locatorKind, normalizedLocator)`／`update_project_repo(projectId, repoId, locator)`／`remove_project_repo(projectId, repoId)`（`api.ts`：`confirmProjectRepo(projectId, locatorKind, normalizedLocator)`／`updateProjectRepo`／`removeProjectRepo`）；`Project.repos`／`repoCandidates`、`ProjectRepo.locatorKind`、`ConfirmProjectRepoResult { project, repo, created }`。错误仍为固定 `ProjectError`（新增 `repo-candidate-not-found`／`repo-not-found`／`project-repo-exists`），不含 URL／路径／stderr。
+- **测试：** 新增 `src-tauri/tests/project_repo_associations.rs` 12 个真实临时仓库／嵌套子模块／回归测试（含端口-SCP 误配、跨 kind 同字符串、scheme-less／protocol-relative 清洗）+ `git.rs` 3 个规范化单元测试（断言扩展）；`Projects.test.tsx` 新增 11 个 ProjectRepo UI 流程（含精确候选身份回归）；迁移版本断言更新到 4。共 77 前端、76 Rust 测试。
+
 ## 分层
 
 ```
@@ -161,19 +174,19 @@ React App（StartupGate → AppShell → 页面；只调用 typed invoke 包装�
 - `src-tauri/src/database.rs`：数据目录、SQLite 连接池、SQLx Migrator，以及带 `phase` 的 `DatabaseInitError`。
 - `src-tauri/src/repositories.rs`：查询健康指标与持久化探针。
 - `src-tauri/src/application.rs`：健康判定、输入验证与业务编排。
-- `src-tauri/src/git.rs`：只读 Git CLI 适配器/工作树发现器（porcelain v2 解析、remote 清洗/规范化、共享 remote 提示、路径规范化/哈希、有界发现；含纯函数单元测试）。
-- `src-tauri/src/projects.rs`：Projects 应用服务（`list_projects` / `get_project` / `scan_directory` / `confirm_candidate` / `refresh_project` 与 0004 的 `set_project_archived` / `add_git_root` / `add_non_git_root` / `share_registered_path` / `remove_project_path`、日志 helper）。
-- `src-tauri/src/project_repository.rs`：`ProjectRepository`（Project/ProjectPath/Git 快照 SQL、原子观察更新、`BEGIN IMMEDIATE` 幂等确认、添加／共享／复活、软移除与主路径提升、归档状态）。
+- `src-tauri/src/git.rs`：只读 Git CLI 适配器/工作树发现器（porcelain v2 解析、remote 清洗/规范化、共享 remote 提示、路径规范化/哈希、有界发现；0005 的 `normalize_remote_locator`／`sanitize_confirmed_locator` 纯函数；含纯函数单元测试）。
+- `src-tauri/src/projects.rs`：Projects 应用服务（`list_projects` / `get_project` / `scan_directory` / `confirm_candidate` / `refresh_project` 与 0004 的 `set_project_archived` / `add_git_root` / `add_non_git_root` / `share_registered_path` / `remove_project_path`、0005 的 `confirm_project_repo` / `update_project_repo` / `remove_project_repo` 与派生候选 `compute_repo_candidates`／`enrich_project`、日志 helper）。
+- `src-tauri/src/project_repository.rs`：`ProjectRepository`（Project/ProjectPath/Git 快照 SQL、原子观察更新、`BEGIN IMMEDIATE` 幂等确认、添加／共享／复活、软移除与主路径提升、归档状态；0005 的有效 ProjectRepo 读取、幂等确认／复活、原地修正、软移除）。
 - `src-tauri/src/logging.rs`：本地 JSON Lines 日志与写入时的脱敏规则（不依赖数据库／网络）。
 - `src-tauri/src/startup.rs`：启动编排、失败分类与恢复建议、脱敏诊断文本、`StartupStatus` 序列化契约。
 - `src-tauri/src/commands.rs`：IPC 适配；`lib.rs` 组装 Tauri、剪贴板插件、`AppState` 与启动。
-- `migrations/0001_initial.sql`：`persistence_checks` 表（未修改）；`migrations/0002_projects.sql`：0003 的 `projects`、`project_paths`、`project_path_git_snapshots`（未修改）；`migrations/0003_project_path_lifecycle.sql`：0004 的 `path_kind`、`removed_at` 与索引（只做加法）。Migration 已发布后只能追加。
+- `migrations/0001_initial.sql`：`persistence_checks` 表（未修改）；`migrations/0002_projects.sql`：0003 的 `projects`、`project_paths`、`project_path_git_snapshots`（未修改）；`migrations/0003_project_path_lifecycle.sql`：0004 的 `path_kind`、`removed_at` 与索引（只做加法）；`migrations/0004_project_repo_associations.sql`：0005 的 `project_repos` 表、有效关联索引与同 Project 去重部分唯一索引（只做加法）。Migration 已发布后只能追加。
 - `src/api.ts`：前端唯一 IPC 入口（含 `StartupStatus` / `StartupFailure` 类型）；`src/clipboard.ts`：分层剪贴板适配。
 - `src/StartupGate.tsx`、`src/pages/StartupRecovery.tsx`：启动门禁与失败恢复页。
 - `src/pages/DiagnosticsPage.tsx`：Settings 真实健康页与持久化探针。
-- `src/pages/ProjectsPage.tsx`、`ProjectDetailPage.tsx`、`ProjectLifecycleModals.tsx`、`ProjectEvidence.tsx`、`projectFormat.ts`：Projects 扫描/候选/确认/列表（活跃／已归档筛选）/详情，以及添加路径、共享、归档／恢复、移除关联的确认弹窗与共享格式化。
+- `src/pages/ProjectsPage.tsx`、`ProjectDetailPage.tsx`、`ProjectLifecycleModals.tsx`、`ProjectRepoSection.tsx`、`ProjectRepoModals.tsx`、`ProjectEvidence.tsx`、`projectFormat.ts`：Projects 扫描/候选/确认/列表（活跃／已归档筛选）/详情，以及添加路径、共享、归档／恢复、移除关联的确认弹窗与共享格式化；0005 的 ProjectRepo 确认关联／候选证据分区与确认／修正／解除弹窗。
 - `src/App.tsx`、`AppShell.tsx`、`navigation.ts`、`ui.tsx`、`ui.css`、`styles.css`：唯一应用壳、路由、共享控件与 tokens。
-- 测试：`src/App.test.tsx`（0001 健康页原行为）、`App.navigation.test.tsx`（0037 导航；`/projects` 已更新为真实页面）、`ui.test.tsx`（10）、`StartupRecovery.test.tsx`（恢复／复制／重试）、`clipboard.test.ts`、`Projects.test.tsx`（28 个 Projects 前端测试）；`src-tauri/tests/database.rs`、`logging.rs`、`diagnostics.rs`、`installer_config.rs`、`projects.rs`（14 个真实临时 Git 仓库/升级/日志测试）、`project_path_lifecycle.rs`（12 个 0004 生命周期集成测试）；lib 单元测试 9 个。当前共 66 个前端测试、61 个 Rust 测试。
+- 测试：`src/App.test.tsx`（0001 健康页原行为）、`App.navigation.test.tsx`（0037 导航；`/projects` 已更新为真实页面）、`ui.test.tsx`（10）、`StartupRecovery.test.tsx`（恢复／复制／重试）、`clipboard.test.ts`、`Projects.test.tsx`（39 个 Projects 前端测试，含 0005 的 11 个 ProjectRepo 流程）；`src-tauri/tests/database.rs`、`logging.rs`、`diagnostics.rs`、`installer_config.rs`、`projects.rs`（14 个真实临时 Git 仓库/升级/日志测试）、`project_path_lifecycle.rs`（12 个 0004 生命周期集成测试）、`project_repo_associations.rs`（12 个 0005 ProjectRepo／嵌套子模块／升级／评审回归集成测试）；lib 单元测试 12 个。当前共 77 个前端测试、76 个 Rust 测试。
 - `scripts/verify-windows-bundle.mjs`：安装器配置与产物验证（`pnpm desktop:verify:bundle`）。
 
 ## 本地数据
@@ -190,8 +203,8 @@ React App（StartupGate → AppShell → 页面；只调用 typed invoke 包装�
 
 ## 本切片边界
 
-- 本地 Git 只读扫描与 Project 确认已按 0003 实现，ProjectPath 身份／共享根／可用性／归档恢复／移除关联已按 0004 实现；没有 GitHub 或 Agent 采集，不读取任何 Agent 正文／工具输出，也不做远程同步/ProjectRepo 关联。
+- 本地 Git 只读扫描与 Project 确认已按 0003 实现，ProjectPath 身份／共享根／可用性／归档恢复／移除关联已按 0004 实现，ProjectRepo 候选／确认／修正／软解除已按 0005 实现（仅本地证据与本地 SQLite 元数据）；没有 GitHub 或 Agent 采集，不读取任何 Agent 正文／工具输出，也不做任何远程同步／GitHub API。
 - 导航中的 Overview／Tasks／Activity／Agents／GitHub 仍是诚实的未接入页，Settings 保持 0001/0002 的诊断行为；Projects 是真实页面。没有业务 Tasks、通知、AI 摘要或虚构业务指标。
 - 不引入自动更新、云服务、分析／遥测；安装器不联网收集数据。仅当系统缺少 WebView2 时，NSIS bootstrapper 按 Tauri 默认行为联网安装运行时。
-- 不实现 Project 合并／拆分（0014）、路径修复 UI、自动保留期／彻底删除、备份恢复或安装器签名；V1 没有 Project 硬删除、级联删除或清空历史入口。迁移已按 0004 追加到 version 3。
+- 不实现 Project 合并／拆分（0014）、路径修复 UI、自动保留期／彻底删除、备份恢复或安装器签名；V1 没有 Project 硬删除、级联删除或清空历史入口。迁移已按 0005 追加到 version 4。不做 GitHubRepo 同步、外部 ID 匹配（0026／0027）或远程读取；ProjectRepo 仅是本切片用户确认的本地关联。
 - 不修改全局 DSH 设置；本任务仍在自己的 worktree 开发、测试并提交。

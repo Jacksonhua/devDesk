@@ -1,5 +1,7 @@
 use crate::application;
-use crate::domain::{HealthReport, PersistenceCheck, Project, ProjectError, ScanResult};
+use crate::domain::{
+    HealthReport, PersistenceCheck, Project, ProjectError, RemoteLocatorKind, ScanResult,
+};
 use crate::projects::{self, AddProjectPathOutcome};
 use crate::startup::StartupStatus;
 use crate::AppState;
@@ -216,6 +218,58 @@ pub async fn remove_project_path(
         &database,
         &project_id,
         &path_id,
+        application::unix_time_ms(),
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn confirm_project_repo(
+    project_id: String,
+    locator_kind: RemoteLocatorKind,
+    normalized_locator: String,
+    state: tauri::State<'_, AppState>,
+) -> Result<projects::ConfirmProjectRepoOutcome, ProjectError> {
+    let database = state.database().map_err(|_| database_unavailable())?;
+    projects::confirm_project_repo(
+        &database,
+        &project_id,
+        locator_kind,
+        &normalized_locator,
+        application::unix_time_ms(),
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn update_project_repo(
+    project_id: String,
+    repo_id: String,
+    locator: String,
+    state: tauri::State<'_, AppState>,
+) -> Result<Project, ProjectError> {
+    let database = state.database().map_err(|_| database_unavailable())?;
+    projects::update_project_repo(
+        &database,
+        &project_id,
+        &repo_id,
+        &locator,
+        application::unix_time_ms(),
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn remove_project_repo(
+    project_id: String,
+    repo_id: String,
+    state: tauri::State<'_, AppState>,
+) -> Result<Project, ProjectError> {
+    let database = state.database().map_err(|_| database_unavailable())?;
+    projects::remove_project_repo(
+        &database,
+        &project_id,
+        &repo_id,
         application::unix_time_ms(),
     )
     .await

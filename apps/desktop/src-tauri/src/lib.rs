@@ -129,7 +129,10 @@ pub fn run() {
             commands::add_git_project_root,
             commands::add_non_git_project_root,
             commands::share_project_path,
-            commands::remove_project_path
+            commands::remove_project_path,
+            commands::confirm_project_repo,
+            commands::update_project_repo,
+            commands::remove_project_repo
         ])
         .run(tauri::generate_context!())
         .expect("error while running DevDesk");
