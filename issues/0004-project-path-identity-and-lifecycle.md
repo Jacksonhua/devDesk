@@ -23,7 +23,7 @@ started_at: 2026-12-19T04:37:11.152Z
 - [x] monorepo 子目录不创建新 ProjectPath；用户可通过明确的非 Git 根操作确认独立 ProjectPath，而不是自动猜测。
 - [x] 外置盘或目录暂时不存在时只显示路径不可访问；下次成功验证可恢复，不改变 ACTIVE／ARCHIVED，不删 Project、Task 或历史。
 - [x] 归档／取消归档只切换用户意图与默认列表可见性，全部数据保留；移除 ProjectPath 关联不删 Session、Task 或 Activity。
-- [ ] V1 不提供 Project 硬删除、级联删除或清空历史入口。
+- [x] V1 不提供 Project 硬删除、级联删除或清空历史入口。
 
 ## Blocked by
 
