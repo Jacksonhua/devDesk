@@ -2,6 +2,8 @@
 
 0003 只替换 `/projects` 占位页；Overview、Tasks、Activity、Agents、GitHub 仍是诚实的未接入页，Settings 未变。实现遵循 [AppShell 与共享 UI 基座](ui-foundation.md)、[DESIGN.md](../../DESIGN.md)、[UI/UX 规范](../../DevDesk_Documentation/design/UI_UX_SPEC.md)、PRD Projects，以及 ADR-0004/0010/0012/0014/0015。Activity 不在本切片：不创建 ActivityEvent（也没有 ActivityEvent 表），首次扫描或确认都不会产生活动。
 
+> **0004 后续：** ProjectPath 的规范化身份去重、显式共享根、显式非 Git 根、可用性恢复、归档／恢复与非破坏性移除关联已由 0004 实现，见 [project-path-lifecycle-0004.md](project-path-lifecycle-0004.md)。本文其余内容记录 0003 当时的边界与实现，仍是有效的基础（迁移、发现规则与只读 Git 方法未变）。
+
 ## 1. 用户流程与界面
 
 - `/projects`：`ProjectsPage` 用 `PageHeader`、`StatePanel`、`Button`、`TextField`、`StatusBadge` 和共享 tokens 实现。输入本机目录，或点击 **选择目录** 打开 Windows 原生目录选择器；选择结果只回填路径，**不会自动扫描或确认**，取消保持原输入。确认目录后点击 **扫描工作副本**；扫描期间显示可见的 loading 状态并禁用扫描/确认。输入与按钮行对齐，提示和错误提示位于表单下方，不把按钮顶到提示文案位置。
@@ -78,6 +80,6 @@ cargo clippy --manifest-path apps/desktop/src-tauri/Cargo.toml --all-targets -- 
 
 - 目录选择支持文本路径与原生资源管理器目录对话框；选择后由用户显式点击“扫描工作副本”。已验证的 UI 路径为 `/projects` 与 `/projects/:projectId`。
 - 发现停止于每个工作树根：工作树内部嵌入的另一个独立仓库不会被发现；symlink/junction/Windows reparse point（含部分云盘占位目录）不跟随。触发目录/深度/候选/warnings 上限时显示 `truncated` 提示，不保证完整。
-- 不实现 0004 的跨 Project 共享根 UI、路径修复、合并/拆分/归档操作；确认一个已确认根幂等返回既有 Project。不创建 ProjectRepo 关联，不做 GitHub/远程同步，不产生 ActivityEvent/通知。
+- 0003 当时未实现跨 Project 共享根 UI、路径修复、合并/拆分/归档操作；其中共享根、显式非 Git 根、归档／恢复、移除关联与复活已由 0004 补齐（见 [project-path-lifecycle-0004.md](project-path-lifecycle-0004.md)），合并／拆分与路径修复仍未实现。确认一个已确认根幂等返回既有 Project。不创建 ProjectRepo 关联，不做 GitHub/远程同步，不产生 ActivityEvent/通知。
 - 读取 Git 需要 `git` 在 PATH 中且仓库所有权被 Git 接受；无法读取时显示稳定原因而非原始 stderr。未在真实用户仓库上执行写操作；所有测试只用临时仓库。
 - 版本 0003 的真实 Tauri/WebView2 窗口最终验收由控制者执行；本报告记录自动化测试与可复现的构建结果。

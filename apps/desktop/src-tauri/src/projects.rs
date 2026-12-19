@@ -1,9 +1,14 @@
-//! Application service for confirming and observing local Git working copies as Projects.
+//! Application service for confirming, observing and managing local Projects and their
+//! ProjectPath associations.
 //!
 //! The service reads Git through the read-only adapter, persists confirmed Projects and
-//! their snapshot state through `ProjectRepository`, and never writes to a working copy.
-//! Discovery only returns candidates; the only way a Project is created is an explicit
-//! `confirm_candidate` call.
+//! their snapshot/lifecycle state through `ProjectRepository`, and never writes to a
+//! working copy or any other external directory. Discovery only returns candidates; the
+//! only ways a Project or a ProjectPath comes into existence are explicit user actions.
+//!
+//! 0004 adds: explicit Git/non-Git roots on an existing Project, explicit sharing of an
+//! already registered root with another Project, archive/restore of user intent, and
+//! non-destructive association removal (soft state; Project and history are retained).
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -12,19 +17,32 @@ use std::path::Path;
 use crate::database::Database;
 use crate::domain::{
     AlreadyConfirmedPath, PathIssue, Project, ProjectCandidate, ProjectError, ProjectPath,
-    ScanResult, ScanWarning,
+    ProjectPathKind, ProjectStatus, ScanResult, ScanWarning,
 };
 use crate::git::{
     attach_shared_remote_hints, canonical_fs_path, canonical_path_hash, find_worktree_directories,
-    issue_from_error, observe_worktree, MAX_SCAN_WARNINGS,
+    issue_from_error, observe_worktree, probe_git_worktree, MAX_SCAN_WARNINGS,
 };
 use crate::logging::Logger;
-use crate::project_repository::{NewProjectInput, ProjectRepository};
+use crate::project_repository::{AddProjectPathInput, NewProjectInput, ProjectRepository};
 
 #[derive(Debug)]
 pub struct ConfirmOutcome {
     pub project: Project,
     pub created: bool,
+}
+
+/// Result of explicitly adding or sharing a root on an existing Project.
+///
+/// `added == false` means the root was already an active ProjectPath of that Project (for
+/// example a monorepo subdirectory that resolves to the already registered Git top-level,
+/// or a repeated share); only its latest observation was refreshed and no duplicate row
+/// was created.
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AddProjectPathOutcome {
+    pub project: Project,
+    pub added: bool,
 }
 
 struct ConfirmedPath {
@@ -35,6 +53,38 @@ struct ConfirmedPath {
 
 fn not_found() -> ProjectError {
     ProjectError::new("project-not-found", "找不到这个已确认的 Project。")
+}
+
+fn path_not_found() -> ProjectError {
+    ProjectError::new(
+        "path-not-found",
+        "找不到这个 ProjectPath 关联，可能已被移除。",
+    )
+}
+
+fn blank_path_error() -> ProjectError {
+    ProjectError::new("invalid-input", "请输入要添加的目录路径。")
+}
+
+fn non_git_unavailable_issue() -> PathIssue {
+    PathIssue::new("path-unavailable", "目录不存在或当前不可访问。")
+}
+
+fn non_git_not_directory_issue() -> PathIssue {
+    PathIssue::new("path-not-a-directory", "路径不是目录。")
+}
+
+fn identity_changed_issue(kind: ProjectPathKind) -> PathIssue {
+    match kind {
+        ProjectPathKind::Git => PathIssue::new(
+            "worktree-root-changed",
+            "Git 工作树顶层已不同于已确认的路径；已保留原 ProjectPath，未自动改写。",
+        ),
+        ProjectPathKind::NonGit => PathIssue::new(
+            "path-identity-changed",
+            "目录的真实路径已不同于已确认的根；已保留原 ProjectPath，未自动改写。",
+        ),
+    }
 }
 
 fn suggested_name(root: &Path) -> String {
@@ -69,7 +119,7 @@ fn comparison_path(path: &str) -> String {
 
 /// True when a stored confirmed root is at or below the scanned directory. This is only
 /// used to decide which confirmed paths to re-verify during a scan; it never creates or
-/// deletes Projects and does not implement cross-Project sharing/repair.
+/// removes Projects.
 fn is_within_scan_root(root_path: &str, scan_root: &str) -> bool {
     let root = comparison_path(root_path);
     let scan = comparison_path(scan_root);
@@ -92,45 +142,111 @@ fn push_warning(warnings: &mut Vec<ScanWarning>, truncated: &mut bool, warning: 
     warnings.push(warning);
 }
 
-async fn observe_confirmed_path(
+fn extend_already_confirmed(
+    already_confirmed: &mut Vec<AlreadyConfirmedPath>,
+    seen: &mut HashSet<(String, String)>,
+    entries: &[AlreadyConfirmedPath],
+    hash: &str,
+) {
+    for entry in entries {
+        if seen.insert((entry.project_id.clone(), hash.to_string())) {
+            already_confirmed.push(entry.clone());
+        }
+    }
+}
+
+/// Re-validates one active confirmed ProjectPath according to how it was confirmed.
+///
+/// * Git roots are re-read through the read-only Git adapter; a changed top-level or a
+///   failed read records availability without rewriting the stored root or its snapshot.
+/// * Non-Git roots are validated with filesystem metadata only; a successful validation
+///   never touches the Git snapshot table, so no branch/commit/remote data is invented.
+///
+/// Availability is an observation independent of the Project's ACTIVE/ARCHIVED intent.
+async fn validate_confirmed_path(
     repository: &ProjectRepository<'_>,
     path: &ProjectPath,
     now: i64,
 ) -> Result<(), ProjectError> {
-    match observe_worktree(Path::new(&path.root_path), now).await {
-        Ok(observation) => {
-            let observed_hash = canonical_path_hash(&observation.canonical_root);
-            if observed_hash != path.canonical_path_hash {
-                // The stored ProjectPath is canonical and is not silently rewritten. The
-                // user may fix path associations in the later path-repair slice (0004).
-                let issue = PathIssue::new(
-                    "worktree-root-changed",
-                    "Git 工作树顶层已不同于已确认的路径；已保留原 ProjectPath，未自动改写。",
-                );
+    match path.kind {
+        ProjectPathKind::Git => match observe_worktree(Path::new(&path.root_path), now).await {
+            Ok(observation) => {
+                let observed_hash = canonical_path_hash(&observation.canonical_root);
+                if observed_hash != path.canonical_path_hash {
+                    // The stored ProjectPath is canonical and is not silently rewritten.
+                    repository
+                        .record_observation_failure(
+                            &path.id,
+                            now,
+                            &identity_changed_issue(ProjectPathKind::Git),
+                        )
+                        .await?;
+                } else {
+                    repository
+                        .record_observation_success(&path.id, now, &observation.snapshot)
+                        .await?;
+                }
+            }
+            Err(error) => {
+                // Keep the last good snapshot; availability and last_scanned_at record the
+                // failed read and its reason.
                 repository
-                    .record_observation_failure(&path.id, now, &issue)
-                    .await?;
-            } else {
-                repository
-                    .record_observation_success(&path.id, now, &observation.snapshot)
+                    .record_observation_failure(&path.id, now, &issue_from_error(&error))
                     .await?;
             }
-        }
-        Err(error) => {
-            // Keep the last good snapshot; availability and last_scanned_at record the
-            // failed read and its reason.
-            repository
-                .record_observation_failure(&path.id, now, &issue_from_error(&error))
-                .await?;
-        }
+        },
+        ProjectPathKind::NonGit => match canonical_fs_path(Path::new(&path.root_path)) {
+            Ok(canonical_root) => {
+                if canonical_path_hash(&canonical_root) != path.canonical_path_hash {
+                    repository
+                        .record_observation_failure(
+                            &path.id,
+                            now,
+                            &identity_changed_issue(ProjectPathKind::NonGit),
+                        )
+                        .await?;
+                } else {
+                    match fs::metadata(&canonical_root) {
+                        Ok(metadata) if metadata.is_dir() => {
+                            repository
+                                .record_path_validation_success(&path.id, now)
+                                .await?;
+                        }
+                        Ok(_) => {
+                            repository
+                                .record_observation_failure(
+                                    &path.id,
+                                    now,
+                                    &non_git_not_directory_issue(),
+                                )
+                                .await?;
+                        }
+                        Err(_) => {
+                            repository
+                                .record_observation_failure(
+                                    &path.id,
+                                    now,
+                                    &non_git_unavailable_issue(),
+                                )
+                                .await?;
+                        }
+                    }
+                }
+            }
+            Err(_) => {
+                repository
+                    .record_observation_failure(&path.id, now, &non_git_unavailable_issue())
+                    .await?;
+            }
+        },
     }
     Ok(())
 }
 
 /// Scans a user-chosen directory for actual Git working copies. It never creates a
 /// Project and never deletes anything. Confirmed paths inside the scan scope are
-/// re-observed (success updates the snapshot, failure marks the path unavailable while
-/// preserving the snapshot); all other confirmed Projects are left untouched.
+/// re-validated (success updates the observation, failure marks the path unavailable
+/// while preserving the snapshot); all other confirmed Projects are left untouched.
 pub async fn scan_directory(
     database: &Database,
     root: &str,
@@ -168,11 +284,18 @@ pub async fn scan_directory(
             })
         })
         .collect();
-    let mut confirmed_by_hash: HashMap<String, (String, String)> = HashMap::new();
+    // One canonical root may be shared by several Projects. Every sharing Project is
+    // reported in `already_confirmed`; the root is never proposed again as a candidate.
+    let mut confirmed_by_hash: HashMap<String, Vec<AlreadyConfirmedPath>> = HashMap::new();
     for confirmed in &confirmed_paths {
         confirmed_by_hash
             .entry(confirmed.path.canonical_path_hash.clone())
-            .or_insert_with(|| (confirmed.project_id.clone(), confirmed.project_name.clone()));
+            .or_default()
+            .push(AlreadyConfirmedPath {
+                project_id: confirmed.project_id.clone(),
+                project_name: confirmed.project_name.clone(),
+                root_path: confirmed.path.root_path.clone(),
+            });
     }
 
     let walk = find_worktree_directories(&canonical_root);
@@ -180,29 +303,20 @@ pub async fn scan_directory(
     let mut truncated = walk.truncated;
 
     let mut already_confirmed: Vec<AlreadyConfirmedPath> = Vec::new();
-    let mut already_confirmed_hashes: HashSet<String> = HashSet::new();
+    let mut already_confirmed_keys: HashSet<(String, String)> = HashSet::new();
     let mut candidate_directories: Vec<(std::path::PathBuf, String)> = Vec::new();
     let mut seen_candidate_hashes: HashSet<String> = HashSet::new();
     for directory in &walk.directories {
         match canonical_fs_path(directory) {
             Ok(canonical) => {
                 let hash = canonical_path_hash(&canonical);
-                if let Some((project_id, project_name)) = confirmed_by_hash.get(&hash) {
-                    if already_confirmed_hashes.insert(hash) {
-                        let stored_root = confirmed_paths
-                            .iter()
-                            .find(|confirmed| {
-                                confirmed.path.canonical_path_hash
-                                    == canonical_path_hash(&canonical)
-                            })
-                            .map(|confirmed| confirmed.path.root_path.clone())
-                            .unwrap_or_else(|| canonical.to_string_lossy().into_owned());
-                        already_confirmed.push(AlreadyConfirmedPath {
-                            project_id: project_id.clone(),
-                            project_name: project_name.clone(),
-                            root_path: stored_root,
-                        });
-                    }
+                if let Some(entries) = confirmed_by_hash.get(&hash) {
+                    extend_already_confirmed(
+                        &mut already_confirmed,
+                        &mut already_confirmed_keys,
+                        entries,
+                        &hash,
+                    );
                 } else if seen_candidate_hashes.insert(hash.clone()) {
                     candidate_directories.push((directory.clone(), hash));
                 }
@@ -219,12 +333,12 @@ pub async fn scan_directory(
         }
     }
 
-    // Re-observe every already-confirmed path in the scanned scope, including a path whose
+    // Re-validate every already-confirmed path in the scanned scope, including a path whose
     // directory was deleted (it is not discovered by the walk but is still verified so its
     // availability is honest). Failures never delete a Project/ProjectPath or snapshot.
     for confirmed in &confirmed_paths {
         if is_within_scan_root(&confirmed.path.root_path, &display_root) {
-            observe_confirmed_path(&repository, &confirmed.path, now).await?;
+            validate_confirmed_path(&repository, &confirmed.path, now).await?;
         }
     }
 
@@ -237,17 +351,13 @@ pub async fn scan_directory(
                 if hash != *expected_hash {
                     // The directory changed while scanning. Re-check against confirmed
                     // paths before offering it as a candidate.
-                    if let Some((project_id, project_name)) = confirmed_by_hash.get(&hash) {
-                        if already_confirmed_hashes.insert(hash.clone()) {
-                            already_confirmed.push(AlreadyConfirmedPath {
-                                project_id: project_id.clone(),
-                                project_name: project_name.clone(),
-                                root_path: observation
-                                    .canonical_root
-                                    .to_string_lossy()
-                                    .into_owned(),
-                            });
-                        }
+                    if let Some(entries) = confirmed_by_hash.get(&hash) {
+                        extend_already_confirmed(
+                            &mut already_confirmed,
+                            &mut already_confirmed_keys,
+                            entries,
+                            &hash,
+                        );
                         continue;
                     }
                     if !candidate_hashes.insert(hash.clone()) {
@@ -292,8 +402,9 @@ pub async fn scan_directory(
 
 /// Explicitly confirms a real Git worktree. The canonical Git top-level is persisted, not
 /// a subdirectory or a caller-supplied path string. Persistence is atomic (Project,
-/// ProjectPath, snapshot in one transaction) and idempotent by canonical path hash: a
-/// duplicate or concurrent confirm returns the already-created Project unchanged.
+/// ProjectPath, snapshot in one transaction) and idempotent by canonical path hash for
+/// active associations: a duplicate or concurrent confirm returns the already-created
+/// Project unchanged. It never adds the root to another Project; that is an explicit share.
 pub async fn confirm_candidate(
     database: &Database,
     root_path: &str,
@@ -349,7 +460,7 @@ pub async fn get_project(database: &Database, project_id: &str) -> Result<Projec
         .ok_or_else(not_found)
 }
 
-/// Manually refreshes every confirmed ProjectPath of one Project. Individual Git read
+/// Manually refreshes every active ProjectPath of one Project. Individual read/validation
 /// failures are recorded as availability issues and leave the last successful snapshot in
 /// place. The returned detail always reflects what was actually persisted.
 pub async fn refresh_project(
@@ -363,7 +474,266 @@ pub async fn refresh_project(
         .await?
         .ok_or_else(not_found)?;
     for path in &project.paths {
-        observe_confirmed_path(&repository, path, now).await?;
+        validate_confirmed_path(&repository, path, now).await?;
+    }
+    repository
+        .get_project(project_id)
+        .await?
+        .ok_or_else(not_found)
+}
+
+async fn require_project(
+    repository: &ProjectRepository<'_>,
+    project_id: &str,
+) -> Result<(), ProjectError> {
+    if repository.get_project(project_id).await?.is_none() {
+        return Err(not_found());
+    }
+    Ok(())
+}
+
+/// Explicitly adds a Git working copy root to an existing Project.
+///
+/// The read-only Git adapter resolves the real worktree top-level (a subdirectory or
+/// monorepo package resolves to the same top-level root and therefore never creates a new
+/// ProjectPath). The identity is normalized via `canonical_fs_path` + `canonical_path_hash`;
+/// the same root already active on this Project is refreshed, not duplicated, while another
+/// Project's active association is never touched (sharing is a separate explicit action).
+pub async fn add_git_root(
+    database: &Database,
+    project_id: &str,
+    root_path: &str,
+    now: i64,
+) -> Result<AddProjectPathOutcome, ProjectError> {
+    let trimmed = root_path.trim();
+    if trimmed.is_empty() {
+        return Err(blank_path_error());
+    }
+    let repository = ProjectRepository::new(database.pool());
+    require_project(&repository, project_id).await?;
+    let observation = observe_worktree(Path::new(trimmed), now).await?;
+    let canonical_root = observation.canonical_root;
+    let canonical_hash = canonical_path_hash(&canonical_root);
+    let root_text = canonical_root.to_string_lossy().into_owned();
+    let result = repository
+        .add_or_update_path(&AddProjectPathInput {
+            project_id,
+            root_path: &root_text,
+            canonical_path_hash: &canonical_hash,
+            kind: ProjectPathKind::Git,
+            snapshot: Some(&observation.snapshot),
+            issue: None,
+            now,
+        })
+        .await?;
+    let project = repository
+        .get_project(project_id)
+        .await?
+        .ok_or_else(not_found)?;
+    Ok(AddProjectPathOutcome {
+        project,
+        added: result.added,
+    })
+}
+
+/// Explicitly confirms a non-Git root on an existing Project.
+///
+/// This is the only way a non-Git directory becomes a ProjectPath: scanning never proposes
+/// non-Git directories. The directory itself (canonicalized) is the root. It is refused
+/// when Git reports that it lies inside a working copy (for example a monorepo package),
+/// so a subdirectory can never masquerade as an independent non-Git root. If Git cannot be
+/// asked at all, the probe error is returned rather than guessing.
+pub async fn add_non_git_root(
+    database: &Database,
+    project_id: &str,
+    root_path: &str,
+    now: i64,
+) -> Result<AddProjectPathOutcome, ProjectError> {
+    let trimmed = root_path.trim();
+    if trimmed.is_empty() {
+        return Err(blank_path_error());
+    }
+    let repository = ProjectRepository::new(database.pool());
+    require_project(&repository, project_id).await?;
+    let metadata = fs::metadata(Path::new(trimmed))
+        .map_err(|_| ProjectError::new("path-unavailable", "目录不存在或当前不可访问。"))?;
+    if !metadata.is_dir() {
+        return Err(ProjectError::new("path-not-a-directory", "路径不是目录。"));
+    }
+    let canonical_root = canonical_fs_path(Path::new(trimmed))
+        .map_err(|_| ProjectError::new("path-unavailable", "目录不存在或当前不可访问。"))?;
+    if probe_git_worktree(&canonical_root).await?.is_some() {
+        return Err(ProjectError::new(
+            "git-worktree-root-required",
+            "该目录位于 Git 工作副本内。Git 工作副本请使用 Git 根（会登记工作树顶层）；非 Git 根只能选择不属于任何 Git 工作副本的独立目录。",
+        ));
+    }
+    let canonical_hash = canonical_path_hash(&canonical_root);
+    let root_text = canonical_root.to_string_lossy().into_owned();
+    let result = repository
+        .add_or_update_path(&AddProjectPathInput {
+            project_id,
+            root_path: &root_text,
+            canonical_path_hash: &canonical_hash,
+            kind: ProjectPathKind::NonGit,
+            snapshot: None,
+            issue: None,
+            now,
+        })
+        .await?;
+    let project = repository
+        .get_project(project_id)
+        .await?
+        .ok_or_else(not_found)?;
+    Ok(AddProjectPathOutcome {
+        project,
+        added: result.added,
+    })
+}
+
+/// Explicitly shares a root that is already registered on one Project with another Project.
+///
+/// The source association is located by its ProjectPath id and is never moved, rewritten
+/// or removed. The target Project gets its own per-Project association for the same
+/// canonical identity (creating one, refreshing an active one, or reviving a previously
+/// removed one). The filesystem is only re-validated: a currently unavailable root still
+/// gets the explicit association, recorded as UNAVAILABLE until a later validation
+/// recovers; a root whose real identity changed is recorded as unavailable, not rewritten.
+pub async fn share_registered_path(
+    database: &Database,
+    source_path_id: &str,
+    target_project_id: &str,
+    now: i64,
+) -> Result<AddProjectPathOutcome, ProjectError> {
+    let repository = ProjectRepository::new(database.pool());
+    let projects = repository.list_projects().await?;
+    let target = projects
+        .iter()
+        .find(|project| project.id == target_project_id)
+        .ok_or_else(not_found)?;
+    let source = projects
+        .iter()
+        .flat_map(|project| project.paths.iter().map(move |path| (project, path)))
+        .find(|(_, path)| path.id == source_path_id);
+    let Some((source_project, source_path)) = source else {
+        return Err(path_not_found());
+    };
+    if source_project.id == target.id {
+        return Err(ProjectError::new(
+            "invalid-input",
+            "该路径已属于这个 Project，无需再共享。",
+        ));
+    }
+
+    // Re-validate the registered root's real identity without ever rewriting the source.
+    // Availability is an observation: a currently missing directory does not block the
+    // explicit association, it is recorded as unavailable with its stable issue.
+    let mut root_text = source_path.root_path.clone();
+    let mut snapshot = None;
+    let mut issue = None;
+    match source_path.kind {
+        ProjectPathKind::Git => {
+            match observe_worktree(Path::new(&source_path.root_path), now).await {
+                Ok(observation) => {
+                    if canonical_path_hash(&observation.canonical_root)
+                        != source_path.canonical_path_hash
+                    {
+                        issue = Some(identity_changed_issue(ProjectPathKind::Git));
+                    } else {
+                        root_text = observation.canonical_root.to_string_lossy().into_owned();
+                        snapshot = Some(observation.snapshot);
+                    }
+                }
+                Err(error) => {
+                    issue = Some(issue_from_error(&error));
+                }
+            }
+        }
+        ProjectPathKind::NonGit => match canonical_fs_path(Path::new(&source_path.root_path)) {
+            Ok(canonical_root)
+                if canonical_path_hash(&canonical_root) == source_path.canonical_path_hash =>
+            {
+                match fs::metadata(&canonical_root) {
+                    Ok(metadata) if metadata.is_dir() => {
+                        root_text = canonical_root.to_string_lossy().into_owned();
+                    }
+                    Ok(_) => issue = Some(non_git_not_directory_issue()),
+                    Err(_) => issue = Some(non_git_unavailable_issue()),
+                }
+            }
+            Ok(_) => issue = Some(identity_changed_issue(ProjectPathKind::NonGit)),
+            Err(_) => issue = Some(non_git_unavailable_issue()),
+        },
+    }
+
+    let result = repository
+        .add_or_update_path(&AddProjectPathInput {
+            project_id: &target.id,
+            root_path: &root_text,
+            canonical_path_hash: &source_path.canonical_path_hash,
+            kind: source_path.kind,
+            snapshot: snapshot.as_ref(),
+            issue: issue.as_ref(),
+            now,
+        })
+        .await?;
+    let project = repository
+        .get_project(&target.id)
+        .await?
+        .ok_or_else(not_found)?;
+    Ok(AddProjectPathOutcome {
+        project,
+        added: result.added,
+    })
+}
+
+/// Non-destructively removes one ProjectPath association from a Project.
+///
+/// The association row is soft-removed (`removed_at`) and its snapshot row is retained;
+/// the Project itself, its ACTIVE/ARCHIVED intent, its other paths and all history are
+/// kept. Removing the last path leaves the Project with zero active paths. If the primary
+/// path is removed, the earliest remaining active path is promoted atomically. The
+/// filesystem and Git repositories are never touched.
+pub async fn remove_project_path(
+    database: &Database,
+    project_id: &str,
+    path_id: &str,
+    now: i64,
+) -> Result<Project, ProjectError> {
+    let repository = ProjectRepository::new(database.pool());
+    let found = repository.remove_path(project_id, path_id, now).await?;
+    if !found {
+        if repository.get_project(project_id).await?.is_none() {
+            return Err(not_found());
+        }
+        return Err(path_not_found());
+    }
+    repository
+        .get_project(project_id)
+        .await?
+        .ok_or_else(not_found)
+}
+
+/// Archives or restores a Project. This only flips the user's intent
+/// (`ACTIVE` <-> `ARCHIVED`) and `updated_at`; every path, snapshot, availability
+/// observation and all other data are retained untouched (and nothing is re-validated).
+pub async fn set_project_archived(
+    database: &Database,
+    project_id: &str,
+    archived: bool,
+    now: i64,
+) -> Result<Project, ProjectError> {
+    let repository = ProjectRepository::new(database.pool());
+    let status = if archived {
+        ProjectStatus::Archived
+    } else {
+        ProjectStatus::Active
+    };
+    let found = repository
+        .set_project_status(project_id, status, now)
+        .await?;
+    if !found {
+        return Err(not_found());
     }
     repository
         .get_project(project_id)

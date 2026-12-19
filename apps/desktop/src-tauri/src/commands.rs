@@ -1,6 +1,6 @@
 use crate::application;
 use crate::domain::{HealthReport, PersistenceCheck, Project, ProjectError, ScanResult};
-use crate::projects;
+use crate::projects::{self, AddProjectPathOutcome};
 use crate::startup::StartupStatus;
 use crate::AppState;
 
@@ -139,4 +139,84 @@ pub async fn refresh_project(
         application::unix_time_ms().saturating_sub(started_at),
     );
     outcome
+}
+
+#[tauri::command]
+pub async fn set_project_archived(
+    project_id: String,
+    archived: bool,
+    state: tauri::State<'_, AppState>,
+) -> Result<Project, ProjectError> {
+    let database = state.database().map_err(|_| database_unavailable())?;
+    projects::set_project_archived(
+        &database,
+        &project_id,
+        archived,
+        application::unix_time_ms(),
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn add_git_project_root(
+    project_id: String,
+    root_path: String,
+    state: tauri::State<'_, AppState>,
+) -> Result<AddProjectPathOutcome, ProjectError> {
+    let database = state.database().map_err(|_| database_unavailable())?;
+    projects::add_git_root(
+        &database,
+        &project_id,
+        &root_path,
+        application::unix_time_ms(),
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn add_non_git_project_root(
+    project_id: String,
+    root_path: String,
+    state: tauri::State<'_, AppState>,
+) -> Result<AddProjectPathOutcome, ProjectError> {
+    let database = state.database().map_err(|_| database_unavailable())?;
+    projects::add_non_git_root(
+        &database,
+        &project_id,
+        &root_path,
+        application::unix_time_ms(),
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn share_project_path(
+    path_id: String,
+    target_project_id: String,
+    state: tauri::State<'_, AppState>,
+) -> Result<AddProjectPathOutcome, ProjectError> {
+    let database = state.database().map_err(|_| database_unavailable())?;
+    projects::share_registered_path(
+        &database,
+        &path_id,
+        &target_project_id,
+        application::unix_time_ms(),
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn remove_project_path(
+    project_id: String,
+    path_id: String,
+    state: tauri::State<'_, AppState>,
+) -> Result<Project, ProjectError> {
+    let database = state.database().map_err(|_| database_unavailable())?;
+    projects::remove_project_path(
+        &database,
+        &project_id,
+        &path_id,
+        application::unix_time_ms(),
+    )
+    .await
 }

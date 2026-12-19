@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -103,5 +103,35 @@ describe('shared primitives', () => {
     expect(screen.getByRole('dialog', { name: '示例对话框' })).toBeTruthy();
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('moves focus into the modal, keeps Tab inside it and restores focus to the opener on close', async () => {
+    function Overlay() {
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <Button onClick={() => setOpen(true)}>打开设置</Button>
+          <Modal open={open} title="焦点测试" onClose={() => setOpen(false)}>
+            <Button onClick={() => setOpen(false)}>完成</Button>
+          </Modal>
+        </>
+      );
+    }
+    render(<Overlay />);
+    const opener = screen.getByRole('button', { name: '打开设置' });
+    opener.focus();
+    fireEvent.click(opener);
+    const dialog = screen.getByRole('dialog', { name: '焦点测试' });
+    const closeButton = within(dialog).getByRole('button', { name: '关闭' });
+    const doneButton = within(dialog).getByRole('button', { name: '完成' });
+    await waitFor(() => expect(document.activeElement).toBe(closeButton));
+    doneButton.focus();
+    fireEvent.keyDown(window, { key: 'Tab' });
+    expect(document.activeElement).toBe(closeButton);
+    fireEvent.keyDown(window, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(doneButton);
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(opener));
   });
 });

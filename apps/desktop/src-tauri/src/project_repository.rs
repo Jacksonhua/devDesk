@@ -2,12 +2,12 @@ use std::collections::HashMap;
 
 use serde::de::DeserializeOwned;
 use sqlx::sqlite::SqliteRow;
-use sqlx::{Row, SqlitePool};
+use sqlx::{Row, SqliteConnection, SqlitePool};
 use uuid::Uuid;
 
 use crate::domain::{
     GitSnapshot, ObservedHead, ObservedRemote, PathAvailability, PathIssue, Project, ProjectPath,
-    ProjectStatus, RecentCommit, WorkingTreeStatus,
+    ProjectPathKind, ProjectStatus, RecentCommit, WorkingTreeStatus,
 };
 
 pub struct NewProjectInput<'a> {
@@ -16,6 +16,31 @@ pub struct NewProjectInput<'a> {
     pub canonical_path_hash: &'a str,
     pub snapshot: &'a GitSnapshot,
     pub now: i64,
+}
+
+/// Input for adding (or reviving) one per-Project ProjectPath association.
+///
+/// The application service has already resolved the real filesystem identity. It supplies
+/// either a fresh observation (`issue == None`; `snapshot` is present for an available Git
+/// root and absent for a non-Git root) or the structured issue explaining why the root is
+/// currently unavailable while its identity remains the stored one.
+pub struct AddProjectPathInput<'a> {
+    pub project_id: &'a str,
+    pub root_path: &'a str,
+    pub canonical_path_hash: &'a str,
+    pub kind: ProjectPathKind,
+    pub snapshot: Option<&'a GitSnapshot>,
+    pub issue: Option<&'a PathIssue>,
+    pub now: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AddProjectPathResult {
+    pub path_id: String,
+    /// True when the association became active (a new row, or a soft-removed association
+    /// revived in place). False when the root was already active on this Project and only
+    /// its latest observation was refreshed.
+    pub added: bool,
 }
 
 pub struct ProjectRepository<'a> {
@@ -27,6 +52,9 @@ impl<'a> ProjectRepository<'a> {
         Self { pool }
     }
 
+    /// Returns every Project (active and archived) with its active ProjectPath
+    /// associations. Soft-removed associations are deliberately excluded from the read
+    /// model while their rows, snapshots and primary-role history stay in SQLite.
     pub async fn list_projects(&self) -> Result<Vec<Project>, sqlx::Error> {
         let project_rows = sqlx::query(
             "SELECT id, name, description, status, created_at, updated_at \
@@ -63,13 +91,14 @@ impl<'a> ProjectRepository<'a> {
         }
 
         let path_rows = sqlx::query(
-            "SELECT pp.id, pp.project_id, pp.root_path, pp.canonical_path_hash, pp.is_primary, \
-                    pp.last_scanned_at, pp.last_verified_at, pp.availability_state, \
-                    pp.availability_reason_code, pp.availability_reason_message, \
-                    s.observed_at AS snapshot_observed_at, s.head_json, s.status_json, \
-                    s.recent_commit_json, s.remotes_json \
+            "SELECT pp.id, pp.project_id, pp.root_path, pp.canonical_path_hash, pp.path_kind, \
+                    pp.is_primary, pp.last_scanned_at, pp.last_verified_at, \
+                    pp.availability_state, pp.availability_reason_code, \
+                    pp.availability_reason_message, s.observed_at AS snapshot_observed_at, \
+                    s.head_json, s.status_json, s.recent_commit_json, s.remotes_json \
              FROM project_paths pp \
              LEFT JOIN project_path_git_snapshots s ON s.project_path_id = pp.id \
+             WHERE pp.removed_at IS NULL \
              ORDER BY pp.is_primary DESC, pp.created_at ASC, pp.id ASC",
         )
         .fetch_all(self.pool)
@@ -118,6 +147,27 @@ impl<'a> ProjectRepository<'a> {
         Ok(())
     }
 
+    /// Records a successful validation of a non-Git root: availability and timestamps
+    /// only. It never touches the Git snapshot table, so no Git evidence is fabricated.
+    pub async fn record_path_validation_success(
+        &self,
+        project_path_id: &str,
+        now: i64,
+    ) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            "UPDATE project_paths \
+             SET availability_state = 'AVAILABLE', availability_reason_code = NULL, \
+                 availability_reason_message = NULL, last_scanned_at = ?, last_verified_at = ? \
+             WHERE id = ?",
+        )
+        .bind(now)
+        .bind(now)
+        .bind(project_path_id)
+        .execute(self.pool)
+        .await?;
+        Ok(())
+    }
+
     /// Records a failed observation. It intentionally does not touch the snapshot table, so
     /// the last successful observation is preserved and clearly marked by availability.
     pub async fn record_observation_failure(
@@ -141,10 +191,12 @@ impl<'a> ProjectRepository<'a> {
         Ok(())
     }
 
-    /// Confirms one candidate atomically: either the existing Project for this canonical
-    /// root is returned, or Project + ProjectPath + snapshot are inserted in a single
-    /// `BEGIN IMMEDIATE` transaction. The write lock makes duplicate and concurrent
-    /// confirms idempotent. No other table is written (notably no ActivityEvent table).
+    /// Confirms one candidate atomically: either the existing Project that already has an
+    /// active association for this canonical root is returned, or a Project, its
+    /// ProjectPath and the Git snapshot are inserted in a single `BEGIN IMMEDIATE`
+    /// transaction. The write lock makes duplicate and concurrent confirms idempotent.
+    /// Only an active association is reused: a root whose only association was
+    /// soft-removed can be confirmed as a fresh Project (uniqueness is per Project).
     pub async fn confirm_project(
         &self,
         input: &NewProjectInput<'_>,
@@ -155,7 +207,7 @@ impl<'a> ProjectRepository<'a> {
         let mut transaction = self.pool.begin_with("BEGIN IMMEDIATE").await?;
         let existing: Option<String> = sqlx::query_scalar(
             "SELECT project_id FROM project_paths \
-             WHERE canonical_path_hash = ? \
+             WHERE canonical_path_hash = ? AND removed_at IS NULL \
              ORDER BY created_at ASC, id ASC LIMIT 1",
         )
         .bind(input.canonical_path_hash)
@@ -181,10 +233,10 @@ impl<'a> ProjectRepository<'a> {
         .await?;
         sqlx::query(
             "INSERT INTO project_paths \
-             (id, project_id, root_path, canonical_path_hash, is_primary, last_scanned_at, \
-              last_verified_at, availability_state, availability_reason_code, \
+             (id, project_id, root_path, canonical_path_hash, path_kind, removed_at, is_primary, \
+              last_scanned_at, last_verified_at, availability_state, availability_reason_code, \
               availability_reason_message, created_at) \
-             VALUES (?, ?, ?, ?, 1, ?, ?, 'AVAILABLE', NULL, NULL, ?)",
+             VALUES (?, ?, ?, ?, 'GIT', NULL, 1, ?, ?, 'AVAILABLE', NULL, NULL, ?)",
         )
         .bind(&project_path_id)
         .bind(&project_id)
@@ -199,6 +251,262 @@ impl<'a> ProjectRepository<'a> {
         transaction.commit().await?;
         Ok((project_id, true))
     }
+
+    /// Adds a confirmed root to a Project, or revives/refreshes its existing association.
+    ///
+    /// Uniqueness is `(project_id, canonical_path_hash)`, so the same root can belong to
+    /// several Projects (each with its own row) but never twice to one Project. All reads
+    /// and writes below run in one `BEGIN IMMEDIATE` transaction, which serializes
+    /// duplicate/concurrent adds and shares; the partial unique index on the active
+    /// primary path is the final integrity guard.
+    pub async fn add_or_update_path(
+        &self,
+        input: &AddProjectPathInput<'_>,
+    ) -> Result<AddProjectPathResult, sqlx::Error> {
+        let mut transaction = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let project_exists: Option<i64> = sqlx::query_scalar("SELECT 1 FROM projects WHERE id = ?")
+            .bind(input.project_id)
+            .fetch_optional(&mut *transaction)
+            .await?;
+        if project_exists.is_none() {
+            return Err(sqlx::Error::RowNotFound);
+        }
+
+        let available = input.issue.is_none();
+        let availability_state = if available {
+            "AVAILABLE"
+        } else {
+            "UNAVAILABLE"
+        };
+        let issue_code = input.issue.map(|issue| issue.code.as_str());
+        let issue_message = input.issue.map(|issue| issue.message.as_str());
+        // Only an available Git observation may carry Git evidence. Non-Git associations
+        // never expose a snapshot in the read model, even if an older row has one.
+        let snapshot = if available && input.kind == ProjectPathKind::Git {
+            input.snapshot
+        } else {
+            None
+        };
+
+        let existing = sqlx::query(
+            "SELECT id, removed_at, is_primary FROM project_paths \
+             WHERE project_id = ? AND canonical_path_hash = ?",
+        )
+        .bind(input.project_id)
+        .bind(input.canonical_path_hash)
+        .fetch_optional(&mut *transaction)
+        .await?;
+
+        let result = if let Some(row) = existing {
+            let path_id: String = row.try_get("id")?;
+            let removed_at: Option<i64> = row.try_get("removed_at")?;
+            let was_primary: i64 = row.try_get("is_primary")?;
+            let was_removed = removed_at.is_some();
+
+            let is_primary = if was_removed {
+                // A revived association takes the primary role only when nothing else is
+                // active on the Project; otherwise the existing primary stays untouched.
+                let other_active: i64 = sqlx::query_scalar(
+                    "SELECT COUNT(*) FROM project_paths \
+                     WHERE project_id = ? AND removed_at IS NULL AND id <> ?",
+                )
+                .bind(input.project_id)
+                .bind(&path_id)
+                .fetch_one(&mut *transaction)
+                .await?;
+                other_active == 0
+            } else if was_primary != 0 {
+                true
+            } else {
+                // Self-healing for legacy/inconsistent data: keep exactly one primary.
+                let other_primary: i64 = sqlx::query_scalar(
+                    "SELECT COUNT(*) FROM project_paths \
+                     WHERE project_id = ? AND removed_at IS NULL AND id <> ? AND is_primary = 1",
+                )
+                .bind(input.project_id)
+                .bind(&path_id)
+                .fetch_one(&mut *transaction)
+                .await?;
+                other_primary == 0
+            };
+
+            sqlx::query(
+                "UPDATE project_paths \
+                 SET root_path = ?, path_kind = ?, availability_state = ?, \
+                     availability_reason_code = ?, availability_reason_message = ?, \
+                     last_scanned_at = ?, \
+                     last_verified_at = CASE WHEN ? = 1 THEN ? ELSE last_verified_at END, \
+                     removed_at = NULL, is_primary = ? \
+                 WHERE id = ?",
+            )
+            .bind(input.root_path)
+            .bind(input.kind.as_db_str())
+            .bind(availability_state)
+            .bind(issue_code)
+            .bind(issue_message)
+            .bind(input.now)
+            .bind(if available { 1_i64 } else { 0_i64 })
+            .bind(input.now)
+            .bind(if is_primary { 1_i64 } else { 0_i64 })
+            .bind(&path_id)
+            .execute(&mut *transaction)
+            .await?;
+            if let Some(snapshot) = snapshot {
+                upsert_snapshot(&mut transaction, &path_id, snapshot).await?;
+            }
+            touch_project(&mut transaction, input.project_id, input.now).await?;
+            AddProjectPathResult {
+                path_id,
+                added: was_removed,
+            }
+        } else {
+            let path_id = Uuid::new_v4().to_string();
+            let other_active: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM project_paths \
+                 WHERE project_id = ? AND removed_at IS NULL",
+            )
+            .bind(input.project_id)
+            .fetch_one(&mut *transaction)
+            .await?;
+            let is_primary = other_active == 0;
+            let last_verified_at = if available { Some(input.now) } else { None };
+            sqlx::query(
+                "INSERT INTO project_paths \
+                 (id, project_id, root_path, canonical_path_hash, path_kind, is_primary, \
+                  last_scanned_at, last_verified_at, availability_state, \
+                  availability_reason_code, availability_reason_message, created_at, removed_at) \
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)",
+            )
+            .bind(&path_id)
+            .bind(input.project_id)
+            .bind(input.root_path)
+            .bind(input.canonical_path_hash)
+            .bind(input.kind.as_db_str())
+            .bind(if is_primary { 1_i64 } else { 0_i64 })
+            .bind(input.now)
+            .bind(last_verified_at)
+            .bind(availability_state)
+            .bind(issue_code)
+            .bind(issue_message)
+            .bind(input.now)
+            .execute(&mut *transaction)
+            .await?;
+            if let Some(snapshot) = snapshot {
+                upsert_snapshot(&mut transaction, &path_id, snapshot).await?;
+            }
+            touch_project(&mut transaction, input.project_id, input.now).await?;
+            AddProjectPathResult {
+                path_id,
+                added: true,
+            }
+        };
+        transaction.commit().await?;
+        Ok(result)
+    }
+
+    /// Soft-removes one active association from a Project.
+    ///
+    /// The row is never physically deleted: `removed_at` is set, `is_primary` is cleared,
+    /// and the snapshot row (and the rest of the Project, its other paths and all history)
+    /// remains. When the primary association is removed, the earliest remaining active
+    /// path is promoted inside the same transaction. Removing the last path is allowed:
+    /// the Project keeps its ACTIVE/ARCHIVED intent and simply has zero active paths.
+    ///
+    /// Returns `Ok(false)` when the path id does not belong to this Project. Removing an
+    /// already removed association is an idempotent no-op (including `updated_at`).
+    pub async fn remove_path(
+        &self,
+        project_id: &str,
+        path_id: &str,
+        now: i64,
+    ) -> Result<bool, sqlx::Error> {
+        let mut transaction = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let row = sqlx::query(
+            "SELECT is_primary, removed_at FROM project_paths \
+             WHERE id = ? AND project_id = ?",
+        )
+        .bind(path_id)
+        .bind(project_id)
+        .fetch_optional(&mut *transaction)
+        .await?;
+        let Some(row) = row else {
+            transaction.rollback().await?;
+            return Ok(false);
+        };
+        let was_primary: i64 = row.try_get("is_primary")?;
+        let removed_at: Option<i64> = row.try_get("removed_at")?;
+        if removed_at.is_some() {
+            transaction.commit().await?;
+            return Ok(true);
+        }
+
+        sqlx::query("UPDATE project_paths SET removed_at = ?, is_primary = 0 WHERE id = ?")
+            .bind(now)
+            .bind(path_id)
+            .execute(&mut *transaction)
+            .await?;
+        if was_primary != 0 {
+            sqlx::query(
+                "UPDATE project_paths SET is_primary = 1 WHERE id = ( \
+                     SELECT id FROM project_paths \
+                     WHERE project_id = ? AND removed_at IS NULL \
+                     ORDER BY created_at ASC, id ASC LIMIT 1 \
+                 )",
+            )
+            .bind(project_id)
+            .execute(&mut *transaction)
+            .await?;
+        }
+        touch_project(&mut transaction, project_id, now).await?;
+        transaction.commit().await?;
+        Ok(true)
+    }
+
+    /// Flips only the user's archive intent and `updated_at`. A no-op (including for an
+    /// already matching status) leaves `updated_at` untouched. No path, snapshot,
+    /// availability or external state is read or rewritten.
+    ///
+    /// Returns `Ok(false)` when the Project does not exist.
+    pub async fn set_project_status(
+        &self,
+        project_id: &str,
+        status: ProjectStatus,
+        now: i64,
+    ) -> Result<bool, sqlx::Error> {
+        let mut transaction = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let current: Option<String> =
+            sqlx::query_scalar("SELECT status FROM projects WHERE id = ?")
+                .bind(project_id)
+                .fetch_optional(&mut *transaction)
+                .await?;
+        let Some(current) = current else {
+            transaction.rollback().await?;
+            return Ok(false);
+        };
+        if current != status.as_db_str() {
+            sqlx::query("UPDATE projects SET status = ?, updated_at = ? WHERE id = ?")
+                .bind(status.as_db_str())
+                .bind(now)
+                .bind(project_id)
+                .execute(&mut *transaction)
+                .await?;
+        }
+        transaction.commit().await?;
+        Ok(true)
+    }
+}
+
+async fn touch_project(
+    transaction: &mut SqliteConnection,
+    project_id: &str,
+    now: i64,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE projects SET updated_at = ? WHERE id = ?")
+        .bind(now)
+        .bind(project_id)
+        .execute(&mut *transaction)
+        .await?;
+    Ok(())
 }
 
 async fn upsert_snapshot(
@@ -248,6 +556,9 @@ fn map_path_row(row: &SqliteRow) -> Result<ProjectPath, sqlx::Error> {
             )))
         }
     };
+    let kind_text: String = row.try_get("path_kind")?;
+    let kind = ProjectPathKind::from_db_str(&kind_text)
+        .ok_or_else(|| decode_error(format!("unrecognized path kind in database: {kind_text}")))?;
     let reason_code: Option<String> = row.try_get("availability_reason_code")?;
     let reason_message: Option<String> = row.try_get("availability_reason_message")?;
     let availability_issue = match (reason_code, reason_message) {
@@ -257,25 +568,31 @@ fn map_path_row(row: &SqliteRow) -> Result<ProjectPath, sqlx::Error> {
     let is_primary: i64 = row.try_get("is_primary")?;
 
     let observed_at: Option<i64> = row.try_get("snapshot_observed_at")?;
-    let snapshot = match observed_at {
-        None => None,
-        Some(observed_at) => {
-            let head_json: String = row.try_get("head_json")?;
-            let status_json: String = row.try_get("status_json")?;
-            let recent_commit_json: Option<String> = row.try_get("recent_commit_json")?;
-            let remotes_json: String = row.try_get("remotes_json")?;
-            let head: ObservedHead = parse_json(&head_json)?;
-            let working_tree: WorkingTreeStatus = parse_json(&status_json)?;
-            let recent_commit: Option<RecentCommit> =
-                recent_commit_json.as_deref().map(parse_json).transpose()?;
-            let remotes: Vec<ObservedRemote> = parse_json(&remotes_json)?;
-            Some(GitSnapshot {
-                head,
-                working_tree,
-                recent_commit,
-                remotes,
-                observed_at,
-            })
+    // Non-Git roots never carry Git evidence in the read model. A legacy snapshot row (if
+    // any) is retained for history but is not surfaced as branch/commit/remote data.
+    let snapshot = if kind == ProjectPathKind::NonGit {
+        None
+    } else {
+        match observed_at {
+            None => None,
+            Some(observed_at) => {
+                let head_json: String = row.try_get("head_json")?;
+                let status_json: String = row.try_get("status_json")?;
+                let recent_commit_json: Option<String> = row.try_get("recent_commit_json")?;
+                let remotes_json: String = row.try_get("remotes_json")?;
+                let head: ObservedHead = parse_json(&head_json)?;
+                let working_tree: WorkingTreeStatus = parse_json(&status_json)?;
+                let recent_commit: Option<RecentCommit> =
+                    recent_commit_json.as_deref().map(parse_json).transpose()?;
+                let remotes: Vec<ObservedRemote> = parse_json(&remotes_json)?;
+                Some(GitSnapshot {
+                    head,
+                    working_tree,
+                    recent_commit,
+                    remotes,
+                    observed_at,
+                })
+            }
         }
     };
 
@@ -283,6 +600,7 @@ fn map_path_row(row: &SqliteRow) -> Result<ProjectPath, sqlx::Error> {
         id: row.try_get("id")?,
         root_path: row.try_get("root_path")?,
         canonical_path_hash: row.try_get("canonical_path_hash")?,
+        kind,
         is_primary: is_primary != 0,
         last_scanned_at: row.try_get("last_scanned_at")?,
         last_verified_at: row.try_get("last_verified_at")?,

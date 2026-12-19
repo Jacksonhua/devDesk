@@ -314,6 +314,29 @@ textarea:focus { border-color: var(--primary); }
 .path-unavailable-note { margin: 14px 0 0; border: 1px solid #514031; border-radius: 8px; background: #161209; padding: 10px 12px; color: #e6b889; font-size: 12px; line-height: 1.7; overflow-wrap: anywhere; }
 .project-path-detail .ui-state-panel { max-width: none; margin-top: 14px; }
 .project-boundary-note { margin: 14px 0 0; color: var(--ink-tertiary); font-size: 11px; line-height: 1.7; }
+
+/* 0004 — ProjectPath lifecycle: list filter, archive state, explicit path management. */
+.project-list-heading { align-items: flex-end; }
+.project-list-filter { width: 210px; flex: none; }
+.project-list-filter label { font-size: 11px; }
+.project-list-hint { margin: -4px 0 14px; color: var(--ink-tertiary); font-size: 11px; line-height: 1.65; }
+.project-path-badges { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; }
+.project-non-git-note { margin: 14px 0 0; border: 1px solid var(--hairline); border-radius: 8px; background: var(--canvas); padding: 10px 12px; color: var(--ink-subtle); font-size: 12px; line-height: 1.7; overflow-wrap: anywhere; }
+.project-path-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; margin-top: 16px; padding-top: 13px; border-top: 1px solid var(--hairline); }
+.project-path-footer .project-card-note { max-width: 560px; }
+.project-archived-note { margin: 0 0 14px; border: 1px solid var(--hairline-strong); border-radius: 8px; background: var(--surface-1); padding: 10px 12px; color: var(--ink-subtle); font-size: 12px; line-height: 1.65; }
+.project-path-actions { margin: 0 0 12px; }
+.project-detail-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.project-modal-form { display: flex; flex-direction: column; gap: 12px; }
+.project-modal-form .ui-modal-actions { margin-top: 4px; }
+.project-modal-note { margin: 10px 0 0; color: var(--ink-subtle); font-size: 12px; line-height: 1.7; overflow-wrap: anywhere; }
+.project-modal-copy { margin: 0; color: var(--ink-tertiary); font-size: 11px; line-height: 1.65; }
+.project-modal-field-row { display: flex; align-items: flex-end; gap: 8px; }
+.project-modal-field-row .ui-field { flex: 1 1 auto; min-width: 0; }
+.project-modal-picker { flex: none; min-height: 38px; }
+.project-share-preview { margin-top: 12px; border: 1px solid var(--hairline); border-radius: 10px; background: var(--canvas); padding: 12px 14px; }
+.project-share-preview .project-root { margin-top: 0; background: var(--surface-1); }
+.project-share-preview p { margin: 8px 0 0; color: var(--ink-subtle); font-size: 12px; line-height: 1.65; overflow-wrap: anywhere; }
 @media (max-width: 980px) {
   .project-evidence { grid-template-columns: 1fr; }
 }
@@ -326,4 +349,10 @@ textarea:focus { border-color: var(--primary); }
   .project-card-footer { align-items: flex-start; flex-direction: column; }
   .project-section-heading { align-items: flex-start; flex-wrap: wrap; }
   .project-evidence { grid-template-columns: 1fr; }
+  .project-list-filter { width: 100%; }
+  .project-path-badges { justify-content: flex-start; }
+  .project-path-footer { align-items: flex-start; flex-direction: column; }
+  .project-modal-field-row { flex-direction: column; align-items: stretch; }
+  .project-modal-picker { width: 100%; }
+  .project-detail-actions > * { flex: 1 1 auto; }
 }

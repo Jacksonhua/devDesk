@@ -133,11 +133,18 @@ export interface PathIssue {
 
 export type PathAvailability = 'available' | 'unavailable';
 export type ProjectStatus = 'active' | 'archived';
+export type ProjectPathKind = 'git' | 'nonGit';
 
 export interface ProjectPath {
   id: string;
   rootPath: string;
   canonicalPathHash: string;
+  /**
+   * `git` = a real Git worktree top-level (linked worktrees are separate roots);
+   * `nonGit` = an explicitly confirmed non-Git directory root. A non-Git root never
+   * carries Git evidence, so its snapshot is always null.
+   */
+  kind: ProjectPathKind;
   isPrimary: boolean;
   lastScannedAt: number | null;
   lastVerifiedAt: number | null;
@@ -157,6 +164,13 @@ export interface Project {
   paths: ProjectPath[];
 }
 
+/** Result of explicitly adding or sharing a root on an existing Project. */
+export interface AddProjectPathResult {
+  project: Project;
+  /** False when the root was already active on that Project (no duplicate was added). */
+  added: boolean;
+}
+
 export interface DesktopApi {
   /** In-memory startup status from the Rust app state; does not run a new DB init. */
   getStartupStatus(): Promise<StartupStatus>;
@@ -168,7 +182,7 @@ export interface DesktopApi {
   /** Confirmed Projects only; candidates live only in the scan result. */
   listProjects(): Promise<Project[]>;
   /** Opens the OS-native directory chooser. Returns null when cancelled. */
-  pickProjectDirectory(): Promise<string | null>;
+  pickProjectDirectory(title?: string): Promise<string | null>;
   /** Read-only Git discovery. Never creates a Project or deletes existing data. */
   scanProjectDirectory(root: string): Promise<ScanResult>;
   /** Explicit user confirmation of a real Git worktree candidate. */
@@ -176,6 +190,16 @@ export interface DesktopApi {
   getProject(projectId: string): Promise<Project>;
   /** Re-reads Git for a confirmed Project; failures keep the last good snapshot. */
   refreshProject(projectId: string): Promise<Project>;
+  /** Flips only the user's ACTIVE/ARCHIVED intent; retains every path and snapshot. */
+  setProjectArchived(projectId: string, archived: boolean): Promise<Project>;
+  /** Explicitly adds a Git worktree top-level (never a subdirectory) to an existing Project. */
+  addGitRootToProject(projectId: string, rootPath: string): Promise<AddProjectPathResult>;
+  /** Explicitly confirms a non-Git directory itself as a root on an existing Project. */
+  addNonGitRootToProject(projectId: string, rootPath: string): Promise<AddProjectPathResult>;
+  /** Explicitly adds a root already registered on another Project to the target Project. */
+  shareProjectPath(pathId: string, targetProjectId: string): Promise<AddProjectPathResult>;
+  /** Non-destructively removes one ProjectPath association from a Project. */
+  removeProjectPath(projectId: string, pathId: string): Promise<Project>;
 }
 
 export const tauriApi: DesktopApi = {
@@ -185,11 +209,11 @@ export const tauriApi: DesktopApi = {
   listPersistenceChecks: () => invoke<PersistenceCheck[]>('list_persistence_checks'),
   createPersistenceCheck: (note: string) => invoke<PersistenceCheck>('create_persistence_check', { note }),
   listProjects: () => invoke<Project[]>('list_projects'),
-  pickProjectDirectory: async () => {
+  pickProjectDirectory: async (title?: string) => {
     const selected = await openDialog({
       directory: true,
       multiple: false,
-      title: '选择要扫描的目录',
+      title: title ?? '选择要扫描的目录',
     });
     return selected ?? null;
   },
@@ -198,6 +222,16 @@ export const tauriApi: DesktopApi = {
     invoke<Project>('confirm_project_candidate', { rootPath }),
   getProject: (projectId: string) => invoke<Project>('get_project', { projectId }),
   refreshProject: (projectId: string) => invoke<Project>('refresh_project', { projectId }),
+  setProjectArchived: (projectId: string, archived: boolean) =>
+    invoke<Project>('set_project_archived', { projectId, archived }),
+  addGitRootToProject: (projectId: string, rootPath: string) =>
+    invoke<AddProjectPathResult>('add_git_project_root', { projectId, rootPath }),
+  addNonGitRootToProject: (projectId: string, rootPath: string) =>
+    invoke<AddProjectPathResult>('add_non_git_project_root', { projectId, rootPath }),
+  shareProjectPath: (pathId: string, targetProjectId: string) =>
+    invoke<AddProjectPathResult>('share_project_path', { pathId, targetProjectId }),
+  removeProjectPath: (projectId: string, pathId: string) =>
+    invoke<Project>('remove_project_path', { projectId, pathId }),
 };
 
 export function isApiError(error: unknown): error is ApiError {

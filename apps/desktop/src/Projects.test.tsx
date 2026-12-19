@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { ApplicationRoutes } from './App';
 import type {
+  AddProjectPathResult,
   DesktopApi,
   GitSnapshot,
   Project,
@@ -57,6 +58,7 @@ function makePath(name = 'demo', overrides: Partial<ProjectPath> = {}): ProjectP
     id: `path-${name}`,
     rootPath: `C:\\work\\${name}`,
     canonicalPathHash: `hash-${name}`,
+    kind: 'git',
     isPrimary: true,
     lastScannedAt: T0,
     lastVerifiedAt: T0,
@@ -105,6 +107,11 @@ function makeApi(overrides: Partial<DesktopApi> = {}): DesktopApi {
     confirmProjectCandidate: vi.fn(),
     getProject: vi.fn(),
     refreshProject: vi.fn(),
+    setProjectArchived: vi.fn(),
+    addGitRootToProject: vi.fn(),
+    addNonGitRootToProject: vi.fn(),
+    shareProjectPath: vi.fn(),
+    removeProjectPath: vi.fn(),
     ...overrides,
   };
 }
@@ -692,5 +699,476 @@ describe('Project detail', () => {
     expect(screen.getByText('已确认 · ARCHIVED')).toBeTruthy();
     expect(screen.queryByText('已确认 · ACTIVE')).toBeNull();
     await waitFor(() => expect(api.getProject).toHaveBeenCalledWith('project-archive-me'));
+  });
+});
+
+describe('Project lifecycle: archive, restore, paths and sharing', () => {
+  it('hides archived projects from the default active list and exposes them through the filter', async () => {
+    const active = makeProject('active-one');
+    const archived = makeProject('archived-one', { status: 'archived' });
+    const api = makeApi({ listProjects: vi.fn().mockResolvedValue([active, archived]) });
+    renderAt('/projects', api);
+    expect(await screen.findByRole('link', { name: 'active-one' })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'archived-one' })).toBeNull();
+    expect(screen.queryByRole('link', { name: /查看 archived-one 的详情/ })).toBeNull();
+    const filter = screen.getByLabelText('显示项目') as HTMLSelectElement;
+    expect(filter.value).toBe('active');
+    expect(within(filter).getByRole('option', { name: '活跃项目（1）' })).toBeTruthy();
+    expect(within(filter).getByRole('option', { name: '已归档（1）' })).toBeTruthy();
+    expect(within(filter).getByRole('option', { name: '全部（2）' })).toBeTruthy();
+    expect(screen.getByText(/默认仅显示活跃（ACTIVE）项目/)).toBeTruthy();
+
+    fireEvent.change(filter, { target: { value: 'archived' } });
+    const archivedLink = await screen.findByRole('link', { name: 'archived-one' });
+    expect(archivedLink.getAttribute('href')).toBe('/projects/project-archived-one');
+    expect(screen.queryByRole('link', { name: 'active-one' })).toBeNull();
+    const archivedCard = archivedLink.closest('.project-card') as HTMLElement;
+    expect(within(archivedCard).getByText('已归档')).toBeTruthy();
+    expect(within(archivedCard).getByText(/默认隐藏；打开详情可恢复/)).toBeTruthy();
+    expect(within(archivedCard).queryByText('已确认')).toBeNull();
+
+    fireEvent.change(filter, { target: { value: 'all' } });
+    expect(screen.getByRole('link', { name: 'active-one' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'archived-one' })).toBeTruthy();
+
+    fireEvent.change(filter, { target: { value: 'active' } });
+    expect(screen.queryByRole('link', { name: 'archived-one' })).toBeNull();
+  });
+
+  it('never treats an all-archived list as empty and explains how to reach archived projects', async () => {
+    const archived = makeProject('archived-one', { status: 'archived' });
+    const api = makeApi({ listProjects: vi.fn().mockResolvedValue([archived]) });
+    renderAt('/projects', api);
+    expect(await screen.findByText('还没有活跃的 Project')).toBeTruthy();
+    expect(screen.getByText(/已归档的 1 个 Project 仍完整保留/)).toBeTruthy();
+    expect(screen.queryByText('还没有已确认的 Project')).toBeNull();
+    fireEvent.change(screen.getByLabelText('显示项目'), { target: { value: 'archived' } });
+    expect(await screen.findByRole('link', { name: 'archived-one' })).toBeTruthy();
+  });
+
+  it('archives and restores a Project only after explicit confirmation and keeps its data visible', async () => {
+    const active = makeProject('demo');
+    const archived = makeProject('demo', { status: 'archived', updatedAt: T0 + 1_000 });
+    const restored = makeProject('demo', { status: 'active', updatedAt: T0 + 2_000 });
+    const pendingArchive = deferred<Project>();
+    const setProjectArchived = vi
+      .fn()
+      .mockReturnValueOnce(pendingArchive.promise)
+      .mockResolvedValueOnce(restored);
+    const api = makeApi({ getProject: vi.fn().mockResolvedValue(active), setProjectArchived });
+    renderAt('/projects/project-demo', api);
+    expect(await screen.findByRole('heading', { level: 1, name: 'demo' })).toBeTruthy();
+    expect(screen.getByText('已确认 · ACTIVE')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: '归档 Project' }));
+    const dialog = screen.getByRole('dialog', { name: '归档 Project？' });
+    expect(dialog.textContent).toContain('只改变默认列表可见性');
+    expect(dialog.textContent).toContain('不会删除 Project');
+    expect(dialog.textContent).toContain('不会修改');
+    expect(setProjectArchived).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole('button', { name: '取消' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(setProjectArchived).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: '归档 Project' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '确认归档' }));
+    expect(setProjectArchived).toHaveBeenCalledWith('project-demo', true);
+    const archiveBusy = within(screen.getByRole('dialog')).getByRole('button', { name: '正在归档…' });
+    expect((archiveBusy as HTMLButtonElement).disabled).toBe(true);
+    await act(async () => {
+      pendingArchive.resolve(archived);
+    });
+    expect(await screen.findByText('已确认 · ARCHIVED')).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByText(/已归档 Project「demo」/)).toBeTruthy();
+    expect(screen.getByText(/此 Project 已归档：默认列表隐藏/)).toBeTruthy();
+    // Archive keeps the path, evidence and times visible; nothing is hidden as deleted.
+    expect(screen.getByText('C:\\work\\demo')).toBeTruthy();
+    expect(screen.getByText('main')).toBeTruthy();
+    expect(screen.getByText('initial commit')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '恢复为活跃 Project' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '归档 Project' })).toBeNull();
+    expect(screen.queryByText('已确认 · ACTIVE')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: '恢复为活跃 Project' }));
+    const restoreDialog = screen.getByRole('dialog', { name: '恢复为活跃 Project？' });
+    expect(restoreDialog.textContent).toContain('不会修改路径可访问性');
+    fireEvent.click(within(restoreDialog).getByRole('button', { name: '确认恢复' }));
+    expect(setProjectArchived).toHaveBeenLastCalledWith('project-demo', false);
+    expect(await screen.findByText('已确认 · ACTIVE')).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByText(/已恢复 Project「demo」为活跃/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: '归档 Project' })).toBeTruthy();
+    expect(setProjectArchived).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the archive dialog, intent and data unchanged when archiving fails', async () => {
+    const active = makeProject('demo');
+    const archived = makeProject('demo', { status: 'archived' });
+    const setProjectArchived = vi
+      .fn()
+      .mockRejectedValueOnce({ code: 'database-error', message: '本地 Project 数据读取或保存失败，请重试。' })
+      .mockResolvedValueOnce(archived);
+    const api = makeApi({ getProject: vi.fn().mockResolvedValue(active), setProjectArchived });
+    renderAt('/projects/project-demo', api);
+    await screen.findByRole('heading', { level: 1, name: 'demo' });
+    fireEvent.click(screen.getByRole('button', { name: '归档 Project' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '确认归档' }));
+    expect(await screen.findByText('本地 Project 数据读取或保存失败，请重试。')).toBeTruthy();
+    expect(screen.getByRole('dialog', { name: '归档 Project？' })).toBeTruthy();
+    expect(screen.getByText('已确认 · ACTIVE')).toBeTruthy();
+    expect(screen.getByText('C:\\work\\demo')).toBeTruthy();
+    expect(
+      (within(screen.getByRole('dialog')).getByRole('button', { name: '确认归档' }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(false);
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '确认归档' }));
+    expect(await screen.findByText('已确认 · ARCHIVED')).toBeTruthy();
+    expect(setProjectArchived).toHaveBeenCalledTimes(2);
+  });
+
+  it('removes a ProjectPath association only after confirmation, keeping the Project and promoting the remaining path', async () => {
+    const first = makePath('one');
+    const second = makePath('two', {
+      id: 'path-two',
+      rootPath: 'C:\\work\\two',
+      canonicalPathHash: 'hash-two',
+      isPrimary: false,
+    });
+    const project = makeProject('demo', { paths: [first, second] });
+    const remaining = { ...second, isPrimary: true };
+    const updated = makeProject('demo', { paths: [remaining], updatedAt: T0 + 500 });
+    const removeProjectPath = vi.fn().mockResolvedValue(updated);
+    const api = makeApi({ getProject: vi.fn().mockResolvedValue(project), removeProjectPath });
+    renderAt('/projects/project-demo', api);
+    await screen.findByRole('heading', { level: 1, name: 'demo' });
+
+    fireEvent.click(screen.getByRole('button', { name: '移除 C:\\work\\one 的关联' }));
+    const dialog = screen.getByRole('dialog', { name: '移除 ProjectPath 关联？' });
+    expect(dialog.textContent).toContain('C:\\work\\one');
+    expect(dialog.textContent).toContain('不会删除 Project');
+    expect(dialog.textContent).toContain('不会触碰磁盘上的任何文件');
+    expect(dialog.textContent).toContain('最早登记的一条');
+    expect(removeProjectPath).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole('button', { name: '取消' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(removeProjectPath).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: '移除 C:\\work\\two 的关联' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: '移除 C:\\work\\one 的关联' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '确认移除关联' }));
+    expect(removeProjectPath).toHaveBeenCalledWith('project-demo', 'path-one');
+    expect(
+      await screen.findByText('已移除 ProjectPath 关联。Project、其他路径与已有记录仍保留。'),
+    ).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByText('C:\\work\\one')).toBeNull();
+    expect(screen.getByText('C:\\work\\two')).toBeTruthy();
+    expect(screen.getByText('主路径')).toBeTruthy();
+    expect(screen.getByText('已确认 · ACTIVE')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '移除 C:\\work\\one 的关联' })).toBeNull();
+  });
+
+  it('keeps an ACTIVE zero-path Project after removing the last path and keeps the dialog on failure', async () => {
+    const only = makePath('demo');
+    const project = makeProject('demo', { paths: [only] });
+    const emptied = makeProject('demo', { paths: [], updatedAt: T0 + 700 });
+    const removeProjectPath = vi
+      .fn()
+      .mockRejectedValueOnce({ code: 'database-error', message: '本地 Project 数据读取或保存失败，请重试。' })
+      .mockResolvedValueOnce(emptied);
+    const api = makeApi({ getProject: vi.fn().mockResolvedValue(project), removeProjectPath });
+    renderAt('/projects/project-demo', api);
+    await screen.findByRole('heading', { level: 1, name: 'demo' });
+
+    fireEvent.click(screen.getByRole('button', { name: '移除 C:\\work\\demo 的关联' }));
+    const dialog = screen.getByRole('dialog', { name: '移除 ProjectPath 关联？' });
+    expect(dialog.textContent).toContain('最后一个路径');
+    expect(dialog.textContent).toContain('状态（活跃／已归档）不变');
+    expect(dialog.textContent).not.toContain('最早登记的一条');
+    fireEvent.click(within(dialog).getByRole('button', { name: '确认移除关联' }));
+    expect(await screen.findByText('本地 Project 数据读取或保存失败，请重试。')).toBeTruthy();
+    expect(screen.getByRole('dialog', { name: '移除 ProjectPath 关联？' })).toBeTruthy();
+    expect(screen.getByText('已确认 · ACTIVE')).toBeTruthy();
+    expect(screen.getAllByText('C:\\work\\demo').length).toBeGreaterThan(0);
+    expect(removeProjectPath).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '确认移除关联' }));
+    expect(await screen.findByText('这个 Project 暂无关联路径')).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByText('已确认 · ACTIVE')).toBeTruthy();
+    expect(screen.queryByText('已确认 · ARCHIVED')).toBeNull();
+    expect(screen.queryByText('C:\\work\\demo')).toBeNull();
+    expect(removeProjectPath).toHaveBeenCalledTimes(2);
+    expect(screen.getByText(/Project 与已有历史仍然保留/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: '添加路径…' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '共享已登记的路径…' })).toBeTruthy();
+  });
+
+  it('adds an explicit Git root and keeps the dialog open with sanitized errors when it cannot', async () => {
+    const project = makeProject('demo');
+    const other = makePath('other', {
+      id: 'path-other',
+      rootPath: 'C:\\work\\other',
+      canonicalPathHash: 'hash-other',
+      isPrimary: false,
+    });
+    const updated = makeProject('demo', {
+      paths: [project.paths[0], other],
+      updatedAt: T0 + 1_000,
+    });
+    const pending = deferred<AddProjectPathResult>();
+    const addGitRootToProject = vi
+      .fn()
+      .mockReturnValueOnce(pending.promise)
+      .mockRejectedValueOnce({
+        code: 'worktree-unavailable',
+        message: '工作副本目录不存在或当前不可访问。',
+      });
+    const api = makeApi({ getProject: vi.fn().mockResolvedValue(project), addGitRootToProject });
+    renderAt('/projects/project-demo', api);
+    await screen.findByRole('heading', { level: 1, name: 'demo' });
+    expect(addGitRootToProject).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: '添加路径…' }));
+    const dialog = screen.getByRole('dialog', { name: '添加路径' });
+    expect((within(dialog).getByLabelText('路径类型') as HTMLSelectElement).value).toBe('git');
+    expect(dialog.textContent).toContain('工作树顶层');
+    expect(dialog.textContent).toContain('linked worktree');
+    expect(dialog.textContent).toContain('只编辑 DevDesk 的 Project 元数据');
+
+    fireEvent.click(within(dialog).getByRole('button', { name: '确认添加 Git 根' }));
+    expect(await within(dialog).findByText('请输入要添加的目录路径。')).toBeTruthy();
+    expect(addGitRootToProject).not.toHaveBeenCalled();
+
+    fireEvent.change(within(dialog).getByLabelText('目录路径'), {
+      target: { value: '   C:\\work\\other   ' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: '确认添加 Git 根' }));
+    expect(addGitRootToProject).toHaveBeenCalledWith('project-demo', 'C:\\work\\other');
+    const busy = within(dialog).getByRole('button', { name: '正在添加…' });
+    expect((busy as HTMLButtonElement).disabled).toBe(true);
+    await act(async () => {
+      pending.resolve({ project: updated, added: true });
+    });
+    expect(await screen.findByText(/已添加并确认路径/)).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByText('C:\\work\\other')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: '添加路径…' }));
+    const reopened = screen.getByRole('dialog', { name: '添加路径' });
+    expect((within(reopened).getByLabelText('目录路径') as HTMLInputElement).value).toBe('');
+    fireEvent.change(within(reopened).getByLabelText('目录路径'), {
+      target: { value: 'C:\\missing' },
+    });
+    fireEvent.click(within(reopened).getByRole('button', { name: '确认添加 Git 根' }));
+    expect(await within(reopened).findByText('工作副本目录不存在或当前不可访问。')).toBeTruthy();
+    expect(screen.getByRole('dialog', { name: '添加路径' })).toBeTruthy();
+    expect(screen.getByText('C:\\work\\demo')).toBeTruthy();
+    expect(addGitRootToProject).toHaveBeenCalledTimes(2);
+  });
+
+  it('confirms a non-Git root explicitly, fills a picked directory without submitting, and renders honest non-Git evidence', async () => {
+    const project = makeProject('demo');
+    const plain = makePath('plain', {
+      id: 'path-plain',
+      rootPath: 'C:\\docs\\plain',
+      canonicalPathHash: 'hash-plain',
+      kind: 'nonGit',
+      isPrimary: false,
+      snapshot: null,
+      lastScannedAt: T0 + 500,
+      lastVerifiedAt: T0 + 500,
+    });
+    const updated = makeProject('demo', {
+      paths: [project.paths[0], plain],
+      updatedAt: T0 + 500,
+    });
+    const addNonGitRootToProject = vi
+      .fn()
+      .mockRejectedValueOnce({
+        code: 'git-worktree-root-required',
+        message:
+          '该目录位于 Git 工作副本内。Git 工作副本请使用 Git 根（会登记工作树顶层）；非 Git 根只能选择不属于任何 Git 工作副本的独立目录。',
+      })
+      .mockResolvedValueOnce({ project: updated, added: true });
+    const pickProjectDirectory = vi.fn().mockResolvedValue('C:\\docs\\plain');
+    const api = makeApi({
+      getProject: vi.fn().mockResolvedValue(project),
+      addNonGitRootToProject,
+      pickProjectDirectory,
+    });
+    renderAt('/projects/project-demo', api);
+    await screen.findByRole('heading', { level: 1, name: 'demo' });
+
+    fireEvent.click(screen.getByRole('button', { name: '添加路径…' }));
+    const dialog = screen.getByRole('dialog', { name: '添加路径' });
+    fireEvent.change(within(dialog).getByLabelText('路径类型'), {
+      target: { value: 'nonGit' },
+    });
+    expect(within(dialog).getByText(/非 Git 根：只在明确确认后/)).toBeTruthy();
+    expect(
+      within(dialog).getByText(/不会读取、显示也不编造分支、提交或 remote/),
+    ).toBeTruthy();
+    expect(within(dialog).getByRole('button', { name: '确认添加非 Git 根' })).toBeTruthy();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: '选择目录' }));
+    await waitFor(() => expect(pickProjectDirectory).toHaveBeenCalledOnce());
+    expect(pickProjectDirectory).toHaveBeenCalledWith('选择要添加的目录');
+    await waitFor(() =>
+      expect((within(dialog).getByLabelText('目录路径') as HTMLInputElement).value).toBe(
+        'C:\\docs\\plain',
+      ),
+    );
+    expect(addNonGitRootToProject).not.toHaveBeenCalled();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: '确认添加非 Git 根' }));
+    expect(addNonGitRootToProject).toHaveBeenCalledWith('project-demo', 'C:\\docs\\plain');
+    expect(await within(dialog).findByText(/该目录位于 Git 工作副本内/)).toBeTruthy();
+    expect(screen.getByRole('dialog', { name: '添加路径' })).toBeTruthy();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: '确认添加非 Git 根' }));
+    expect(await screen.findByText(/已添加并确认路径/)).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    const plainCard = screen.getByText('C:\\docs\\plain').closest('section') as HTMLElement;
+    expect(within(plainCard).getByText('非 Git 根')).toBeTruthy();
+    expect(within(plainCard).getByText(/这是一个非 Git 根目录/)).toBeTruthy();
+    expect(within(plainCard).getByText('可访问')).toBeTruthy();
+    expect(within(plainCard).queryByText('当前分支')).toBeNull();
+    expect(within(plainCard).queryByText('最近提交')).toBeNull();
+    expect(within(plainCard).queryByText('没有可显示的 Git 观察')).toBeNull();
+    expect(within(plainCard).queryByText('Git 工作树')).toBeNull();
+    const gitCard = screen.getByText('C:\\work\\demo').closest('section') as HTMLElement;
+    expect(within(gitCard).getByText('Git 工作树')).toBeTruthy();
+    expect(within(gitCard).getByText('当前分支')).toBeTruthy();
+    expect(within(gitCard).getByText('主路径')).toBeTruthy();
+    expect(addNonGitRootToProject).toHaveBeenCalledTimes(2);
+  });
+
+  it('shares an already registered path into the current Project only after an explicit choice and confirmation', async () => {
+    const target = makeProject('target', { id: 'project-target' });
+    const source = makeProject('source', {
+      id: 'project-source',
+      paths: [
+        makePath('source', {
+          id: 'path-source',
+          rootPath: 'C:\\work\\source',
+          canonicalPathHash: 'hash-source',
+        }),
+      ],
+    });
+    const old = makeProject('old', {
+      id: 'project-old',
+      status: 'archived',
+      paths: [
+        makePath('old', {
+          id: 'path-old',
+          rootPath: 'C:\\work\\old',
+          canonicalPathHash: 'hash-old',
+        }),
+      ],
+    });
+    const shared = makePath('source', {
+      id: 'path-shared',
+      rootPath: 'C:\\work\\source',
+      canonicalPathHash: 'hash-source',
+      isPrimary: false,
+      lastScannedAt: T0 + 3000,
+      lastVerifiedAt: T0 + 3000,
+      snapshot: snapshot({ observedAt: T0 + 3000 }),
+    });
+    const updated = makeProject('target', {
+      id: 'project-target',
+      paths: [...target.paths, shared],
+      updatedAt: T0 + 3000,
+    });
+    const pendingList = deferred<Project[]>();
+    const listProjects = vi
+      .fn()
+      .mockReturnValueOnce(pendingList.promise)
+      .mockResolvedValue([target, source, old]);
+    const shareProjectPath = vi
+      .fn()
+      .mockResolvedValueOnce({ project: updated, added: true })
+      .mockResolvedValueOnce({ project: updated, added: false });
+    const api = makeApi({
+      getProject: vi.fn().mockResolvedValue(target),
+      listProjects,
+      shareProjectPath,
+    });
+    renderAt('/projects/project-target', api);
+    await screen.findByRole('heading', { level: 1, name: 'target' });
+    expect(listProjects).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: '共享已登记的路径…' }));
+    let dialog = screen.getByRole('dialog', { name: '共享已登记的路径' });
+    expect(within(dialog).getByText('正在读取已登记的路径…')).toBeTruthy();
+    await act(async () => {
+      pendingList.resolve([target, source, old]);
+    });
+    const select = (await within(dialog).findByLabelText('已登记的路径')) as HTMLSelectElement;
+    const optionTexts = within(select)
+      .getAllByRole('option')
+      .map((option) => option.textContent ?? '');
+    expect(
+      optionTexts.some((text) => text.includes('C:\\work\\source') && text.includes('source')),
+    ).toBe(true);
+    expect(
+      optionTexts.some((text) => text.includes('C:\\work\\old') && text.includes('已归档')),
+    ).toBe(true);
+    expect(optionTexts.some((text) => text.includes('C:\\work\\target'))).toBe(false);
+    const confirmBefore = within(dialog).getByRole('button', {
+      name: '确认共享到此 Project',
+    }) as HTMLButtonElement;
+    expect(confirmBefore.disabled).toBe(true);
+    expect(shareProjectPath).not.toHaveBeenCalled();
+
+    fireEvent.change(select, { target: { value: 'path-source' } });
+    expect(within(dialog).getByText(/来源 Project：source/)).toBeTruthy();
+    expect(within(dialog).getByText('类型：Git 工作树')).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: '确认共享到此 Project' }));
+    expect(shareProjectPath).toHaveBeenCalledWith('path-source', 'project-target');
+    expect(await screen.findByText('已把已登记的路径共享到 Project「target」。')).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByText('C:\\work\\source')).toBeTruthy();
+    expect(screen.getByText('C:\\work\\target')).toBeTruthy();
+    expect(listProjects).toHaveBeenCalledTimes(1);
+
+    // Re-open: the list is re-read; sharing the same path again is idempotent and says so.
+    fireEvent.click(screen.getByRole('button', { name: '共享已登记的路径…' }));
+    dialog = screen.getByRole('dialog', { name: '共享已登记的路径' });
+    const secondSelect = (await within(dialog).findByLabelText(
+      '已登记的路径',
+    )) as HTMLSelectElement;
+    expect(secondSelect.value).toBe('');
+    fireEvent.change(secondSelect, { target: { value: 'path-source' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: '确认共享到此 Project' }));
+    expect(
+      await screen.findByText('Project「target」已经登记了这个根路径，未重复添加。'),
+    ).toBeTruthy();
+    expect(listProjects).toHaveBeenCalledTimes(2);
+    expect(shareProjectPath).toHaveBeenCalledTimes(2);
+    expect(screen.getAllByText('C:\\work\\source')).toHaveLength(1);
+  });
+
+  it('shows honest loading, error/retry and empty states in the share dialog', async () => {
+    const target = makeProject('target', { id: 'project-target' });
+    const listProjects = vi
+      .fn()
+      .mockRejectedValueOnce({ code: 'database-error', message: '本地 Project 数据读取或保存失败，请重试。' })
+      .mockResolvedValueOnce([target]);
+    const api = makeApi({ getProject: vi.fn().mockResolvedValue(target), listProjects });
+    renderAt('/projects/project-target', api);
+    await screen.findByRole('heading', { level: 1, name: 'target' });
+    fireEvent.click(screen.getByRole('button', { name: '共享已登记的路径…' }));
+    const dialog = screen.getByRole('dialog', { name: '共享已登记的路径' });
+    expect(await within(dialog).findByText('无法读取已登记的路径')).toBeTruthy();
+    expect(within(dialog).getByText('本地 Project 数据读取或保存失败，请重试。')).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: '重试' }));
+    expect(await within(dialog).findByText('没有其他 Project 的已登记路径')).toBeTruthy();
+    expect(within(dialog).queryByLabelText('已登记的路径')).toBeNull();
+    fireEvent.click(within(dialog).getByRole('button', { name: '取消' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 });

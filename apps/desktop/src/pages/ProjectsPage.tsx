@@ -10,7 +10,7 @@ import {
   type ProjectCandidate,
   type ScanResult,
 } from '../api';
-import { Button, PageHeader, StatePanel, StatusBadge, TextField } from '../ui';
+import { Button, PageHeader, SelectField, StatePanel, StatusBadge, TextField } from '../ui';
 import { CommitValue, HeadValue, RemotesValue } from './ProjectEvidence';
 import {
   describeHead,
@@ -22,6 +22,8 @@ import {
 interface ProjectsPageProps {
   api?: DesktopApi;
 }
+
+type ProjectListFilter = 'active' | 'archived' | 'all';
 
 function sortProjects(projects: Project[]): Project[] {
   return [...projects].sort((left, right) => {
@@ -107,6 +109,7 @@ function CandidateCard({
 }
 
 function ConfirmedProjectCard({ project }: { project: Project }) {
+  const archived = project.status === 'archived';
   return (
     <div className="project-card project-confirmed-card">
       <header className="project-card-head">
@@ -118,16 +121,23 @@ function ConfirmedProjectCard({ project }: { project: Project }) {
             </Link>
           </h3>
         </div>
-        <StatusBadge tone="success">已确认</StatusBadge>
+        <StatusBadge tone={archived ? 'neutral' : 'success'}>
+          {archived ? '已归档' : '已确认'}
+        </StatusBadge>
       </header>
       {project.paths.map((path) => (
         <div className="project-path-summary" key={path.id}>
           <code className="project-root">{path.rootPath}</code>
           <div className="project-path-meta">
+            <StatusBadge tone={path.kind === 'git' ? 'info' : 'neutral'}>
+              {path.kind === 'git' ? 'Git 工作树' : '非 Git 根'}
+            </StatusBadge>
             <StatusBadge tone={path.availability === 'available' ? 'success' : 'attention'}>
               {path.availability === 'available' ? '可访问' : '暂不可访问'}
             </StatusBadge>
-            {path.snapshot ? (
+            {path.kind === 'nonGit' ? (
+              <span>非 Git 根目录 · 无 Git 观察</span>
+            ) : path.snapshot ? (
               <span>
                 {describeHead(path.snapshot.head)}
                 {path.snapshot.workingTree.clean ? ' · 干净' : ' · 有未提交变更'}
@@ -148,6 +158,7 @@ function ConfirmedProjectCard({ project }: { project: Project }) {
       ))}
       <footer className="project-card-footer">
         <span className="project-card-note">
+          {archived && '已归档项目默认隐藏；打开详情可恢复。 '}
           已确认于{' '}
           <time dateTime={isoDateTime(project.createdAt)}>{localTimestamp(project.createdAt)}</time>
         </span>
@@ -175,6 +186,7 @@ export default function ProjectsPage({ api = tauriApi }: ProjectsPageProps) {
   const [confirmingRoot, setConfirmingRoot] = useState<string | null>(null);
   const [confirmError, setConfirmError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [filter, setFilter] = useState<ProjectListFilter>('active');
   const projectsRequest = useRef(0);
 
   async function loadProjects() {
@@ -297,6 +309,14 @@ export default function ProjectsPage({ api = tauriApi }: ProjectsPageProps) {
   const alreadyConfirmed = scanResult?.alreadyConfirmed ?? [];
   const warnings = scanResult?.warnings ?? [];
   const confirmBusy = scanning || pickingDirectory || confirmingRoot !== null;
+  const activeProjects = projects.filter((project) => project.status === 'active');
+  const archivedProjects = projects.filter((project) => project.status === 'archived');
+  const visibleProjects =
+    filter === 'active'
+      ? activeProjects
+      : filter === 'archived'
+        ? archivedProjects
+        : projects;
 
   return (
     <div className="page-frame projects-page">
@@ -435,13 +455,26 @@ export default function ProjectsPage({ api = tauriApi }: ProjectsPageProps) {
       </section>
 
       <section className="project-confirmed" aria-labelledby="confirmed-projects-title">
-        <div className="project-section-heading">
+        <div className="project-section-heading project-list-heading">
           <div>
             <p className="eyebrow">CONFIRMED</p>
             <h2 id="confirmed-projects-title">已确认项目</h2>
           </div>
-          <span className="project-count">{projects.length} 个已确认</span>
+          <SelectField
+            label="显示项目"
+            id="project-list-filter"
+            className="project-list-filter"
+            value={filter}
+            onChange={(event) => setFilter(event.target.value as ProjectListFilter)}
+          >
+            <option value="active">活跃项目（{activeProjects.length}）</option>
+            <option value="archived">已归档（{archivedProjects.length}）</option>
+            <option value="all">全部（{projects.length}）</option>
+          </SelectField>
         </div>
+        <p className="project-list-hint">
+          默认仅显示活跃（ACTIVE）项目。已归档项目保留全部数据，可在“显示项目”中查看并恢复。
+        </p>
         {projectsError && projects.length > 0 && (
           <p className="form-message is-error" role="alert">{projectsError}</p>
         )}
@@ -464,9 +497,19 @@ export default function ProjectsPage({ api = tauriApi }: ProjectsPageProps) {
             title="还没有已确认的 Project"
             description="扫描一个目录查看候选，然后明确确认要添加的工作副本。候选不会自动成为 Project。"
           />
+        ) : visibleProjects.length === 0 ? (
+          <StatePanel
+            kind="empty"
+            title={filter === 'archived' ? '没有已归档的 Project' : '还没有活跃的 Project'}
+            description={
+              filter === 'archived'
+                ? '归档只改变默认列表可见性，不会删除 Project 或任何数据。可在“显示项目”中切换回活跃项目。'
+                : `已归档的 ${archivedProjects.length} 个 Project 仍完整保留；在“显示项目”中选择“已归档”即可查看并恢复。`
+            }
+          />
         ) : (
           <ul className="project-list">
-            {projects.map((project) => (
+            {visibleProjects.map((project) => (
               <li key={project.id} className="project-list-item">
                 <ConfirmedProjectCard project={project} />
               </li>

@@ -1,18 +1,33 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 
-import { errorMessage, tauriApi, type DesktopApi, type Project, type ProjectPath } from '../api';
+import {
+  errorMessage,
+  tauriApi,
+  type AddProjectPathResult,
+  type DesktopApi,
+  type Project,
+  type ProjectPath,
+  type ProjectPathKind,
+} from '../api';
 import { Button, PageHeader, StatePanel, StatusBadge } from '../ui';
 import { CommitValue, HeadValue, RemotesValue, WorkingTreeBadge } from './ProjectEvidence';
 import { isoDateTime, localTimestamp } from './projectFormat';
+import {
+  AddPathModal,
+  ArchiveProjectModal,
+  RemovePathModal,
+  SharePathModal,
+} from './ProjectLifecycleModals';
 
 interface ProjectDetailPageProps {
   api?: DesktopApi;
 }
 
-function ProjectPathDetail({ path }: { path: ProjectPath }) {
+function ProjectPathDetail({ path, onRemove }: { path: ProjectPath; onRemove: () => void }) {
   const titleId = `project-path-title-${path.id}`;
   const unavailable = path.availability !== 'available';
+  const isGit = path.kind === 'git';
   return (
     <section
       className={`panel project-path-detail${unavailable ? ' is-unavailable' : ''}`}
@@ -21,11 +36,17 @@ function ProjectPathDetail({ path }: { path: ProjectPath }) {
       <header className="project-path-head">
         <div>
           <p className="eyebrow">PROJECT PATH</p>
-          <h2 id={titleId}>工作副本根</h2>
+          <h2 id={titleId}>{isGit ? '工作副本根' : '非 Git 根目录'}</h2>
         </div>
-        <StatusBadge tone={unavailable ? 'attention' : 'success'}>
-          {unavailable ? '暂不可访问' : '可访问'}
-        </StatusBadge>
+        <div className="project-path-badges">
+          <StatusBadge tone={isGit ? 'info' : 'neutral'}>
+            {isGit ? 'Git 工作树' : '非 Git 根'}
+          </StatusBadge>
+          {path.isPrimary && <StatusBadge tone="neutral">主路径</StatusBadge>}
+          <StatusBadge tone={unavailable ? 'attention' : 'success'}>
+            {unavailable ? '暂不可访问' : '可访问'}
+          </StatusBadge>
+        </div>
       </header>
       <code className="project-root project-root-large">{path.rootPath}</code>
       <dl className="project-times">
@@ -57,17 +78,23 @@ function ProjectPathDetail({ path }: { path: ProjectPath }) {
 
       {unavailable && (
         <p className="path-unavailable-note" role="note">
-          当前无法读取此工作副本：
+          当前无法访问此路径：
           {path.availabilityIssue
             ? `${path.availabilityIssue.message}（${path.availabilityIssue.code}）`
             : '未提供具体原因。'}
-          {path.snapshot
-            ? ' 以下是上一次成功读取的观察，不代表当前状态。'
-            : ' 还没有成功读取过的 Git 观察。'}
+          {isGit
+            ? path.snapshot
+              ? ' 以下是上一次成功读取的观察，不代表当前状态。'
+              : ' 还没有成功读取过的 Git 观察。'
+            : ' 这只是路径可访问性观察，不会改变 Project 的活跃／归档状态。'}
         </p>
       )}
 
-      {path.snapshot ? (
+      {!isGit ? (
+        <p className="project-non-git-note">
+          这是一个非 Git 根目录：DevDesk 只验证它是否存在并可访问，不读取、不显示也不编造分支、提交或 remote。
+        </p>
+      ) : path.snapshot ? (
         <>
           <dl className="project-evidence">
             <div>
@@ -107,6 +134,18 @@ function ProjectPathDetail({ path }: { path: ProjectPath }) {
           description="当前无法读取此工作副本，因此不会显示或编造分支、提交或 remote。"
         />
       )}
+      <footer className="project-path-footer">
+        <span className="project-card-note">
+          移除只解除关联，不会删除 Project 或已有记录，也不会触碰磁盘上的目录。
+        </span>
+        <Button
+          variant="ghost"
+          aria-label={`移除 ${path.rootPath} 的关联`}
+          onClick={onRemove}
+        >
+          移除关联…
+        </Button>
+      </footer>
     </section>
   );
 }
@@ -119,7 +158,15 @@ export default function ProjectDetailPage({ api = tauriApi }: ProjectDetailPageP
   const [loadError, setLoadError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [refreshError, setRefreshError] = useState<string | null>(null);
-  const [refreshNotice, setRefreshNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [archiveOpen, setArchiveOpen] = useState(false);
+  const [archivePending, setArchivePending] = useState(false);
+  const [archiveError, setArchiveError] = useState<string | null>(null);
+  const [removingPath, setRemovingPath] = useState<ProjectPath | null>(null);
+  const [removePending, setRemovePending] = useState(false);
+  const [removeError, setRemoveError] = useState<string | null>(null);
+  const [addOpen, setAddOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
   const requestRef = useRef(0);
 
   async function loadProject() {
@@ -131,7 +178,11 @@ export default function ProjectDetailPage({ api = tauriApi }: ProjectDetailPageP
       if (request === requestRef.current) {
         setProject(loaded);
         setRefreshError(null);
-        setRefreshNotice(null);
+        setNotice(null);
+        setArchiveOpen(false);
+        setRemovingPath(null);
+        setAddOpen(false);
+        setShareOpen(false);
       }
     } catch (error) {
       if (request === requestRef.current) {
@@ -156,17 +207,74 @@ export default function ProjectDetailPage({ api = tauriApi }: ProjectDetailPageP
     if (refreshing) return;
     setRefreshing(true);
     setRefreshError(null);
-    setRefreshNotice(null);
+    setNotice(null);
     try {
       const updated = await api.refreshProject(projectId);
       setProject(updated);
-      setRefreshNotice('已刷新 Git 观察。');
+      setNotice('已刷新 Git 观察。');
     } catch (error) {
       // Keep the previously loaded confirmed details visible and report the failed refresh.
       setRefreshError(errorMessage(error));
     } finally {
       setRefreshing(false);
     }
+  }
+
+  async function confirmArchiveToggle() {
+    if (!project || archivePending) return;
+    const archiving = project.status === 'active';
+    setArchivePending(true);
+    setArchiveError(null);
+    try {
+      const updated = await api.setProjectArchived(project.id, archiving);
+      setProject(updated);
+      setArchiveOpen(false);
+      setNotice(
+        archiving
+          ? `已归档 Project「${updated.name}」。默认列表已隐藏，可在“已归档”筛选中查看并恢复。`
+          : `已恢复 Project「${updated.name}」为活跃。`,
+      );
+    } catch (error) {
+      setArchiveError(errorMessage(error));
+    } finally {
+      setArchivePending(false);
+    }
+  }
+
+  async function confirmRemovePath() {
+    if (!project || !removingPath || removePending) return;
+    setRemovePending(true);
+    setRemoveError(null);
+    try {
+      const updated = await api.removeProjectPath(project.id, removingPath.id);
+      setProject(updated);
+      setRemovingPath(null);
+      setNotice('已移除 ProjectPath 关联。Project、其他路径与已有记录仍保留。');
+    } catch (error) {
+      setRemoveError(errorMessage(error));
+    } finally {
+      setRemovePending(false);
+    }
+  }
+
+  function handlePathAdded(result: AddProjectPathResult, kind: ProjectPathKind) {
+    setProject(result.project);
+    setAddOpen(false);
+    setNotice(
+      result.added
+        ? `已添加并确认路径（${kind === 'git' ? 'Git 根' : '非 Git 根'}）。Project「${result.project.name}」已更新。`
+        : `这个根路径已属于 Project「${result.project.name}」，未重复添加；已更新观察。`,
+    );
+  }
+
+  function handleShared(result: AddProjectPathResult) {
+    setProject(result.project);
+    setShareOpen(false);
+    setNotice(
+      result.added
+        ? `已把已登记的路径共享到 Project「${result.project.name}」。`
+        : `Project「${result.project.name}」已经登记了这个根路径，未重复添加。`,
+    );
   }
 
   const backLink = (
@@ -210,9 +318,20 @@ export default function ProjectDetailPage({ api = tauriApi }: ProjectDetailPageP
         title={project.name}
         description="用户已确认的工作流容器。下面的 Git 字段来自最近一次真实的本地只读观察。"
         actions={(
-          <Button variant="quiet" disabled={refreshing} onClick={() => { void refresh(); }}>
-            {refreshing ? '正在刷新…' : '刷新观察'}
-          </Button>
+          <>
+            <Button variant="quiet" disabled={refreshing} onClick={() => { void refresh(); }}>
+              {refreshing ? '正在刷新…' : '刷新观察'}
+            </Button>
+            <Button
+              variant="ghost"
+              onClick={() => {
+                setArchiveError(null);
+                setArchiveOpen(true);
+              }}
+            >
+              {project.status === 'active' ? '归档 Project' : '恢复为活跃 Project'}
+            </Button>
+          </>
         )}
       />
       <div className="project-detail-meta">
@@ -224,17 +343,92 @@ export default function ProjectDetailPage({ api = tauriApi }: ProjectDetailPageP
           <time dateTime={isoDateTime(project.createdAt)}>{localTimestamp(project.createdAt)}</time>
         </span>
       </div>
-      {refreshNotice && <p className="form-message is-saved" role="status">{refreshNotice}</p>}
+      {project.status === 'archived' && (
+        <p className="project-archived-note" role="note">
+          此 Project 已归档：默认列表隐藏，路径、观察与历史仍完整保留。可在上方恢复为活跃。
+        </p>
+      )}
+      {notice && <p className="form-message is-saved" role="status">{notice}</p>}
       {refreshError && <p className="form-message is-error" role="alert">{refreshError}</p>}
+      <section className="panel project-path-actions" aria-labelledby="project-path-actions-title">
+        <div className="panel-heading">
+          <div>
+            <p className="eyebrow">PATHS &amp; SHARING</p>
+            <h2 id="project-path-actions-title">管理路径</h2>
+          </div>
+        </div>
+        <p className="panel-copy">
+          路径是这个 Project 的显式关联。Git 根只读解析并登记工作树顶层；非 Git
+          根只在你明确确认后登记。共享只新增这个 Project 的关联，不会移动原关联或修改磁盘上的目录。
+        </p>
+        <div className="project-detail-actions">
+          <Button onClick={() => setAddOpen(true)}>添加路径…</Button>
+          <Button variant="ghost" onClick={() => setShareOpen(true)}>共享已登记的路径…</Button>
+        </div>
+      </section>
       <div className="project-paths">
-        {project.paths.map((path) => (
-          <ProjectPathDetail key={path.id} path={path} />
-        ))}
+        {project.paths.length === 0 ? (
+          <StatePanel
+            kind="empty"
+            title="这个 Project 暂无关联路径"
+            description="Project 与已有历史仍然保留，状态不会被自动修改。可以添加 Git 工作副本根、明确确认一个非 Git 根，或共享其他 Project 已登记的路径。"
+          />
+        ) : (
+          project.paths.map((path) => (
+            <ProjectPathDetail
+              key={path.id}
+              path={path}
+              onRemove={() => {
+                setRemoveError(null);
+                setRemovingPath(path);
+              }}
+            />
+          ))
+        )}
       </div>
       <p className="project-boundary-note">
-        这些字段来自本机 Git 的只读命令；无法读取时只显示原因，不会编造、也不会用猜测覆盖上一次成功观察。
-        DevDesk 不会修改你的仓库。
+        Git 字段来自本机 Git 的只读命令；非 Git 根只验证目录可访问性，不读取也不编造 Git
+        数据。无法读取时只显示原因，不会用猜测覆盖上一次成功观察。DevDesk 不会修改你的仓库。
       </p>
+
+      <ArchiveProjectModal
+        project={project}
+        open={archiveOpen}
+        pending={archivePending}
+        error={archiveError}
+        onClose={() => {
+          if (archivePending) return;
+          setArchiveOpen(false);
+          setArchiveError(null);
+        }}
+        onConfirm={() => { void confirmArchiveToggle(); }}
+      />
+      <RemovePathModal
+        project={project}
+        path={removingPath}
+        pending={removePending}
+        error={removeError}
+        onClose={() => {
+          if (removePending) return;
+          setRemovingPath(null);
+          setRemoveError(null);
+        }}
+        onConfirm={() => { void confirmRemovePath(); }}
+      />
+      <AddPathModal
+        project={project}
+        open={addOpen}
+        api={api}
+        onClose={() => setAddOpen(false)}
+        onDone={handlePathAdded}
+      />
+      <SharePathModal
+        project={project}
+        open={shareOpen}
+        api={api}
+        onClose={() => setShareOpen(false)}
+        onDone={handleShared}
+      />
     </div>
   );
 }
