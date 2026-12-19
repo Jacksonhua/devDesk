@@ -37,7 +37,15 @@ function makeApi(): DesktopApi {
     listSources: vi.fn().mockResolvedValue([]),
     setSourceEnabled: vi.fn(),
     refreshSource: vi.fn(),
-    getGitHubConnection: vi.fn(),
+    getGitHubConnection: vi.fn().mockResolvedValue({
+      state: 'DISCONNECTED',
+      connectedAt: null,
+      accessExpiresAt: null,
+      refreshExpiresAt: null,
+      lastRefreshedAt: null,
+      lastError: null,
+      needsRefresh: false,
+    }),
     beginGitHubDeviceFlow: vi.fn(),
     pollGitHubDeviceFlow: vi.fn(),
     cancelGitHubDeviceFlow: vi.fn(),
@@ -117,10 +125,7 @@ describe('application navigation shell', () => {
     expect(screen.queryByRole('link', { name: 'Overview' })?.getAttribute('aria-current')).toBeNull();
   });
 
-  it.each([
-    ['/overview', 'Overview'],
-    ['/agents', 'Agents'],
-  ])('%s is an honest, non-fake unavailable module', (path, label) => {
+  it.each([['/agents', 'Agents']])('%s is an honest, non-fake unavailable module', (path, label) => {
     const api = renderAt(path);
     expect(screen.getByRole('heading', { level: 1, name: `${label} 尚未接入` })).toBeTruthy();
     expect(screen.getByRole('link', { name: label }).getAttribute('aria-current')).toBe('page');
@@ -130,6 +135,24 @@ describe('application navigation shell', () => {
     expect(api.getHealth).not.toHaveBeenCalled();
     expect(api.listPersistenceChecks).not.toHaveBeenCalled();
     expect(api.listActivityEvents).not.toHaveBeenCalled();
+  });
+
+  it('renders the real Overview at /overview and marks Overview current', async () => {
+    const api = renderAt('/overview');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Overview' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Overview' }).getAttribute('aria-current')).toBe('page');
+    expect(screen.queryByRole('heading', { level: 1, name: 'Overview 尚未接入' })).toBeNull();
+    expect(await screen.findByText('还没有 Task')).toBeTruthy();
+    expect(api.listProjects).toHaveBeenCalledOnce();
+    expect(api.listTasks).toHaveBeenCalledOnce();
+    expect(api.listActivityEvents).toHaveBeenCalledOnce();
+    expect(api.getGitHubConnection).toHaveBeenCalledOnce();
+    expect(api.getHealth).not.toHaveBeenCalled();
+    expect(api.listPersistenceChecks).not.toHaveBeenCalled();
+    // The Overview is a read-only composition: no Task write is triggered on load.
+    expect(api.createTask).not.toHaveBeenCalled();
+    expect(api.setTaskStatus).not.toHaveBeenCalled();
+    expect(api.deleteTask).not.toHaveBeenCalled();
   });
 
   it('renders the real GitHub page at /github and marks GitHub current', async () => {
@@ -189,12 +212,12 @@ describe('application navigation shell', () => {
   });
 
   it('navigates from a placeholder to diagnostics with keyboard-activatable links', async () => {
-    const api = renderAt('/overview');
+    const api = renderAt('/agents');
     const settings = screen.getByRole('link', { name: 'Settings' });
     fireEvent.click(settings);
     expect(await screen.findByText('基础链路就绪')).toBeTruthy();
     expect(settings.getAttribute('aria-current')).toBe('page');
     expect(api.getHealth).toHaveBeenCalledOnce();
-    expect(screen.queryByRole('heading', { level: 1, name: 'Overview 尚未接入' })).toBeNull();
+    expect(screen.queryByRole('heading', { level: 1, name: 'Agents 尚未接入' })).toBeNull();
   });
 });
