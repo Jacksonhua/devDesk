@@ -10,6 +10,7 @@ import DiagnosticsPage from './pages/DiagnosticsPage';
 import ProjectsPage from './pages/ProjectsPage';
 import ProjectDetailPage from './pages/ProjectDetailPage';
 import TasksPage from './pages/TasksPage';
+import ActivityPage from './pages/ActivityPage';
 import GitHubPage from './pages/GitHubPage';
 import GitHubRepoDetailPage from './pages/GitHubRepoDetailPage';
 
@@ -17,7 +18,7 @@ interface AppProps {
   api?: DesktopApi;
 }
 
-const PLACEHOLDER_KEYS: PlaceholderKey[] = ['overview', 'activity', 'agents'];
+const PLACEHOLDER_KEYS: PlaceholderKey[] = ['overview', 'agents'];
 
 export function ApplicationRoutes({ api = tauriApi }: AppProps) {
   return (
@@ -30,6 +31,7 @@ export function ApplicationRoutes({ api = tauriApi }: AppProps) {
         <Route path="projects" element={<ProjectsPage api={api} />} />
         <Route path="projects/:projectId" element={<ProjectDetailPage api={api} />} />
         <Route path="tasks" element={<TasksPage api={api} />} />
+        <Route path="activity" element={<ActivityPage api={api} />} />
         <Route path="github" element={<GitHubPage api={api} />} />
         <Route path="github/:repositoryId" element={<GitHubRepoDetailPage api={api} />} />
         <Route path="settings" element={<DiagnosticsPage api={api} />} />

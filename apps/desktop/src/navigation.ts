@@ -11,7 +11,7 @@ import {
 
 export type ModuleKey = 'overview' | 'projects' | 'agents' | 'tasks' | 'github' | 'activity' | 'settings';
 /** Modules that still render the honest unavailable placeholder; implemented pages are excluded. */
-export type PlaceholderKey = Extract<ModuleKey, 'overview' | 'activity' | 'agents'>;
+export type PlaceholderKey = Extract<ModuleKey, 'overview' | 'agents'>;
 
 export interface ModuleInfo {
   path: string;

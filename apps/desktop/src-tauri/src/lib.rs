@@ -183,7 +183,8 @@ pub fn run() {
             commands::set_task_status,
             commands::list_deleted_tasks,
             commands::delete_task,
-            commands::restore_task
+            commands::restore_task,
+            commands::list_activity_events
         ])
         .run(tauri::generate_context!())
         .expect("error while running DevDesk");

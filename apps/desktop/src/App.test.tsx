@@ -62,6 +62,7 @@ function makeApi(overrides: Partial<DesktopApi> = {}): DesktopApi {
     listDeletedTasks: vi.fn().mockResolvedValue([]),
     deleteTask: vi.fn(),
     restoreTask: vi.fn(),
+    listActivityEvents: vi.fn().mockResolvedValue([]),
     ...overrides,
   };
 }

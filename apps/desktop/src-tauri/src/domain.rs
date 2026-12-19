@@ -541,8 +541,9 @@ pub struct ActivityEvent {
     pub dedupe_key: Option<String>,
 }
 
-/// Structured error returned by Task IPC commands. Messages are fixed, user-facing
-/// descriptions and never include Task title / description content or raw SQL errors.
+/// Structured error returned by Task IPC commands and the read-only Activity timeline read.
+/// Messages are fixed, user-facing descriptions and never include Task title / description
+/// content or raw SQL errors.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TaskError {

@@ -6,6 +6,8 @@
 
 > 0008 后记：本文件保留 0006 当时的范围与「deleted_at 仅预留、无删除／恢复」限制。0008 已实现可恢复的逻辑删除与恢复，`Task` DTO 新增可空 `deletedAt`；实际删除／恢复各原子写一条 `TASK_DELETED`／`TASK_RESTORED` 事件，默认 Activity 读取在删除期间隐藏该 Task 的全部 `TASK_*` 事件、恢复后原样可见。当前行为、读取约定与测试见 [task-soft-delete-0008.md](task-soft-delete-0008.md)。
 
+> 0009 后记：本文件关于「无 Activity 历史查询 API／Activity 页面」的限制已由 0009 解除：`/activity` 是只读时间线，`list_activity_events` 复用 0008 的可见性读取边界；事件生产者仍只有 0006–0008 的 Task 原子写入，没有新增扫描或补造。范围、未知发生时间与映射见 [task-activity-timeline-0009.md](task-activity-timeline-0009.md)。
+
 ## 1. 范围
 
 本切片交付：Task 的 SQLite 持久化、Tauri IPC、`/tasks` 看板、创建与编辑弹窗、六状态任意流转、`completed_at` 语义、内部 `TASK_CREATED` / `TASK_STATUS_CHANGED` / `TASK_COMPLETED` 事件的原子写入，以及真实临时 SQLite 与前端交互测试。不接入任何外部 Agent、GitHub 或网络数据；页面没有 Project 时也可用。
