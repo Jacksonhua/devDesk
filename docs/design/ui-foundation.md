@@ -117,3 +117,8 @@
 - 详情展示规范工作树根、真实分支/分离 HEAD、工作区计数/干净状态、最近提交（真实短哈希/主题/committer 时间）、观察时间、观察到的 remotes、可访问性与原因；remote 只是观察证据，UI 明确说明不会创建 ProjectRepo 关联或同步 GitHub。不可访问时保留上次成功快照并明确标注不代表当前状态；无快照则显示原因而不编造字段。
 - 视觉只用 `styles.css` 已有固定色值/tokens 和 `ui.css` 共享控件；新增 `.projects-page`／`.project-*` 仅为布局。证据网格 ≤980px 单列、扫描表单和卡片头尾 ≤760px 换行/单列；链接和控件有可见 `:focus-visible`，错误/状态有 `role=alert`/`role=status`，候选 article 有 accessible name。
 - 完整行为、schema、只读 Git 方法/限制、测试命令见 [projects-0003.md](projects-0003.md) 与 [apps/desktop/README.md](../../apps/desktop/README.md)。
+
+## 9. 0004 补充：ProjectPath 生命周期交互
+
+- `ProjectsPage` 的已确认区域增加 `显示项目` 筛选（`SelectField`，默认只显示活跃；可查看已归档／全部并带真实计数）；`ProjectDetailPage` 增加 `管理路径`（`添加路径…`／`共享已登记的路径…`）、`归档 Project`／`恢复为活跃 Project` 与每路径 `移除关联…`。这些确认弹窗全部复用 `Modal`、`Button`、`SelectField`、`TextField`、`StatePanel`、`StatusBadge` 与既有 tokens（实现位于 `pages/ProjectLifecycleModals.tsx`），没有新增设计系统；窄屏下筛选、弹窗操作与添加路径字段纵向堆叠。
+- `Modal` 补强键盘焦点：打开时记录打开前焦点并聚焦弹窗内首个可聚焦控件；Tab／Shift+Tab 在弹窗内循环；Escape／关闭后把焦点还给仍然存在的打开者。`role=dialog`、`aria-modal`、`aria-labelledby` 保持不变。完整语义、状态与边界见 [project-path-lifecycle-0004.md](project-path-lifecycle-0004.md)。
