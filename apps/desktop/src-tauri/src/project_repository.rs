@@ -97,7 +97,7 @@ impl<'a> ProjectRepository<'a> {
     /// model while their rows, snapshots and primary-role history stay in SQLite.
     pub async fn list_projects(&self) -> Result<Vec<Project>, sqlx::Error> {
         let project_rows = sqlx::query(
-            "SELECT id, name, description, status, created_at, updated_at \
+            "SELECT id, name, description, status, merged_into_project_id, created_at, updated_at \
              FROM projects \
              ORDER BY lower(name) ASC, created_at ASC, id ASC",
         )
@@ -124,6 +124,7 @@ impl<'a> ProjectRepository<'a> {
                 name: row.try_get("name")?,
                 description: row.try_get("description")?,
                 status,
+                merged_into_project_id: row.try_get("merged_into_project_id")?,
                 created_at: row.try_get("created_at")?,
                 updated_at: row.try_get("updated_at")?,
                 paths: Vec::new(),

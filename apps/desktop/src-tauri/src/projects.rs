@@ -970,6 +970,20 @@ pub async fn set_project_archived(
     now: i64,
 ) -> Result<Project, ProjectError> {
     let repository = ProjectRepository::new(database.pool());
+    let existing = repository
+        .get_project(project_id)
+        .await?
+        .ok_or_else(not_found)?;
+    if existing.merged_into_project_id.is_some() {
+        if archived {
+            // Archiving a merged alias is already its steady state: a silent no-op.
+            return Ok(enrich_project(existing));
+        }
+        return Err(ProjectError::new(
+            "project-merged-alias",
+            "这个 Project 是已合并的归档别名，不能直接恢复为活跃 Project。请从保留的 Project 中拆分需要移回的关联。",
+        ));
+    }
     let status = if archived {
         ProjectStatus::Archived
     } else {

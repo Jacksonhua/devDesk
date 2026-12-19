@@ -25,6 +25,7 @@ pub mod github_repository_api;
 pub mod github_sync;
 pub mod github_sync_repository;
 pub mod logging;
+pub mod project_grouping;
 pub mod project_repository;
 pub mod projects;
 pub mod repositories;
@@ -160,6 +161,8 @@ pub fn run() {
             commands::get_project,
             commands::refresh_project,
             commands::set_project_archived,
+            commands::merge_projects,
+            commands::split_project,
             commands::add_git_project_root,
             commands::add_non_git_project_root,
             commands::share_project_path,
