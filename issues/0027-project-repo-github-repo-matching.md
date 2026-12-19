@@ -17,7 +17,7 @@ started_at: 2026-12-19T09:52:36.450Z
 
 ## Acceptance criteria
 
-- [ ] 候选由本地观察到的 remote 与已同步 GitHubRepo 的规范化 URL 匹配产生，明确标注为候选，不把 URL 字符串相等当作正式身份。
+- [x] 候选由本地观察到的 remote 与已同步 GitHubRepo 的规范化 URL 匹配产生，明确标注为候选，不把 URL 字符串相等当作正式身份。
 - [ ] 用户能确认／修正 ProjectRepo ↔ GitHubRepo 关系；一个 GitHubRepo 可由多个 ProjectRepo／不同 Project 合法关联，不限制为独占。
 - [ ] 外部 Repository ID 优先，SSH／HTTPS、大小写等差异可归一候选；多个候选时让用户选，不自动猜测。
 - [ ] 仓库改名或转移后的 URL 变化沿用同一关联与同一 GitHubRepo，不产生第二个对象或重复 ProjectRepo；关系可解除且不删 GitHubRepo 历史。
