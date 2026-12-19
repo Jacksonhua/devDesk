@@ -165,6 +165,8 @@ Task 当前状态表是事实源。Task Service 处理创建、状态变更、�
 
 **0025 实现：** 新增 `github_sync_repositories`：`repository_id`（GitHub 外部 Repository ID 十进制 TEXT）为主键，存 `installation_id`、`owner_login`、`name`、`full_name`、`html_url`、`private`、`selected_at`、`removed_at`、`updated_at`。仅显式加入写入；移除软写 `removed_at` 不物理删除，重选复用同一行。GitHub 安装范围仍由 GitHub 侧管理；可见但未选中的仓库不进入同步计划。`active_sync_repositories` 只在连接 `CONNECTED`、refresh 未过期且 GitHub Source 启用时返回选择；断开／撤销后选择保留但不可调度。详见 [GitHub 同步仓库的显式选择（0025）](../../docs/design/github-sync-repository-selection-0025.md)。
 
+**0026 实现：** 新增 `github_repos` 快照表，主键为 GitHub 外部 Repository ID 的十进制 TEXT；保存当前 owner/name、full_name、html_url、description、private、fork、archived、visibility、default_branch、来源时间（`source_created_at`／`source_updated_at`／`source_pushed_at`，仅元数据，不作事件时间）、条件请求 `etag`、`first_seen_at`、`last_synced_at`（仅 200 快照推进）与 `last_confirmed_at`（200／304 成功确认推进）。200 同 id 快照按主键原地更新，并在同事务同步 `github_sync_repositories` 的 identity 元数据；304 只确认，不覆盖快照；不按 full_name／URL 建对象。同步批次在一个事务中提交快照／确认、选择元数据、GitHub Source SyncRecord／coverage 与健康证据，失败回滚且 ETag／确认不前进；每选中 repo 为 `github_repo:<id>` coverage scope，Source 鲜度按 scope 确认时间与暂定 TTL 分别判断。详见 [GitHubRepo 基础同步与稳定身份（0026）](../../docs/design/github-repo-sync-0026.md)。
+
 `Notification` 完全不属于 V1：不建立通知实体、通知表、通知中心或规则引擎。Dashboard 的被动 Needs Attention 是应用查询结果，每项带来源、原因和时间。通知只有作为独立后续项目重新决策后才进入范围。
 
 ## 3. 关系概览
