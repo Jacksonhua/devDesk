@@ -110,7 +110,7 @@ project_path_git_commit_baseline_anchors (
 
 ### 5.1 解析器
 
-新增读取仍通过 `git.rs` 的同一安全命令构造器：参数数组（无 shell）、`--no-optional-locks --no-pager`、禁用 fsmonitor／untracked cache／auto-gc／maintenance、`GIT_OPTIONAL_LOCKS=0`、`GIT_TERMINAL_PROMPT=0`、`GIT_PAGER=cat`、`LC_ALL=C`、stdin null、15 秒超时、stdout/stderr 各 16 MiB 上限。新增 `run_git_safe` 只是保留原始 stdout 字节给 NUL 解析器；既有 observer 仍使用原来的 lossy UTF-8 包装，行为不变。
+新增读取仍通过 `git.rs` 的同一安全命令构造器：参数数组（无 shell）、`--no-optional-locks --no-pager`、禁用 fsmonitor／untracked cache／auto-gc／maintenance、`GIT_OPTIONAL_LOCKS=0`、`GIT_TERMINAL_PROMPT=0`、`GIT_PAGER=cat`、`LC_ALL=C`、stdin null、15 秒总超时。**输出上限是真正的流式上限（0010 评审整改 I-1）：** `run_git_bytes_with_limit` 同时读取 stdout/stderr，每个管道用固定 8 KiB chunk 增量读取、各自最多保留 `MAX_GIT_OUTPUT_BYTES = 16 MiB`；某个 reader 看到下一 chunk 会使该流超过 16 MiB 时**不复制该 chunk**，立即关闭 reader、kill 子进程并 `wait` 回收后返回既有结构化 `TooLarge`（`git-output-too-large`）；15 秒超时也同样 kill 并回收子进程后返回既有 `git-timeout`。读取不是 `Command::output()` 的全量缓冲后再检查，因此不会先把任意大的输出读入内存。实际峰值保留量最多是两个流各自 16 MiB（合计约 32 MiB）加上两个固定 8 KiB 临时 chunk 与少量 Vec／管道开销；持续输出超过上限时会在读取约 16 MiB+一个 chunk 后终止。新增 `run_git_safe` 只是保留原始 stdout 字节给 NUL 解析器；既有 observer 也走同一流式 runner，并仍使用原来的 lossy UTF-8 包装，行为不变。
 
 新增命令只有只读 Git：
 
@@ -156,7 +156,7 @@ git ... log -z --no-show-signature --no-color --format=%H%x09%ct%x09%s --reverse
 
 ### 8.1 新增与更新
 
-- `apps/desktop/src-tauri/tests/git_commit_history.rs`（**16** 个集成测试，全部使用 `tempfile` 合成仓库与注入 `now`）：
+- `apps/desktop/src-tauri/tests/git_commit_history.rs`（**18** 个集成测试，全部使用 `tempfile` 合成仓库与注入 `now`）：
   1. 首次刷新只导入窗口内 HEAD 可达提交；下界闭区间边界（恰为 cutoff 导入、早 1 秒排除）、author vs committer 时间、时区偏移、`occurred_at`/`collected_at`/`time_source`/`is_backfilled`/title/dedupe 等字段，确认本身不产生事件；
   2. 205 条快速导入的真实线性历史 + 旧 unreachable orphan 分支：只导入最新 200 条；最老 5 条虽在窗口也因条数排除；unreachable 不导入；基线 anchors 固定；
   3. 无新提交的重复刷新零新事件、既有行逐字段不变、只推进 coverage confirmation／`last_success_at`／generation；
@@ -173,7 +173,9 @@ git ... log -z --no-show-signature --no-color --format=%H%x09%ct%x09%s --reverse
   14. v10→v11 真实旧库升级保留 probes、Project／Path／Snapshot、Source SyncRecord／Coverage、legacy ActivityEvent，当前版本 11／11 个成功 migration，重开后仍保留且新表为空；
   15. schema：完整表集合（仅新增两张表）、cursor／anchor 列、CHECK 拒绝非法 OID／generation／负时间、复合主键、RESTRICT FK 阻止删除路径；
   16. 分支切换到基线时已存在的 legacy 分支不导入其旧提交（anchor 排除），该分支上的新提交被发现为一次非回填事件；`reset --hard` 后重写的替代提交产生新事件一次、被替换提交事件保留，再切回 main／rewritten tip 不重复／不丢失。
-- 新增 `git_commit_history.rs` 的 3 个 parser／sanitizer 单元测试；lib 单元测试当前 **21** 个（原 18 + 新 3）。
+  17. 基线 anchor 精确边界：256 个不同本地分支 tips 接受并产生 200 条有界回填／256 anchors；257 个 tips 的路径 fail-closed（`git-history-boundary-too-large`，无事件／无 cursor／无 anchors，coverage 未刷新且 reason 如实）；删掉一个分支回到 256 tips 后重试成功。
+  18. 对 `source_sync_coverage` 的 INSERT 注入 ABORT 触发器：虽然 SyncRecord 已先插入，仍与事件／cursor／anchors／SyncRecord 全部回滚为 0，无成功确认；移除触发器后重试一次成功。
+- 新增 `git_commit_history.rs` 的 3 个 parser／sanitizer 单元测试；评审整改新增 `git.rs` 的 2 个流式输出单元测试（小限制 bounded reader 只拉取一个固定 chunk 即拒绝、不消费整条流；真实 Git 大主题输出在小限制下被终止并返回 `TooLarge`）与 `git_commit_repository.rs` 的 1 个 stale-generation／重试单元测试（在 `BEGIN IMMEDIATE` 中用旧 `expected_generation=None` 计划复现冲突：不写事件／anchors／generation，重新读取 generation 后的计划成功应用一次）；lib 单元测试当前 **24** 个。
 - `activityFormat.test.ts`：GIT commit 聚焦映射（SHA-1/SHA-256 短哈希、8 位）、非法 `sourceId` 不编造哈希、空标题降级、其他来源与其他 Git 事件类型仍为通用标题、payload 不参与 Git 语义。
 - `Activity.test.tsx`：新增 Git commit 时间线用例：Today 仅显示新提交，切换到本周按 committer `occurredAt` 本地日期落 2026-12-16／15／14 三桶；历史回填新/旧标记、说明、发生与确认时间分列、`git_committer`、SHA-256 64 位 OID、缺失 Project 不隐藏、无写 API／无重复；并更新既有通用来源夹具对 GIT_COMMIT_CREATED 的新映射期望。
 - 既有测试只做如实更新：所有当前 migration 版本／数量／版本列表断言 10→11；完整表集合加入两个新表；旧 `projects.rs`“观察／确认不产生 ActivityEvent”断言更新为“未确认扫描 0 事件；确认后的 Git Source 刷新只为两个真实提交各产生一条历史回填，无 Task／伪造确认事件”；`database.rs`/`diagnostics.rs` 的日志 context 版本与 JSON 契约 11。没有删除有意义的断言或放宽可见性／安全边界。
@@ -186,17 +188,20 @@ git ... log -z --no-show-signature --no-color --format=%H%x09%ct%x09%s --reverse
 |---|---|
 | `pnpm --dir apps/desktop exec vitest run --maxWorkers=2` | **16 个文件、233 个测试通过**（含 `activityFormat` 11、`Activity` 15；早期无并发限制的全套件曾有两个无关页面用例在慢环境等待超时，串行重跑与随后有界并发全套件均通过） |
 | `TZ=America/New_York pnpm --dir apps/desktop exec vitest run src/activityFormat.test.ts src/activityModel.test.ts src/Activity.test.tsx --maxWorkers=1` | **3 个文件、42 个测试通过**（另一个本地时区下日期分桶／标题不变） |
-| `cargo test -j 2 --manifest-path apps/desktop/src-tauri/Cargo.toml -- --test-threads=2` | **221 个 Rust 测试通过**（lib 21 + 集成 200；其中 `git_commit_history` 16、`database` 6、`diagnostics` 6、`projects` 14、`sources` 10、`tasks` 39 等） |
+| `cargo test -j 2 --manifest-path apps/desktop/src-tauri/Cargo.toml -- --test-threads=2` | **226 个 Rust 测试通过**（lib 24 + 集成 202；其中 `git_commit_history` 18、`database` 6、`diagnostics` 6、`projects` 14、`sources` 10、`tasks` 39 等） |
 | `pnpm --dir apps/desktop build` | 通过（`tsc --noEmit` + Vite；2273 modules，`index-C1WgcoLa.js` 436.92 kB / gzip 126.75 kB，`index-BLq12eBj.css` 66.32 kB / gzip 10.51 kB） |
 | `cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml -- --check` | 通过 |
 | `cargo clippy -j 2 --manifest-path apps/desktop/src-tauri/Cargo.toml --all-targets -- -D warnings` | 通过 |
 
 未启动真实 Tauri／WebView2（控制器约束；真实窗口与 500px 走查由控制器合并后执行）。未使用真实 AppData、网络或真实 Project。
 
+评审整改（2026-12-19 晚）补记：I-1 改为真正的流式输出上限并加 bounded-reader／真实大输出早期终止测试；M-1 修正 README 计数；M-2 增加字面 dedupe key、256/257 anchor 边界、coverage 插入失败回滚、stale-generation＋重试覆盖；M-3 明确常规 GC/reflog 过期风险与 fail-closed 行为。新增测试与实现一并运行通过（结果见上表）。
+
 ### 8.3 TDD 红 → 绿
 
 - 先写 `first_refresh_backfills_only_in_window_commits_with_committer_time_and_explicit_markers`（真实临时仓库 + 现有 `refresh_source` 公共路径），运行 `cargo test --test git_commit_history first_refresh... -- --exact`：编译成功，测试红灯 `assertion left: 0, right: 3`（尚无 producer；确认不产生事件，现有刷新只写 Source 记录）。随后实现 migration、collector、repository、source 事务编排后同一测试转绿。其余集成测试在实现后逐项扩展并全部通过（见 §8.2）。
 - Rust parser／sanitizer 与 UI 新测试是在对应实现同批写入的，**未单独观察到它们的红灯**；明确观察到的新行为红→绿是上面的真实仓库首次回填集成测试。前端 `activityFormat.test.ts` 与 `Activity.test.tsx` 在映射实现后首次聚焦运行共 26 个测试通过；后续整套件验证未出现新增断言失败。
+- 评审整改新增的 bounded-reader／真实 Git 大输出提前终止、256 anchor 边界、coverage 触发器回滚及 stale-generation 单元测试均在同批修复和测试后直接运行通过，未单独制造并记录红灯。
 
 ## 9. 文件变更
 
@@ -228,8 +233,8 @@ git ... log -z --no-show-signature --no-color --format=%H%x09%ct%x09%s --reverse
 - 回填、新增、无变化重刷、不可用／soft-remove、共享根、linked worktree、分支切换／merge／rewrite 均有对应代码路径与真实临时仓库覆盖；异常写入用触发器注入验证整批原子回滚与重试精确性。并发代际冲突分支有实现与固定 coverage 原因，但未单独构造并发测试（见已知限制）。
 - 只读由统一 safe Git builder、原始 reader、全文件指纹测试证明；没有新增网络调用或外部写入。
 - 已知限制：
-  - 没有自动调度器；只有现有手动 Git Source 刷新、Project 刷新或扫描确认路径会触发采集。一次增量扫描的提交数量没有独立条数上限（只受 16 MiB 输出／15 秒超时限制）；超大增量失败并回滚，不会推进游标，用户可待环境改善后重试（尚未实现分批续传）。
-  - 基线 anchors 只保存首次观察时的本地分支 tips（最多 256）；不导入 tag／remote refs，也不保存全部 reflog 历史。tag／remote-only 的旧历史若后来被检出并进入 HEAD 可能被视为基线后新观察到；如果旧 anchor 对象被外部 Git GC 永久删除，`git log` 可能失败，系统会诚实失败且不推进游标（未做自动清理／修复）。
+  - 没有自动调度器；只有现有手动 Git Source 刷新、Project 刷新或扫描确认路径会触发采集。一次增量扫描的提交数量没有独立条数上限；它有**真正的流式输出上限**：stdout/stderr 同时增量读取、每个管道最多保留 16 MiB，超出或 15 秒超时即终止并回收 Git 子进程，整批失败回滚且不推进游标（尚未实现分批续传）。
+  - 基线 anchors 只保存首次观察时的本地分支 tips（最多 256）；不导入 tag／remote refs，也不保存全部 reflog 历史。tag／remote-only 的旧历史若后来被检出并进入 HEAD 可能被视为基线后新观察到。**常规 Git GC 风险（M-3）：** anchors 是固定 commit OID；若用户此后执行 reset／rebase／删除分支等 rewrite，使被 anchor 的旧 tip 不再被任何 ref 引用，经过常规 reflog 过期与 `git gc`（默认 loose object 过期策略或 `--prune=now`）这些旧 commit 对象可能被剪除。下一次历史采集仍会无条件把缺失 anchor 作为 `^<oid>` 传给 `git log`；Git 会拒绝 revision 解析，本次路径 fail-closed：coverage 未刷新并带固定 Git 错误原因，cursor／events／anchors 不推进也不静默删除或跳过 anchor。该路径之后会持续失败，**没有自动恢复／修复路径**；未来需要检测缺失 anchor 并在安全证明后重建或裁剪（例如用仍存在的锚点／重新基线化并保留历史），在此之前需要用户/外部干预恢复仓库对象或后续版本修复。
   - 以已验证快照 HEAD 采集；验证后用户在极短窗口内再次移动 HEAD 的提交会留到下一轮，不会丢失。HEAD 若在一次扫描中由另一路径先处理，项目级 dedupe 事件只记录一次，绝不重复。
   - 并发刷新以 `BEGIN IMMEDIATE` 与 cursor generation 乐观检查防止旧读覆盖；发生冲突的路径本轮标为未刷新（`git-history-conflict`）且无事件／cursor 写入，不自动重试。该分支无独立并发测试；串行幂等与失败重试已覆盖。
   - 快照／availability 写入在提交批次事务之前（沿用现有 0004 边界）；回滚不恢复旧 snapshot，但事件／cursor／SyncRecord／coverage 的批次原子性有触发器测试。
