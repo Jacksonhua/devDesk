@@ -656,3 +656,38 @@ textarea:focus { border-color: var(--primary); }
   .github-page .ui-page-actions .primary-button { min-height: 40px; }
   .github-source-error .form-message { flex-basis: 100%; }
 }
+
+/* 0027 — ProjectRepo ↔ GitHubRepo matching: read-time candidates and explicit confirm /
+   re-match / unlink. Layout only; colors, surfaces, badges, buttons and focus rings reuse
+   the shared tokens and ui.tsx components above. */
+.project-repo-match-load { margin: 0 0 10px; }
+.project-repo-match-loading { margin: 0; color: var(--ink-subtle); font-size: 12px; line-height: 1.6; }
+.project-repo-match-load-error { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.project-repo-match-load-error .form-message { flex: 1 1 360px; margin: 0; }
+.project-repo-match-load-error .ghost-button { flex: none; margin: 0; }
+.project-repo-match { min-width: 0; margin-top: 12px; border: 1px solid var(--hairline); border-radius: 9px; background: var(--surface-2); padding: 12px 13px; }
+.project-repo-match-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.project-repo-match-note { margin: 8px 0 0; color: var(--ink-subtle); font-size: 11px; line-height: 1.65; overflow-wrap: anywhere; }
+.project-repo-match-warning { margin: 8px 0 0; border: 1px solid var(--hairline-strong); border-radius: 7px; background: var(--surface-3); padding: 7px 9px; color: var(--ink-muted); font-size: 11px; line-height: 1.6; }
+.project-repo-github-candidates { list-style: none; margin: 9px 0 0; padding: 0; display: flex; flex-direction: column; gap: 7px; }
+.project-repo-github-candidate { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px 12px; min-width: 0; border: 1px solid var(--hairline); border-radius: 8px; background: var(--canvas); padding: 10px 11px; }
+.project-repo-github-candidate > button { flex: none; }
+.project-repo-github-facts { min-width: 0; display: flex; flex-direction: column; gap: 4px; flex: 1 1 240px; }
+.project-repo-github-name { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; }
+.project-repo-github-fullname { color: var(--ink); font-family: var(--mono); font-size: 12px; line-height: 1.55; overflow-wrap: anywhere; user-select: text; }
+.project-repo-github-meta { margin: 0; color: var(--ink-subtle); font-size: 11px; line-height: 1.6; overflow-wrap: anywhere; }
+.project-repo-github-meta time { color: var(--ink-subtle); font-family: var(--mono); font-size: 10px; }
+.project-repo-github-linked { min-width: 0; margin-top: 9px; border: 1px solid var(--hairline); border-radius: 8px; background: var(--canvas); padding: 10px 11px; }
+.project-repo-github-linked .project-repo-github-facts { gap: 5px; }
+.project-repo-github-detail-link { display: inline-flex; align-items: center; min-height: 28px; margin-top: 5px; }
+.project-repo-github-detail-link:focus-visible { outline: 2px solid var(--primary-hover); outline-offset: 3px; border-radius: 4px; }
+.project-repo-github-rematch { margin-top: 12px; border-top: 1px solid var(--hairline); padding-top: 11px; }
+.project-repo-github-rematch h4 { margin: 0; color: var(--ink-muted); font-size: 12px; font-weight: 500; line-height: 1.5; }
+.project-repo-match-actions { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 8px; margin-top: 11px; }
+.project-repo-match-error { margin-top: 10px; }
+@media (max-width: 760px) {
+  .project-repo-match { padding: 11px; }
+  .project-repo-github-candidate { align-items: stretch; }
+  .project-repo-github-candidate > button { width: 100%; }
+  .project-repo-match-actions > * { flex: 1 1 auto; }
+}
