@@ -555,6 +555,57 @@ export interface GitHubPullRequestSyncOutcome {
   failedPages: number;
 }
 
+export type GitHubIssueState = 'OPEN' | 'CLOSED';
+
+/**
+ * A synced GitHub Issue snapshot (0029). `(repositoryId, issueId)` is the stable
+ * identity; `number` is unique only within its repository. `sourceUpdatedAt` is source
+ * metadata only and is never an event time. Nullable fields are honestly unknown and
+ * are never invented.
+ */
+export interface GitHubIssue {
+  /** GitHub external repository id as decimal text (never a JS number). */
+  repositoryId: string;
+  /** Current repository full name; renames/transfers keep the same repositoryId. */
+  repositoryFullName: string;
+  /** GitHub external Issue id as decimal text; part of the stable identity (not number). */
+  issueId: string;
+  /** Repository-local number only; never a cross-repository identity. */
+  number: number;
+  title: string;
+  state: GitHubIssueState;
+  htmlUrl: string;
+  authorLogin: string | null;
+  sourceCreatedAt: number | null;
+  /** Source metadata (GitHub updated_at) only; never an event time. */
+  sourceUpdatedAt: number | null;
+  closedAt: number | null;
+  firstSeenAt: number;
+  lastSyncedAt: number;
+  lastConfirmedAt: number;
+  missingAt: number | null;
+  freshness: DataFreshness;
+  refreshedInLatest: boolean;
+}
+
+/**
+ * Locally saved Issue snapshots plus the latest GitHub sync record that carried Issue
+ * coverage scopes (`github_issues:`). `latestSync` is independent from later
+ * repo/PR/auth-only sync records on the GitHub Source.
+ */
+export interface GitHubIssuesView {
+  issues: GitHubIssue[];
+  latestSync: SourceSyncRecord | null;
+}
+
+/** Result of one explicit read-only sync of selected repositories' Issues. */
+export interface GitHubIssueSyncOutcome {
+  source: Source;
+  view: GitHubIssuesView;
+  refreshedPages: number;
+  failedPages: number;
+}
+
 export interface DesktopApi {
   /** In-memory startup status from the Rust app state; does not run a new DB init. */
   getStartupStatus(): Promise<StartupStatus>;
@@ -651,6 +702,12 @@ export interface DesktopApi {
   getGithubPullRequest(repositoryId: string, pullRequestId: string): Promise<GitHubPullRequest>;
   /** Read-only paged Pull Request sync; never writes comments, reviews or merges on GitHub. */
   syncGithubPullRequests(): Promise<GitHubPullRequestSyncOutcome>;
+  /** Locally saved Issue snapshots plus the latest Issue-scoped sync record. */
+  listGithubIssues(): Promise<GitHubIssuesView>;
+  /** One locally saved Issue snapshot by stable (repositoryId, issueId). */
+  getGithubIssue(repositoryId: string, issueId: string): Promise<GitHubIssue>;
+  /** Read-only paged Issue sync; never writes, comments, closes or labels on GitHub. */
+  syncGithubIssues(): Promise<GitHubIssueSyncOutcome>;
   /**
    * All live personal Tasks, ordered by priority weight descending
    * (URGENT > HIGH > MEDIUM > LOW > unset), due date ascending with unset last,
@@ -801,6 +858,10 @@ export const tauriApi: DesktopApi = {
     invoke<GitHubPullRequest>('get_github_pull_request', { repositoryId, pullRequestId }),
   syncGithubPullRequests: () =>
     invoke<GitHubPullRequestSyncOutcome>('sync_github_pull_requests'),
+  listGithubIssues: () => invoke<GitHubIssuesView>('list_github_issues'),
+  getGithubIssue: (repositoryId: string, issueId: string) =>
+    invoke<GitHubIssue>('get_github_issue', { repositoryId, issueId }),
+  syncGithubIssues: () => invoke<GitHubIssueSyncOutcome>('sync_github_issues'),
   listTasks: () => invoke<Task[]>('list_tasks'),
   createTask: (
     title: string,

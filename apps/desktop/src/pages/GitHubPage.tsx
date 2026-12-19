@@ -345,6 +345,9 @@ export function GitHubPage({ api = tauriApi }: GitHubPageProps) {
             <Link className="ui-link-button" to="/github/pull-requests">
               查看 Pull Requests
             </Link>
+            <Link className="ui-link-button" to="/github/issues">
+              查看 Issues
+            </Link>
             <Button onClick={() => { void sync(); }} disabled={busy || loading}>
               {busy ? '正在同步…' : '同步所选仓库'}
             </Button>

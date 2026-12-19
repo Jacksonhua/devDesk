@@ -2520,15 +2520,11 @@ async fn same_pr_number_in_two_repositories_is_not_collapsed_and_pr_not_issue() 
         .unwrap();
     assert_eq!(got.repository_full_name, "new-org/renamed-alpha");
 
-    // The schema keeps PRs separate from Issues and writes no ActivityEvent.
+    // The schema keeps PRs separate from Issues: the Issue tables exist after
+    // 0029, but a PR sync writes no Issue row and no ActivityEvent.
     assert_eq!(count(&h, "activity_events").await, 0);
-    let issues_table: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'github_issues'",
-    )
-    .fetch_one(h.database.pool())
-    .await
-    .unwrap();
-    assert_eq!(issues_table, 0);
+    assert_eq!(count(&h, "github_issues").await, 0);
+    assert_eq!(count(&h, "github_issue_pages").await, 0);
 }
 
 // ---------------------------------------------------------------------------
@@ -3462,18 +3458,19 @@ async fn migration_0010_adds_github_pull_request_tables_and_current_schema_versi
     let app_data = tempdir().unwrap();
     let database = initialize_database(app_data.path()).await.unwrap();
     let health = inspect_health(&database).await.unwrap();
-    assert_eq!(health.migration_version, 10);
-    assert_eq!(health.migrations.len(), 10);
+    assert_eq!(health.migration_version, 11);
+    assert_eq!(health.migrations.len(), 11);
     assert_eq!(
         health
             .migrations
             .iter()
             .map(|migration| migration.version)
             .collect::<Vec<_>>(),
-        vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+        vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
     );
     assert!(health.migrations.iter().all(|migration| migration.success));
     assert_eq!(health.migrations[9].version, 10);
+    assert_eq!(health.migrations[10].version, 11);
 
     let mut tables: Vec<String> = sqlx::query_scalar(
         "SELECT name FROM sqlite_master WHERE type = 'table' \
@@ -3491,12 +3488,14 @@ async fn migration_0010_adds_github_pull_request_tables_and_current_schema_versi
             .collect::<Vec<_>>(),
         vec![
             "github_connection",
+            "github_issue_pages",
+            "github_issues",
             "github_pull_request_pages",
             "github_pull_requests",
             "github_repos",
             "github_sync_repositories",
         ],
-        "0010 adds only the two PR tables; no Issue/Review/Branch table"
+        "0010 adds the two PR tables and 0029 adds the two Issue tables; no Review/Branch table"
     );
 
     let pr_columns: Vec<(String, String, i64, i64)> = sqlx::query_as(

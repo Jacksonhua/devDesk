@@ -747,6 +747,31 @@ textarea:focus { border-color: var(--primary); }
   .github-pr-card-footer .quiet-link { display: inline-flex; align-items: center; min-height: 34px; }
   .github-pr-detail-page .github-detail-facts { grid-template-columns: 1fr; }
 }
+/* 0029 — read-only GitHub Issues: list, partial-coverage diagnostics and detail.
+   Layout only; colors, surfaces, buttons, badges and focus rings reuse the shared tokens,
+   ui.tsx components and the 0026 github-* classes above. */
+.github-issue-page .ui-page-actions,
+.github-issue-detail-page .ui-page-actions { flex-wrap: wrap; }
+.github-issue-page .ui-page-actions .ui-link-button,
+.github-issue-detail-page .ui-page-actions .ui-link-button { min-height: 38px; }
+.github-issue-eyebrow { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
+.github-issue-number { color: var(--ink-muted); font-family: var(--mono); font-size: 11px; }
+.github-issue-repo { margin: 6px 0 0; color: var(--ink-subtle); font-family: var(--mono); font-size: 11px; line-height: 1.55; overflow-wrap: anywhere; }
+.github-issue-card .github-repo-badges { align-items: center; max-width: 100%; }
+.github-issue-facts { margin-top: 14px; }
+.github-issue-card-footer .quiet-link { display: inline-flex; align-items: center; min-height: 28px; }
+.github-issue-diagnostics .source-block { margin-top: 17px; }
+.github-issue-detail-page .github-detail-source-freshness { margin-top: 12px; padding-top: 11px; border-top: 1px solid var(--hairline); }
+@media (max-width: 760px) {
+  .github-issue-page .ui-page-actions,
+  .github-issue-detail-page .ui-page-actions { width: 100%; align-items: flex-start; }
+  .github-issue-page .ui-page-actions .primary-button,
+  .github-issue-page .ui-page-actions .ui-link-button,
+  .github-issue-detail-page .ui-page-actions .ui-link-button { min-height: 40px; }
+  .github-issue-card-footer { justify-content: flex-start; }
+  .github-issue-card-footer .quiet-link { display: inline-flex; align-items: center; min-height: 34px; }
+  .github-issue-detail-page .github-detail-facts { grid-template-columns: 1fr; }
+}
 /* 0009 — read-only Activity timeline: local-calendar ranges, date buckets and a separate
    unknown-occurrence section. Layout only: every color, surface, badge, button, field and
    state panel reuses the existing tokens / shared ui.tsx components above. */

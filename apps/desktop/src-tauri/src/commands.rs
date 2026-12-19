@@ -9,6 +9,10 @@ use crate::github_auth::{
     cancel_device_flow, GitHubAuthService, GitHubConnectionView, GitHubDeviceFlowPoll,
     GitHubDeviceFlowView, HttpGitHubTransport,
 };
+use crate::github_issue::{
+    self, GitHubIssueSyncOutcome, GitHubIssueSyncPolicy, GitHubIssueView, GitHubIssuesView,
+};
+use crate::github_issue_api::HttpGitHubIssueApi;
 use crate::github_matching::{self, ProjectRepoGithubMatch, ProjectRepoGithubMatchesView};
 use crate::github_pull_request::{
     self, GitHubPullRequestSyncOutcome, GitHubPullRequestSyncPolicy, GitHubPullRequestView,
@@ -519,6 +523,62 @@ pub async fn sync_github_pull_requests(
         &api,
         application::unix_time_ms(),
         &GitHubPullRequestSyncPolicy::default(),
+    )
+    .await
+}
+
+fn github_issue_database_unavailable() -> ProjectError {
+    ProjectError::new(
+        "database-unavailable",
+        "本地数据库尚未就绪，无法读取或同步 GitHub Issue。",
+    )
+}
+
+#[tauri::command]
+pub async fn list_github_issues(
+    state: tauri::State<'_, AppState>,
+) -> Result<GitHubIssuesView, ProjectError> {
+    let database = state
+        .database()
+        .map_err(|_| github_issue_database_unavailable())?;
+    github_issue::list_github_issues(&database, application::unix_time_ms()).await
+}
+
+#[tauri::command]
+pub async fn get_github_issue(
+    repository_id: String,
+    issue_id: String,
+    state: tauri::State<'_, AppState>,
+) -> Result<GitHubIssueView, ProjectError> {
+    let database = state
+        .database()
+        .map_err(|_| github_issue_database_unavailable())?;
+    github_issue::get_github_issue(
+        &database,
+        &repository_id,
+        &issue_id,
+        application::unix_time_ms(),
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn sync_github_issues(
+    state: tauri::State<'_, AppState>,
+) -> Result<GitHubIssueSyncOutcome, ProjectError> {
+    let database = state
+        .database()
+        .map_err(|_| github_issue_database_unavailable())?;
+    let store = OsCredentialStore::new();
+    let auth_transport = HttpGitHubTransport::new()?;
+    let api = HttpGitHubIssueApi::new()?;
+    let auth = GitHubAuthService::new(&database, &store, &auth_transport, state.github_flows());
+    github_issue::sync_selected_github_issues(
+        &database,
+        &auth,
+        &api,
+        application::unix_time_ms(),
+        &GitHubIssueSyncPolicy::default(),
     )
     .await
 }
