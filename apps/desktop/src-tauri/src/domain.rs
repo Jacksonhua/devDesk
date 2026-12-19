@@ -222,12 +222,44 @@ impl ProjectStatus {
     }
 }
 
+/// How a ProjectPath root was confirmed.
+///
+/// * `Git` roots are always the top-level of a real Git working copy (linked worktrees
+///   are separate roots). Git evidence may be observed for them.
+/// * `NonGit` roots are the explicit, user-confirmed directory itself. They are never
+///   discovered or guessed by a scan and never carry Git evidence.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ProjectPathKind {
+    Git,
+    NonGit,
+}
+
+impl ProjectPathKind {
+    pub fn as_db_str(self) -> &'static str {
+        match self {
+            Self::Git => "GIT",
+            Self::NonGit => "NON_GIT",
+        }
+    }
+
+    pub fn from_db_str(value: &str) -> Option<Self> {
+        match value {
+            "GIT" => Some(Self::Git),
+            "NON_GIT" => Some(Self::NonGit),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectPath {
     pub id: String,
     pub root_path: String,
     pub canonical_path_hash: String,
+    /// Git worktree top-level or an explicitly confirmed non-Git root.
+    pub kind: ProjectPathKind,
     pub is_primary: bool,
     pub last_scanned_at: Option<i64>,
     pub last_verified_at: Option<i64>,
@@ -235,6 +267,7 @@ pub struct ProjectPath {
     pub availability_issue: Option<PathIssue>,
     /// Last successful Git observation. It is retained (with availability marked
     /// unavailable) when a later read fails, so stale data is never presented as current.
+    /// Always `None` for `NonGit` roots: they never claim branches, commits or remotes.
     pub snapshot: Option<GitSnapshot>,
 }
 

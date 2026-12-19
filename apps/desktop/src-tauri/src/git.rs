@@ -192,6 +192,36 @@ fn unreadable_output() -> ProjectError {
     )
 }
 
+/// Read-only probe: is `path` inside a real Git working copy?
+///
+/// * `Ok(Some(root))` is the real filesystem identity of Git's `--show-toplevel` answer.
+/// * `Ok(None)` is returned only when Git itself reports that the directory is not inside
+///   a Git repository. Spawn failures, timeouts, unsafe repositories and unreadable
+///   output remain errors, so callers (notably explicit non-Git root confirmation) never
+///   guess when Git could not answer.
+pub async fn probe_git_worktree(path: &Path) -> Result<Option<PathBuf>, ProjectError> {
+    let top = run_git(path, &["rev-parse", "--show-toplevel"])
+        .await
+        .map_err(map_exec_error)?;
+    if !top.success {
+        if top.stderr.to_lowercase().contains("not a git repository") {
+            return Ok(None);
+        }
+        return Err(map_failed_output(&top));
+    }
+    let top_text = top.stdout.trim_end_matches(['\r', '\n']);
+    if top_text.is_empty() {
+        return Err(unreadable_output());
+    }
+    let canonical_root = canonical_fs_path(Path::new(top_text)).map_err(|_| {
+        ProjectError::new(
+            "worktree-unavailable",
+            "工作树顶层目录不存在或当前不可访问。",
+        )
+    })?;
+    Ok(Some(canonical_root))
+}
+
 /// Reads one actual worktree. `path` may be the worktree root (or any directory inside it,
 /// in which case Git's top-level is returned); confirmation always persists the top-level.
 pub async fn observe_worktree(
@@ -208,22 +238,15 @@ pub async fn observe_worktree(
         ));
     }
 
-    let top = run_git(path, &["rev-parse", "--show-toplevel"])
-        .await
-        .map_err(map_exec_error)?;
-    if !top.success {
-        return Err(map_failed_output(&top));
-    }
-    let top_text = top.stdout.trim_end_matches(['\r', '\n']);
-    if top_text.is_empty() {
-        return Err(unreadable_output());
-    }
-    let canonical_root = canonical_fs_path(Path::new(top_text)).map_err(|_| {
-        ProjectError::new(
-            "worktree-unavailable",
-            "工作树顶层目录不存在或当前不可访问。",
-        )
-    })?;
+    let canonical_root = match probe_git_worktree(path).await? {
+        Some(root) => root,
+        None => {
+            return Err(ProjectError::new(
+                "not-a-worktree",
+                "该目录不是可读取的 Git 工作副本。",
+            ))
+        }
+    };
 
     let status_output = run_git(
         &canonical_root,
