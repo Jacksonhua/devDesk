@@ -325,9 +325,11 @@ impl RemoteLocatorKind {
 /// A user-confirmed Project to remote-repository association (DATA_MODEL §2.3).
 ///
 /// The row identity is `id` (internal UUID). `repo_url` / `normalized_repo_url` are
-/// user-confirmed locator metadata, not a stable external-repository identity. In this
-/// slice `provider` is `"local"` and `external_repo_id` is always `None`; a later explicit
-/// GitHubRepo match (0026/0027) may supply a verified external ID.
+/// user-confirmed locator metadata used only for candidate suggestions, not a stable
+/// external-repository identity. `provider` is `"local"` when no external repository is
+/// linked, or `"github"` with `external_repo_id` set to the stable
+/// `github_repos.repository_id` of a user-confirmed 0027 match. Editing the locator keeps
+/// that link; only an explicit unlink resets it to `"local"` / `None`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectRepo {

@@ -72,6 +72,17 @@ pub enum RemoveRepoResult {
     NotFound,
 }
 
+/// Outcome of explicitly linking or unlinking one ProjectRepo with a GitHubRepo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RepoGithubLinkOutcome {
+    /// The link fields (and `updated_at` bookkeeping) actually changed.
+    Updated,
+    /// The requested link state was already in effect; nothing was touched.
+    Unchanged,
+    /// No active ProjectRepo with this id belongs to the Project.
+    NotFound,
+}
+
 pub struct ProjectRepository<'a> {
     pool: &'a SqlitePool,
 }
@@ -599,6 +610,9 @@ impl<'a> ProjectRepository<'a> {
                     created: false,
                 }));
             }
+            // Reviving a soft-removed row is a fresh explicit confirmation: an old
+            // GitHubRepo link is deliberately not revived. An active row reached above
+            // keeps its link untouched (repeated confirmation is a no-op).
             sqlx::query(
                 "UPDATE project_repos \
                  SET provider = 'local', external_repo_id = NULL, locator_kind = ?, repo_url = ?, \
@@ -645,14 +659,116 @@ impl<'a> ProjectRepository<'a> {
         Ok(Some(ConfirmRepoResult { repo, created }))
     }
 
+    /// Explicitly links one active ProjectRepo to a synced GitHubRepo by its stable
+    /// external Repository ID: `provider = 'github'`, `external_repo_id = repository_id`.
+    ///
+    /// The application service verifies that the GitHub repository exists in
+    /// `github_repos`; this method only writes the two reserved columns and the
+    /// `updated_at` bookkeeping. Linking to the same target is an idempotent no-op that
+    /// leaves `updated_at` untouched. Linking a different target is an explicit re-match:
+    /// the single value is replaced in place and no ProjectRepo row is created. Only the
+    /// owning Project's `updated_at` is touched when something actually changed. The
+    /// locator, removed state, other associations, `github_repos` and all history are
+    /// never modified. Returns `NotFound` unless the row is active and belongs to the
+    /// Project.
+    pub async fn set_repo_github_link(
+        &self,
+        project_id: &str,
+        repo_id: &str,
+        github_repository_id: &str,
+        now: i64,
+    ) -> Result<RepoGithubLinkOutcome, sqlx::Error> {
+        let mut transaction = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let row = sqlx::query(
+            "SELECT provider, external_repo_id FROM project_repos \
+             WHERE id = ? AND project_id = ? AND removed_at IS NULL",
+        )
+        .bind(repo_id)
+        .bind(project_id)
+        .fetch_optional(&mut *transaction)
+        .await?;
+        let Some(row) = row else {
+            transaction.rollback().await?;
+            return Ok(RepoGithubLinkOutcome::NotFound);
+        };
+        let provider: String = row.try_get("provider")?;
+        let external_repo_id: Option<String> = row.try_get("external_repo_id")?;
+        if provider == "github" && external_repo_id.as_deref() == Some(github_repository_id) {
+            transaction.commit().await?;
+            return Ok(RepoGithubLinkOutcome::Unchanged);
+        }
+        sqlx::query(
+            "UPDATE project_repos \
+             SET provider = 'github', external_repo_id = ?, updated_at = ? \
+             WHERE id = ? AND project_id = ? AND removed_at IS NULL",
+        )
+        .bind(github_repository_id)
+        .bind(now)
+        .bind(repo_id)
+        .bind(project_id)
+        .execute(&mut *transaction)
+        .await?;
+        touch_project(&mut transaction, project_id, now).await?;
+        transaction.commit().await?;
+        Ok(RepoGithubLinkOutcome::Updated)
+    }
+
+    /// Explicitly clears the GitHubRepo link of one active ProjectRepo, resetting only
+    /// `provider = 'local'` and `external_repo_id = NULL` (plus `updated_at` bookkeeping).
+    ///
+    /// The ProjectRepo row, its locator, the GitHubRepo snapshot and all history are
+    /// preserved. Clearing an already unlinked association is an idempotent no-op
+    /// (including `updated_at`). Returns `NotFound` unless the row is active and belongs
+    /// to the Project.
+    pub async fn clear_repo_github_link(
+        &self,
+        project_id: &str,
+        repo_id: &str,
+        now: i64,
+    ) -> Result<RepoGithubLinkOutcome, sqlx::Error> {
+        let mut transaction = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let row = sqlx::query(
+            "SELECT provider, external_repo_id FROM project_repos \
+             WHERE id = ? AND project_id = ? AND removed_at IS NULL",
+        )
+        .bind(repo_id)
+        .bind(project_id)
+        .fetch_optional(&mut *transaction)
+        .await?;
+        let Some(row) = row else {
+            transaction.rollback().await?;
+            return Ok(RepoGithubLinkOutcome::NotFound);
+        };
+        let provider: String = row.try_get("provider")?;
+        let external_repo_id: Option<String> = row.try_get("external_repo_id")?;
+        if provider == "local" && external_repo_id.is_none() {
+            transaction.commit().await?;
+            return Ok(RepoGithubLinkOutcome::Unchanged);
+        }
+        sqlx::query(
+            "UPDATE project_repos \
+             SET provider = 'local', external_repo_id = NULL, updated_at = ? \
+             WHERE id = ? AND project_id = ? AND removed_at IS NULL",
+        )
+        .bind(now)
+        .bind(repo_id)
+        .bind(project_id)
+        .execute(&mut *transaction)
+        .await?;
+        touch_project(&mut transaction, project_id, now).await?;
+        transaction.commit().await?;
+        Ok(RepoGithubLinkOutcome::Updated)
+    }
+
     /// Corrects the user-confirmed locator of one active ProjectRepo in place.
     ///
     /// The row id and `created_at` are preserved, so references remain valid. Only the
     /// confirmed metadata (`locator_kind`, `repo_url`, `normalized_repo_url`, `updated_at`)
     /// and the owning Project's `updated_at` change. Paths, snapshots, Git configuration
-    /// and other associations are never read or written. Any previously linked external ID
-    /// is cleared because the user explicitly changed the local locator; this slice never
-    /// has one, and a future explicit GitHubRepo link would have to be re-established.
+    /// and other associations are never read or written. A confirmed GitHubRepo link
+    /// (`provider` / `external_repo_id`) is deliberately preserved: the external
+    /// Repository ID is the identity, so correcting the local locator does not break or
+    /// silently re-create the match. Clearing a match is an explicit unlink only.
     /// `(locator_kind, normalized_repo_url)` is a per-Project dedupe key only: colliding
     /// with another active association of the same Project is rejected (`Duplicate`)
     /// instead of merging rows; an identical edit is `Unchanged`.
@@ -709,8 +825,7 @@ impl<'a> ProjectRepository<'a> {
         }
         sqlx::query(
             "UPDATE project_repos \
-             SET provider = 'local', external_repo_id = NULL, locator_kind = ?, repo_url = ?, \
-                 normalized_repo_url = ?, updated_at = ? \
+             SET locator_kind = ?, repo_url = ?, normalized_repo_url = ?, updated_at = ? \
              WHERE id = ?",
         )
         .bind(locator_kind.as_db_str())
@@ -730,7 +845,9 @@ impl<'a> ProjectRepository<'a> {
 
     /// Soft-removes one ProjectRepo association. The row is retained with `removed_at`
     /// set (and `updated_at` / the Project's `updated_at` advanced only when something
-    /// actually changed). Removing an already removed row is an idempotent no-op.
+    /// actually changed). Removing an already removed row is an idempotent no-op. The
+    /// reserved `provider` / `external_repo_id` link fields stay on the soft-removed row
+    /// as history (it is no longer in the active read model) and are never cleared here.
     /// No other association, Project, ProjectPath, snapshot or other table is touched.
     pub async fn remove_repo(
         &self,
