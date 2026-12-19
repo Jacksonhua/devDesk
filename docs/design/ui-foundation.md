@@ -101,3 +101,12 @@
 - `apps/desktop/src/App.test.tsx`：0001 原健康页的 loading／error／attention／持久化探针测试保持通过。
 - 走查：1440px Projects 占位、1024px Settings 真实错误、500px 导航换行、1280×860 Tauri 真窗口 Settings 真实数据库与持久化探针。
 - 相关实现：`AppShell.tsx`、`navigation.ts`、`ui.tsx`、`ui.css`、`pages/DiagnosticsPage.tsx`、`pages/ModulePlaceholder.tsx`；入口与完整命令见 [apps/desktop/README.md](../../apps/desktop/README.md)。
+
+## 7. 0002 补充：启动失败恢复界面
+
+`src/StartupGate.tsx` 在渲染 `AppShell` 前读取真实的 Rust 启动状态。数据库打开或 Migration 失败时显示 `src/pages/StartupRecovery.tsx`（全屏，不显示主导航或任何 READY）；它不是第二套导航或设计系统：
+
+- 复用 `PageHeader`、`StatePanel kind="error"`、`Button`、`StatusBadge` 与 `styles.css` / `ui.css` 的既有 tokens；`.recovery-*` 仅做布局，状态色沿用已允许的 `--danger` / 提示色，不新增色值体系。
+- 980px 以下恢复页改单列；诊断 `<pre>` 可聚焦（`tabIndex=0`）、可选择、可滚动，复制成功与失败分别用 `role="status"` / `role="alert"` 的文本反馈，不只靠颜色。
+- 复制优先走 Tauri clipboard-manager 插件，逐级回退到 Web Clipboard 与 `execCommand`；全部失败时明确提示手动选择复制，诊断文本始终保留。
+- `src/StartupRecovery.test.tsx` 覆盖：不调用健康查询／不显示 READY、复制精确的脱敏文本、复制失败的手动路径、重试仍失败显示新原因、重试 IPC 错误，以及启动状态 RPC 本身失败时由 Settings 显示真实读取错误。

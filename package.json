@@ -11,7 +11,9 @@
     "board:build": "node tools/task-board/cli.mjs build",
     "test:board": "node --test tools/task-board/test/*.test.mjs",
     "desktop:dev": "pnpm --dir apps/desktop tauri dev",
-    "desktop:build": "pnpm --dir apps/desktop tauri build --no-bundle",
+    "desktop:build": "pnpm --dir apps/desktop tauri build",
+    "desktop:build:exe": "pnpm --dir apps/desktop tauri build --no-bundle",
+    "desktop:verify:bundle": "pnpm --dir apps/desktop verify:bundle",
     "desktop:test": "pnpm --dir apps/desktop test && cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml",
     "test": "pnpm test:board && pnpm desktop:test"
   }

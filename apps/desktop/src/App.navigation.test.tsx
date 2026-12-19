@@ -18,6 +18,8 @@ const readyHealth: HealthReport = {
 
 function makeApi(): DesktopApi {
   return {
+    getStartupStatus: vi.fn().mockResolvedValue({ state: 'ready' }),
+    retryStartup: vi.fn(),
     getHealth: vi.fn().mockResolvedValue(readyHealth),
     listPersistenceChecks: vi.fn().mockResolvedValue([]),
     createPersistenceCheck: vi.fn(),
