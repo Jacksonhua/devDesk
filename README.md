@@ -22,6 +22,7 @@
 | [DESIGN.md](DESIGN.md) | UI 风格路由：Awesome Design MD 的 `linear.app` 与项目约束 |
 | [docs/workflows/task-board.md](docs/workflows/task-board.md) | 本地 HTML 看板、工单状态与 Git worktree 开发流程 |
 | [apps/desktop/README.md](apps/desktop/README.md) | 0001 桌面壳：依赖、开发／测试／构建命令、最小健康页与本地数据库 |
+| [docs/design/ui-foundation.md](docs/design/ui-foundation.md) | 0037 应用导航壳、共享布局、设计 tokens、UI 控件与状态规范 |
 | [adr/ADR.md](DevDesk_Documentation/adr/ADR.md) | 重要架构决策记录索引；各编号文件为正文 |
 | [GLOSSARY.md](GLOSSARY.md) | 已确认的 DevDesk 领域术语；只定义概念，不记录实现 |
 

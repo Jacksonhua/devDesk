@@ -1,0 +1,103 @@
+# DevDesk 应用导航壳与共用 UI 基座（0037）
+
+本文件记录产品界面的已落地基座，供 0003 之后的页面切片直接复用。视觉来源统一为 Awesome Design MD 的 `linear.app`；项目约束见 [DESIGN.md](../../DESIGN.md)，信息架构与状态原则见 [UI_UX_SPEC.md](../../DevDesk_Documentation/design/UI_UX_SPEC.md)。
+
+## 1. 范围与边界
+
+- **唯一应用壳：** `apps/desktop/src/AppShell.tsx`。左侧是持久导航，右侧是 `Outlet`；不在业务页面内再造第二套侧栏、全局头部或独立主题。
+- **路由：** `apps/desktop/src/App.tsx` 用 `HashRouter` 承载，打包后的 Tauri 本地页面也稳定。`navigation.ts` 是路径、标签、图标、描述的单一注册表。
+- **真实数据边界：** 只有 Settings 诊断页已调用 0001 的真实 IPC。其余六路由诚实显示“尚未接入”，不调用数据库、不展示假统计、不从 mock 初始化 UI。
+- **不是业务实现：** 这里不实现 Overview 聚合（0012）、Tasks（0006 起）、Projects（0003 起）等；后续任务把自己的真实内容渲染进这个壳并复用控件。
+
+## 2. 导航与窗口
+
+| 分组 | 路由 | 标签 | 图标（lucide-react） | 当前状态 |
+|---|---|---|---|---|
+| 工作台 | `#/overview` | Overview | `LayoutDashboard` | 未接入 |
+| 工作台 | `#/projects` | Projects | `FolderKanban` | 未接入 |
+| 工作台 | `#/tasks` | Tasks | `SquareCheckBig` | 未接入 |
+| 工作台 | `#/activity` | Activity | `Activity` | 未接入 |
+| 连接 | `#/agents` | Agents | `Bot` | 未接入 |
+| 连接 | `#/github` | GitHub | `GitPullRequest` | 未接入 |
+| 系统 | `#/settings` | Settings | `Settings2` | 0001 数据库健康与持久化探针 |
+
+根路径与未知路径重定向到 `#/settings`，保证用户进入时不落在一个只有占位内容的页，且不伪装成 Overview 已有真实数据。当前激活导航用 `aria-current="page"` 与淡紫蓝左边线 / 底部线同时提示。
+
+- 桌面默认 1280×860，侧栏 236px；主内容最大 1280px（页面内部可更窄保持可读行长）。
+- ≤980px：侧栏 204px，品牌说明收起。
+- ≤760px：侧栏变顶部品牌行＋可换行标签导航；所有七个入口仍可见可操作，不用隐藏菜单或横向滚动赌用户发现。500px 走查通过。
+
+### 设计参考
+
+用户分享的[参考视频](https://v.douyin.com/7x0yyFRDu68/)提到左侧导航分组、精简顶部操作栏与信息层级。只吸收这些可验证原则：统一图标、分组、减少重复入口、让内容成为主焦点。视频里的行高／像素是示例，不覆盖 `linear.app` 与 DESIGN.md 的规范。没有搬运视频内的具体后台布局或数据。
+
+## 3. Tokens
+
+产品 tokens 在 `apps/desktop/src/styles.css` 的 `:root`，避免每个组件硬编码：
+
+| 用途 | Token | 值 |
+|---|---|---|
+| 画布 | `--canvas` | `#010102` |
+| 表面 1／2／3 | `--surface-1/2/3` | `#0f1011`／`#141516`／`#18191a` |
+| 主／次级／弱文字 | `--ink`／`--ink-muted`／`--ink-subtle` | `#f7f8f8`／`#d0d6e0`／`#8a8f98` |
+| 轻线／强调线 | `--hairline`／`--hairline-strong` | `#23252a`／`#34343a` |
+| 唯一强调 | `--primary` | `#5e6ad2`（hover `#828fff`） |
+| 成功 | `--success` | `#27a644`，只搭配文字／图标使用 |
+| 错误文字 | `--danger` | `#d76b63` |
+| 字体 | `--sans`／`--mono` | 本地／回退无衬线；等宽用于 ID、路径、状态或元数据 |
+
+- 半径：控件 7–8px，面板／模态 12–16px；不用胶囊主按钮。
+- 字号：页面标题 `clamp(40px, 5vw, 64px)`，负字距 -.052em（Settings 带侧栏时更克制，使用 38–58px）；面板标题 20–22px；正文 13–15px；等宽标签 9–11px。
+- 间距以 4 为基准；常见卡片内边距 16–24px，页面外边距 24–32px（窄屏 18px）。
+- 全站不使用外网字体／图片／CDN；Lucide 图标本地打包。
+- `focus-visible` 统一 2px 淡紫蓝强调；悬停只改变表面或边框，没有必需靠 hover 才能完成的操作。
+- 状态永远同时有文字与颜色（软件状态用 `StatusBadge` 或 `StatePanel`，不用仅靠色点）。
+- 工作流看板的独立 HTML 保留自己的 tokens，值与此处同源（`tools/task-board/render.mjs`）；不要合并两套实现或引入远程依赖。
+
+## 4. 共享组件 API
+
+所有组件从 `apps/desktop/src/ui.tsx` 导出；样式由 `ui.css` 提供。使用原生属性和 `aria-*`，不要基于页面重新包装一套语义。
+
+| 组件 | 用途 | 关键用法 |
+|---|---|---|
+| `Button` | primary／quiet／ghost 操作 | `variant` 默认 `primary`；默认 `type="button"`，表单提交需显式 `type="submit"`；禁用时不能仅靠不可用颜色，旁边说明原因 |
+| `StatusBadge` | 紧凑状态标记 | `tone="neutral" \| "success" \| "attention" \| "info"`，children 为文字 |
+| `PageHeader` | 页面标题区 | `eyebrow`、`title`、`description`、可选 `actions`；产生唯一 `h1` |
+| `StatePanel` | 模块或局部统一状态 | `kind="loading" \| "empty" \| "error" \| "unavailable" \| "permission-denied"`；可覆盖 `title`、`description`，可传恢复动作 `action`；loading/empty/unavailable 为 status，error/permission-denied 为 alert |
+| `TextField`／`TextAreaField` | 带标签输入／多行文本 | 必填 `label`，可选 `hint`；自动关联 `htmlFor`／`aria-describedby` |
+| `SearchField` | 搜索输入 | 与 TextField 一样有可见标签与放大镜，不靠 placeholder 代替 label |
+| `SelectField` | 下拉选择 | 标签＋原生 select，children 为 options |
+| `Modal` | 对话框 | `open`、`title`、`onClose`、`width="moderate" \| "wide"`；Escape 与点击遮罩关闭，`role=dialog` 与 `aria-modal` |
+
+### 扩展示例
+
+新增业务页面（示例，不是当前实现）：
+
+```tsx
+<div className="page-frame">
+  <PageHeader eyebrow="WORKSPACE / PROJECTS" title="Projects" description="……" />
+  <StatePanel kind="empty" action={<Button>添加工作副本</Button>} />
+</div>
+```
+
+在 `App.tsx` 的路由表把既有占位路由换成真实页面；在 `navigation.ts` 修改文案或图标仍只有一处。若需要新增基础控件，先看 `ui.tsx` 有无可复用者；新组件须有键盘、aria 和状态测试，并把 tokens 保留在 CSS 变量。
+
+## 5. 状态语义与诚实原则
+
+| 类型 | 什么时候用 | 不可做什么 |
+|---|---|---|
+| Loading | 正在通过真实 API 读取 | 没有请求也显示假 spinner，或用很久的 spinner 遮盖确定的错误 |
+| Empty | 已成功读到范围，但结果为空 | 把读取失败或未接入当成空 |
+| Error | 读取／写入实际失败 | 把错误吞掉当成功；显示“READY” |
+| Permission Denied | 已探测到权限问题 | 与普通网络／路径错误混成同一句模糊提示 |
+| Unavailable | 功能尚未实现或来源不可用（未接入是其中一种原因） | 编造统计、假数据、假活动或暗示功能已可用 |
+
+0001 的健康页保留其真实状态判定：只有 SQLite migration 成功、WAL、外键通过时才显示基础链路就绪；浏览器绕过 Tauri 直接打开 Vite 页面时，Settings 会真实显示无法读取本地状态，并提到可能是 IPC／数据库／权限问题。
+
+## 6. 验证与相关文件
+
+- `apps/desktop/src/App.navigation.test.tsx`：七个导航项顺序／href、根重定向、六条真实未接入路由、导航切换、占位页不调用 IPC。
+- `apps/desktop/src/ui.test.tsx`：五类状态，aria role，按钮禁用，字段标签与交互，模态打开／Escape 关闭。
+- `apps/desktop/src/App.test.tsx`：0001 原健康页的 loading／error／attention／持久化探针测试保持通过。
+- 走查：1440px Projects 占位、1024px Settings 真实错误、500px 导航换行、1280×860 Tauri 真窗口 Settings 真实数据库与持久化探针。
+- 相关实现：`AppShell.tsx`、`navigation.ts`、`ui.tsx`、`ui.css`、`pages/DiagnosticsPage.tsx`、`pages/ModulePlaceholder.tsx`；入口与完整命令见 [apps/desktop/README.md](../../apps/desktop/README.md)。

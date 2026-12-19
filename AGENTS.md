@@ -118,3 +118,11 @@
 - 不把 Agent Session 完成自动视为 Task 完成。
 - 不把 PR 合并自动视为 Task 完成。
 - 不提交真实凭据、个人会话数据或未脱敏日志。
+
+## 9. UI 与共享应用壳
+
+- 所有 DevDesk UI 统一以 Awesome Design MD 的 `linear.app` 风格为视觉依据；使用 [DESIGN.md](DESIGN.md) 里的本地约束和允许的固定色值。
+- 产品页面放在 `apps/desktop/src/pages/`，渲染在唯一的 `AppShell`／`HashRouter` 中；新增导航入口修改 `apps/desktop/src/navigation.ts`，不在页面内再建第二套导航。
+- 产品 UI 复用 `apps/desktop/src/ui.tsx` 与 `apps/desktop/src/styles.css` 的 tokens；不复制或另创一套设计变量。工作流看板 `tools/task-board/render.mjs` 是独立本地工具，但使用同一 `linear.app` 色值。
+- 产品组件、路由与扩展示例见 [docs/design/ui-foundation.md](docs/design/ui-foundation.md)；状态不只靠颜色、键盘焦点可见、主要交互目标可操作，不加载远程字体／脚本／CDN。
+- 尚未接入的导航页必须显示诚实的 unavailable 状态，不调用假 API、不显示假指标。

@@ -1,0 +1,98 @@
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { describe, expect, it, vi } from 'vitest';
+
+import { ApplicationRoutes } from './App';
+import type { DesktopApi, HealthReport } from './api';
+
+const readyHealth: HealthReport = {
+  state: 'ready',
+  databasePath: 'C:\\Users\\developer\\AppData\\Local\\DevDesk\\data\\devdesk.db',
+  sqliteVersion: '3.46.0',
+  journalMode: 'wal',
+  foreignKeys: true,
+  migrationVersion: 1,
+  migrations: [{ version: 1, description: 'initial', success: true }],
+  checkedAt: 1_797_610_000_000,
+};
+
+function makeApi(): DesktopApi {
+  return {
+    getHealth: vi.fn().mockResolvedValue(readyHealth),
+    listPersistenceChecks: vi.fn().mockResolvedValue([]),
+    createPersistenceCheck: vi.fn(),
+  };
+}
+
+function renderAt(path: string, api = makeApi()) {
+  render(
+    <MemoryRouter initialEntries={[path]}>
+      <ApplicationRoutes api={api} />
+    </MemoryRouter>,
+  );
+  return api;
+}
+
+describe('application navigation shell', () => {
+  it('renders all seven primary destinations grouped by function', () => {
+    renderAt('/settings');
+    const nav = screen.getByRole('navigation', { name: '主导航' });
+    const links = within(nav).getAllByRole('link');
+    expect(links.map((link) => link.textContent?.trim())).toEqual([
+      'Overview',
+      'Projects',
+      'Tasks',
+      'Activity',
+      'Agents',
+      'GitHub',
+      'Settings',
+    ]);
+    expect(links.map((link) => link.getAttribute('href'))).toEqual([
+      '/overview',
+      '/projects',
+      '/tasks',
+      '/activity',
+      '/agents',
+      '/github',
+      '/settings',
+    ]);
+    expect(within(nav).getByText('工作台')).toBeTruthy();
+    expect(within(nav).getByText('连接')).toBeTruthy();
+    expect(within(nav).getByText('系统')).toBeTruthy();
+  });
+
+  it('sends the root route to the only real page, diagnostics, and marks Settings current', async () => {
+    renderAt('/');
+    expect(await screen.findByText('基础链路就绪')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Settings' }).getAttribute('aria-current')).toBe('page');
+    expect(screen.queryByRole('link', { name: 'Overview' })?.getAttribute('aria-current')).toBeNull();
+  });
+
+  it.each([
+    ['/overview', 'Overview'],
+    ['/projects', 'Projects'],
+    ['/tasks', 'Tasks'],
+    ['/activity', 'Activity'],
+    ['/agents', 'Agents'],
+    ['/github', 'GitHub'],
+  ])('%s is an honest, non-fake unavailable module', (path, label) => {
+    const api = renderAt(path);
+    expect(screen.getByRole('heading', { level: 1, name: `${label} 尚未接入` })).toBeTruthy();
+    expect(screen.getByRole('link', { name: label }).getAttribute('aria-current')).toBe('page');
+    expect(screen.getByText('这里不会显示占位统计或虚构数据。')).toBeTruthy();
+    expect(screen.getByRole('status').textContent).toContain('尚未接入');
+    expect(screen.queryByText('基础链路就绪')).toBeNull();
+    expect(api.getHealth).not.toHaveBeenCalled();
+    expect(api.listPersistenceChecks).not.toHaveBeenCalled();
+  });
+
+  it('navigates from a placeholder to diagnostics with keyboard-activatable links', async () => {
+    const api = renderAt('/projects');
+    const settings = screen.getByRole('link', { name: 'Settings' });
+    fireEvent.click(settings);
+    expect(await screen.findByText('基础链路就绪')).toBeTruthy();
+    expect(settings.getAttribute('aria-current')).toBe('page');
+    expect(api.getHealth).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('heading', { level: 1, name: 'Projects 尚未接入' })).toBeNull();
+  });
+});

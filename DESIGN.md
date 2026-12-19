@@ -27,7 +27,14 @@
 
 - 看板是自包含 HTML/CSS/JS；无远程图片、字体、脚本或 CDN。
 - 静态 HTML 快照是只读的，不显示写入入口。通过本地看板服务访问时才提供可写操作。
-- 更细的色值、字阶、表面和组件约定以选定的 Awesome Design MD `linear.app` 文档为依据；本项目的公式化 tokens 见 `tools/task-board/render.mjs`。
+- 更细的色值、字阶、表面和组件约定以选定的 Awesome Design MD `linear.app` 文档为依据；产品 UI 的公式化 tokens 在 `apps/desktop/src/styles.css`，本地工作流看板的对应 tokens 在 `tools/task-board/render.mjs`。
+
+## 产品应用壳与共享控件
+
+- 0037 已落地：左导航按「工作台 / 连接 / 系统」分组、统一 Lucide 图标；内容区只保留一个当前上下文，不叠加重复顶部操作栏。窄屏下导航变为换行标签，不移出视野。
+- 所有业务页面使用 `apps/desktop/src/AppShell.tsx`、`pages/`、`ui.tsx` 和 `ui.css`；路由与文案元数据集中在 `navigation.ts`。不要为某个页面再建独立侧栏或复制一套 tokens。
+- 共用基础：`Button`（primary／quiet／ghost）、`StatusBadge`（neutral／success／attention／info）、`PageHeader`、`StatePanel`（loading／empty／error／unavailable／permission-denied）、`TextField`、`SearchField`、`SelectField`、`TextAreaField`、`Modal`。原生控件通过 shared 风格类和焦点环保持一致。
+- 完整规范与扩展示例见 [docs/design/ui-foundation.md](docs/design/ui-foundation.md)。
 
 ## 外部设计参考
 
