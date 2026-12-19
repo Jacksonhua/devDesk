@@ -112,6 +112,9 @@ function makeApi(overrides: Partial<DesktopApi> = {}): DesktopApi {
     addNonGitRootToProject: vi.fn(),
     shareProjectPath: vi.fn(),
     removeProjectPath: vi.fn(),
+    listSources: vi.fn().mockResolvedValue([]),
+    setSourceEnabled: vi.fn(),
+    refreshSource: vi.fn(),
     ...overrides,
   };
 }

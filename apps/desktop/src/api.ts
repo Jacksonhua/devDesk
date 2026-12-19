@@ -171,6 +171,72 @@ export interface AddProjectPathResult {
   added: boolean;
 }
 
+export type SourceType = 'PROJECT_SCANNER' | 'GIT' | 'AGENT' | 'GITHUB';
+export type SourceHealthStatus =
+  | 'AVAILABLE'
+  | 'UNAVAILABLE'
+  | 'PERMISSION_DENIED'
+  | 'UNSUPPORTED'
+  | 'ERROR'
+  | 'UNKNOWN';
+export type DataFreshness = 'UNVERIFIED' | 'FRESH' | 'STALE';
+export type SyncResult = 'SUCCEEDED' | 'PARTIAL' | 'FAILED' | 'CANCELLED';
+
+export interface SourceReason {
+  code: string;
+  message: string;
+}
+
+export interface SourceHealth {
+  status: SourceHealthStatus;
+  reason: SourceReason | null;
+  checkedAt: number | null;
+}
+
+export interface SourceCoverage {
+  scopeKey: string;
+  scopeLabel: string;
+  refreshed: boolean;
+  confirmedAt: number | null;
+  reason: SourceReason | null;
+}
+
+export interface SourceSyncRecord {
+  id: string;
+  sourceId: string;
+  startedAt: number;
+  finishedAt: number;
+  result: SyncResult;
+  error: SourceReason | null;
+  coverage: SourceCoverage[];
+}
+
+export interface SourceScope {
+  scopeKey: string;
+  scopeLabel: string;
+  lastConfirmedAt: number | null;
+  freshness: DataFreshness;
+  refreshedInLatest: boolean;
+  reason: SourceReason | null;
+}
+
+export interface Source {
+  id: string;
+  sourceType: SourceType;
+  providerKey: string | null;
+  displayName: string;
+  enabled: boolean;
+  health: SourceHealth;
+  /** Internal fixed threshold; read-only in V1, never an editable setting. */
+  ttlMs: number;
+  /** Weakest current scope freshness; never replaces Health. */
+  freshness: DataFreshness;
+  lastSuccessAt: number | null;
+  latestSync: SourceSyncRecord | null;
+  history: SourceSyncRecord[];
+  scopes: SourceScope[];
+}
+
 export interface DesktopApi {
   /** In-memory startup status from the Rust app state; does not run a new DB init. */
   getStartupStatus(): Promise<StartupStatus>;
@@ -200,6 +266,12 @@ export interface DesktopApi {
   shareProjectPath(pathId: string, targetProjectId: string): Promise<AddProjectPathResult>;
   /** Non-destructively removes one ProjectPath association from a Project. */
   removeProjectPath(projectId: string, pathId: string): Promise<Project>;
+  /** Unique Source instances with health, freshness, coverage and recent history. */
+  listSources(): Promise<Source[]>;
+  /** Changes only the enabled configuration overlay; health and history stay intact. */
+  setSourceEnabled(sourceId: string, enabled: boolean): Promise<Source>;
+  /** Health-checks the source, then collects it when healthy. */
+  refreshSource(sourceId: string): Promise<Source>;
 }
 
 export const tauriApi: DesktopApi = {
@@ -232,6 +304,10 @@ export const tauriApi: DesktopApi = {
     invoke<AddProjectPathResult>('share_project_path', { pathId, targetProjectId }),
   removeProjectPath: (projectId: string, pathId: string) =>
     invoke<Project>('remove_project_path', { projectId, pathId }),
+  listSources: () => invoke<Source[]>('list_sources'),
+  setSourceEnabled: (sourceId: string, enabled: boolean) =>
+    invoke<Source>('set_source_enabled', { sourceId, enabled }),
+  refreshSource: (sourceId: string) => invoke<Source>('refresh_source', { sourceId }),
 };
 
 export function isApiError(error: unknown): error is ApiError {
