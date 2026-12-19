@@ -56,19 +56,19 @@
 3. 先**只读预取**全部选中仓库：读取当前 `github_repos` 行（若有）的 etag／是否存在快照；逐个 `api.get_repository(..., etag)`；`Network`／`Server` 按 `GitHubRepoSyncPolicy { max_attempts, retry_backoff_ms }` 重试（默认总尝试 2 次、间隔 300ms；测试传 0 间隔），其余错误不重试。所有 fetch 结果先收集，不写库。
 4. 把成功结果规划为 `PlannedRepoWrite`：200 且 id 匹配 → `Snapshot`；304（已有快照）→ `Confirm`。每个 repo 产生一个 scope `github_repo:<repository_id>` 的 `NewCoverage`：成功→`refreshed=true, confirmed_at=now`；失败→`refreshed=false, confirmed_at=NULL, reason`。失败不会覆盖旧快照／旧 ETag／旧确认时间。
 5. 预取结束后开启**一个** SQLite 事务：应用全部快照 upsert／304 确认、选择表 identity 元数据更新，写入一条 GitHub Source `SyncRecord` 和全部 coverage，并（若有任何 refreshed 且不是 401 路径）把 SourceHealth 置 `AVAILABLE`。`sync_selected_github_repos` 的 `insert_sync`／`record_health` 也使用事务内 helper；任何一步失败回滚整个批次，快照、ETag、确认时间与记录均不部分提交。关于 401：`handle_api_unauthorized` 的授权状态转换发生在本批事务之前（它是用户可见的 reauth 状态，必须独立持久化）；本批事务不会再用 AVAILABLE 覆盖它。
-6. 结果：全部 refreshed → `SUCCEEDED`；部分 → `PARTIAL`；全部失败 → `FAILED`（error 取首个未刷新 reason 或 `github-repo-sync-failed`）。失败非 401 时**不改 SourceHealth**；Source 的健康只在有成功响应证据时置 AVAILABLE，或由 401 的 reauth 处理置 PERMISSION_DENIED。成功但未变化（304）只推进 `last_confirmed_at` 与 coverage，不推进 `last_synced_at`、内容变化时间或 ActivityEvent。
+6. 结果：全部 refreshed → `SUCCEEDED`；部分 → `PARTIAL`；全部失败 → `FAILED`（error 取首个未刷新 reason 或 `github-repo-sync-failed`）。失败非 401 时**不改 SourceHealth**；Source 的健康只在有成功响应证据时置 AVAILABLE，或由 401 的 reauth 处理置 PERMISSION_DENIED。成功但未变化（304）只推进 ETag（响应带新值时）与 `last_confirmed_at` 和 coverage，不推进 `last_synced_at`、内容变化时间或 ActivityEvent。
 7. 401 情况：本批所有 scope 都有失败 coverage（当前 401 与之后未请求的 scope 都是 `github-authorization-revoked`）并写入，事务提交后返回 `Err(github-authorization-revoked)`；已被 401 清掉的本机凭据不会被后续请求重新使用。
 8. 返回 `GitHubRepoSyncOutcome { source, repos, refreshed, failed }`。除了 401 的 `Err`，单个 repo 失败不抛出，由 `source.latest_sync.coverage` 与每 repo 的 `lastSyncError` 展示。
 
 ### 顺序与游标
 
-- `source_sync_records` 的同一 `started_at`（注入 `now`）并列时按 SQLite **rowid DESC**（最后插入者优先）取最新，避免 0024 在同时刻写入的无 coverage 认证记录随机盖过本批仓库 coverage；`scope_confirmations` / `latest_scope_coverages` 同样按 rowid 稳定排序。
+- `source_sync_records` 的同一 `started_at`（注入 `now`）并列时按 SQLite **rowid DESC**（最后插入者优先）取最新，避免 0024 在同时刻写入的无 coverage 认证记录随机盖过本批仓库 coverage；`list_history` 与 `latest_scope_coverages` 都使用 `started_at DESC, rowid DESC`，而 `scope_confirmations` 的口径是每个 scope 的 `MAX(confirmed_at)`（不依赖行顺序）。
 - 200 快照事务提交时一并保存新 ETag；304 只有在该 repo 已有快照并成功提交后才更新 ETag／确认时间。失败／回滚不推进游标。
 - 重复同步同一状态：按 `repository_id` upsert 幂等，不产生第二行、不产生 ActivityEvent；首次发现仅建基线。GitHub `updated_at` 只保存在 `source_updated_at` 作为来源元数据，不用于事件发生时间（本任务没有 GitHub Activity 写入）。
 
 ## 4. Source 集成与鲜度
 
-- `sources.rs::build_source_view` 的 GitHub 分支现在为每个活跃的已选仓库生成一个 `SourceScopeView`：`scope_key=github_repo:<repository_id>`、`scope_label="GitHub 仓库 · <full_name>"`、`last_confirmed_at` 取 coverage 最新确认（scope_confirmations）、`freshness=evaluate_freshness(now, last_confirmed_at, GITHUB_TTL_MS)`、`refreshed_in_latest` 取最新 SyncRecord 中该 scope 的 `refreshed`、`reason` 为未刷新时的 coverage 原因。Source 汇总鲜度仍取当前 scope 的最弱值（任一 UNVERIFIED→UNVERIFIED；否则任一 STALE→STALE；否则 FRESH），不会让一个新鲜子集掩盖未确认或过期范围。
+- `sources.rs::build_source_view` 的 GitHub 分支现在为每个活跃的已选仓库生成一个 `SourceScopeView`：`scope_key=github_repo:<repository_id>`、`scope_label="GitHub 仓库 · <full_name>"`、`last_confirmed_at` 取 coverage 最新确认（scope_confirmations）、`freshness=evaluate_freshness(now, last_confirmed_at, row.refresh_ttl_ms)`（GitHub Source 惰性创建时即用 `GITHUB_TTL_MS`）、`refreshed_in_latest` 取最新 SyncRecord 中该 scope 的 `refreshed`、`reason` 为未刷新时的 coverage 原因。Source 汇总鲜度仍取当前 scope 的最弱值（任一 UNVERIFIED→UNVERIFIED；否则任一 STALE→STALE；否则 FRESH），不会让一个新鲜子集掩盖未确认或过期范围。
 - TTL 沿用 `sources::GITHUB_TTL_MS = 15 分钟` 的内部暂定值（0034 用实测校准），不是自动调度周期或 SLA；0011 的固定刷新策略未变。`last_confirmed_at` 是新确认的 scope 计时，部分同步未刷新 scope 保留旧确认时间。
 - `GitHubRepoView`（列表／详情 DTO）字段与数据库及来源对应：`freshness` 由当前 `last_confirmed_at` 与 `GITHUB_TTL_MS` 计算；`last_sync_result`／`last_sync_error` 来自该 repo scope 的最近一条 coverage（不依赖可能被认证记录插入的最新源记录）；`first_seen_at`／`last_synced_at`／`last_confirmed_at` 原样返回。`get_github_repo` 不存在时 `github-repo-not-found`。
 - 同步成功后 Source Health `AVAILABLE`（除非 401），新 scope coverage `refreshed=true` 时 `FRESH` 直到超过 TTL；失败本身不立即把仍在 TTL 内数据改 `STALE`，TTL 过期后由时间自然判定。Source 的 `latest_sync` 在刷新后可能是 auth-only 记录（无 coverage），UI 的“最近一次同步”诊断在此情况明确显示“没有覆盖明细（未记录范围）”，不会冒充无缺口。 
@@ -95,3 +95,4 @@ Tauri commands（`commands.rs` / `lib.rs`）：
 - 前端 `GitHubRepos.test.tsx` 18 个测试：列表 loading／错误／重试／空态／来源缺失诚实提示；来源诊断三轴与未覆盖 gaps；同步 busy／成功 outcome／部分成功／失败保留旧数据且仅一次 reload；空 coverage 不冒充无缺口；旧请求迟到不覆盖新状态；详情真实字段、稳定 ID、null 诚实显示、未找到错误与重试、路由切换旧响应不串页；导航 active；无 token／PAT 输入。
 - **不做**：GitHub mutation／GitHub App 安装范围修改；PR／Issue／Review／远端 Branch；ProjectRepo ↔ GitHubRepo 匹配确认（0027）；GitHub Activity（0028–0030）；自动定时调度（当前只有用户点击的 GitHub 页手动同步；0024 的 `refresh_source('github')` 仍由 GitHub auth 管理，不用于仓库同步）；真实 GitHub 网络自动测试留给 0035 人工验收。
 - 同步只在 `sources::GITHUB_TTL_MS` 暂定 15 分钟下判定鲜度；0034 会以实测校准最终 TTL／周期。首次同步只建立基线，不写事件；`updated_at` 在此只保留为来源元数据，不是发生时间。
+- 列表展示 `github_repos` 中所有已保存快照（包括用户之后从当前同步范围移除、但历史仍保留的仓库）；当前调度目标仍只来自 `active_sync_repositories`，不会继续采集已移除项。本任务未额外添加“已不在当前同步范围”的展示标记，可作为后续 UX 增强。
