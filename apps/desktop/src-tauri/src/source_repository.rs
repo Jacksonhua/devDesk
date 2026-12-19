@@ -169,6 +169,13 @@ impl<'a> SourceRepository<'a> {
         Self { pool }
     }
 
+    /// The underlying SQLite pool, for read-only projections (for example the
+    /// GitHub Source's active repository scopes) that live next to this
+    /// repository.
+    pub fn pool(&self) -> &'a SqlitePool {
+        self.pool
+    }
+
     /// Idempotently create a Source row for a collector identity. Existing rows
     /// keep their user-controlled enabled flag and all history. The caller then
     /// records the real health obtained from the collector/auth service.
@@ -405,6 +412,52 @@ impl<'a> SourceRepository<'a> {
                 ))
             })
             .collect()
+    }
+
+    /// The most recent coverage row for every scope this Source has ever
+    /// covered. Recency follows the owning sync record, so later sync records
+    /// without coverage (for example auth-only 0024 health records) never hide
+    /// an earlier scope outcome. Used by per-repo views and GitHub diagnostics.
+    pub async fn latest_scope_coverages(
+        &self,
+        source_id: &str,
+    ) -> Result<HashMap<String, SyncCoverageView>, sqlx::Error> {
+        let rows = sqlx::query(
+            "SELECT c.scope_key, c.scope_label, c.refreshed, c.confirmed_at, \
+                    c.reason_code, c.reason_message \
+             FROM source_sync_coverage c \
+             JOIN source_sync_records r ON r.id = c.sync_id \
+             WHERE r.source_id = ? \
+               AND r.id = ( \
+                   SELECT r2.id FROM source_sync_records r2 \
+                   JOIN source_sync_coverage c2 ON c2.sync_id = r2.id \
+                   WHERE r2.source_id = r.source_id AND c2.scope_key = c.scope_key \
+                   ORDER BY r2.started_at DESC, r2.id DESC \
+                   LIMIT 1 \
+               ) \
+             ORDER BY r.started_at DESC, r.id DESC, c.position",
+        )
+        .bind(source_id)
+        .fetch_all(self.pool)
+        .await?;
+
+        let mut latest = HashMap::new();
+        for row in &rows {
+            let refreshed_value: i64 = row.try_get("refreshed")?;
+            let scope_key: String = row.try_get("scope_key")?;
+            let coverage = SyncCoverageView {
+                scope_key: scope_key.clone(),
+                scope_label: string_column(row, "scope_label")?,
+                refreshed: refreshed_value != 0,
+                confirmed_at: row.try_get("confirmed_at")?,
+                reason: optional_reason(
+                    row.try_get("reason_code")?,
+                    row.try_get("reason_message")?,
+                ),
+            };
+            latest.entry(scope_key).or_insert(coverage);
+        }
+        Ok(latest)
     }
 
     pub async fn active_git_scopes(&self) -> Result<Vec<ActiveGitScope>, sqlx::Error> {

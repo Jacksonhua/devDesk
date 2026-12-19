@@ -402,7 +402,41 @@ async fn build_source_view(
                 });
             }
         }
-        SourceType::Agent | SourceType::GitHub => {}
+        SourceType::GitHub => {
+            // The GitHub Source's current scopes are exactly the explicitly
+            // selected, not-removed repositories. Keying by the external
+            // GitHub Repository ID keeps one scope across renames/transfers.
+            let active =
+                crate::github_sync_repository::GitHubSyncRepositoryStore::new(repository.pool())
+                    .list_active()
+                    .await?;
+            for selected in active {
+                let key = crate::github_repo::repo_scope_key(&selected.repository_id);
+                let last_confirmed_at = confirmations.get(&key).copied();
+                let latest_coverage = latest_sync.as_ref().and_then(|sync| {
+                    sync.coverage
+                        .iter()
+                        .find(|coverage| coverage.scope_key == key)
+                });
+                scopes.push(SourceScopeView {
+                    scope_key: key,
+                    scope_label: crate::github_repo::repo_scope_label(&selected.full_name),
+                    last_confirmed_at,
+                    freshness: evaluate_freshness(now, last_confirmed_at, row.refresh_ttl_ms),
+                    refreshed_in_latest: latest_coverage
+                        .map(|coverage| coverage.refreshed)
+                        .unwrap_or(false),
+                    reason: latest_coverage.and_then(|coverage| {
+                        if coverage.refreshed {
+                            None
+                        } else {
+                            coverage.reason.clone()
+                        }
+                    }),
+                });
+            }
+        }
+        SourceType::Agent => {}
     }
 
     let freshness = overall_freshness(now, &scopes, last_success_at, row.refresh_ttl_ms);
