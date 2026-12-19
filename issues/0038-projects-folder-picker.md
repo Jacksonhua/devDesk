@@ -4,8 +4,9 @@ title: "Projects 扫描目录选择器与表单对齐"
 milestone: M1
 type: AFK
 label: ready-for-agent
-status: open
+status: in_progress
 blocked_by: [3]
+started_at: 2026-12-19T04:11:39.292Z
 ---
 
 # 0038 — Projects 扫描目录选择器与表单对齐
