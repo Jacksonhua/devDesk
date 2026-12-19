@@ -4,8 +4,9 @@ title: 由用户选择要同步的 GitHub 仓库
 milestone: M3
 type: AFK
 label: ready-for-agent
-status: open
+status: in_progress
 blocked_by: [24]
+started_at: 2026-12-19T07:01:53.803Z
 ---
 
 # 0025 — 由用户选择要同步的 GitHub 仓库
