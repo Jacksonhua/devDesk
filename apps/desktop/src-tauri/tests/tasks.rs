@@ -1091,6 +1091,7 @@ async fn schema_adds_only_tasks_and_activity_events_with_constraints_fks_and_ind
         vec![
             "activity_events",
             "github_connection",
+            "github_sync_repositories",
             "persistence_checks",
             "project_path_git_snapshots",
             "project_paths",
@@ -1311,7 +1312,7 @@ async fn schema_adds_only_tasks_and_activity_events_with_constraints_fks_and_ind
 
     let health = inspect_health(&database).await.unwrap();
     assert_eq!(health.state, HealthState::Ready);
-    assert_eq!(health.migration_version, 7);
+    assert_eq!(health.migration_version, 8);
 }
 
 #[tokio::test]
@@ -1501,15 +1502,15 @@ async fn version_5_database_upgrades_to_task_schema_and_preserves_existing_data(
         .expect("a version-5 database upgrades in place");
     let health = inspect_health(&upgraded).await.unwrap();
     assert_eq!(health.state, HealthState::Ready);
-    assert_eq!(health.migration_version, 7);
-    assert_eq!(health.migrations.len(), 7);
+    assert_eq!(health.migration_version, 8);
+    assert_eq!(health.migrations.len(), 8);
     assert_eq!(
         health
             .migrations
             .iter()
             .map(|migration| migration.version)
             .collect::<Vec<_>>(),
-        vec![1, 2, 3, 4, 5, 6, 7]
+        vec![1, 2, 3, 4, 5, 6, 7, 8]
     );
     assert!(health.migrations.iter().all(|migration| migration.success));
 
@@ -1603,8 +1604,8 @@ async fn version_5_database_upgrades_to_task_schema_and_preserves_existing_data(
     upgraded.close().await;
     let reopened = initialize_database(app_data.path()).await.unwrap();
     let health = inspect_health(&reopened).await.unwrap();
-    assert_eq!(health.migration_version, 7);
-    assert_eq!(health.migrations.len(), 7);
+    assert_eq!(health.migration_version, 8);
+    assert_eq!(health.migrations.len(), 8);
     assert_eq!(list_tasks(&reopened).await.unwrap(), vec![task]);
     assert_eq!(count(&reopened, "projects").await, 1);
     assert_eq!(count(&reopened, "project_paths").await, 1);

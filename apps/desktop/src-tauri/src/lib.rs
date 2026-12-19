@@ -6,6 +6,9 @@ pub mod domain;
 pub mod git;
 pub mod github_auth;
 pub mod github_auth_repository;
+pub mod github_repository_api;
+pub mod github_sync;
+pub mod github_sync_repository;
 pub mod logging;
 pub mod project_repository;
 pub mod projects;
@@ -158,6 +161,10 @@ pub fn run() {
             commands::cancel_github_device_flow,
             commands::refresh_github_credentials,
             commands::clear_github_credentials,
+            commands::list_github_sync_repositories,
+            commands::list_github_available_repositories,
+            commands::add_github_sync_repositories,
+            commands::remove_github_sync_repositories,
             commands::list_tasks,
             commands::create_task,
             commands::update_task,

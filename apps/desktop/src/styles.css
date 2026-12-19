@@ -452,6 +452,39 @@ textarea:focus { border-color: var(--primary); }
   .github-connection-state { justify-content: flex-start; }
 }
 
+/* 0025 — explicit GitHub sync-scope selection; only selected, installed repos become targets. */
+.github-repository-section { margin-top: 16px; padding-top: 18px; border-top: 1px solid var(--hairline); }
+.github-scope-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 14px; }
+.github-scope-heading h3 { margin: 7px 0 0; font-size: 19px; font-weight: 500; letter-spacing: -.03em; }
+.github-scope-heading .panel-copy { margin-bottom: 0; }
+.github-scope-heading .quiet-button { margin-top: 0; flex: none; }
+.github-scope-paused { margin: 13px 0 0; border: 1px solid #514031; border-radius: 8px; background: #161209; padding: 10px 12px; color: #e6b889; font-size: 12px; line-height: 1.7; }
+.github-scope-block { margin-top: 17px; padding-top: 14px; border-top: 1px solid var(--hairline); }
+.github-scope-block h4 { margin: 0 0 10px; color: var(--ink-muted); font-size: 13px; font-weight: 500; letter-spacing: -.01em; }
+.github-selected-list, .github-available-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.github-selected-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; min-width: 0; border: 1px solid var(--hairline); border-radius: 8px; background: var(--surface-2); padding: 10px 12px; }
+.github-selected-row .quiet-button { margin-top: 0; flex: none; }
+.github-repository-main { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.github-repository-name { color: var(--ink); font-family: var(--mono); font-size: 12px; line-height: 1.55; overflow-wrap: anywhere; }
+.github-repository-meta { color: var(--ink-tertiary); font-size: 10px; line-height: 1.5; }
+.github-repository-meta time { font-family: var(--mono); font-size: 9px; }
+.github-selected-row .source-reason { margin-top: 2px; }
+.github-available-row { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 4px 10px; min-width: 0; border: 1px solid var(--hairline); border-radius: 8px; background: var(--surface-2); padding: 9px 11px; }
+.github-repository-pick { display: flex; align-items: center; gap: 8px; margin: 0; cursor: pointer; min-width: 0; }
+.github-repository-pick input { accent-color: var(--primary); margin: 0; }
+.github-repository-pick:focus-within { outline: 2px solid var(--primary-hover); outline-offset: 2px; }
+.github-scope-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+.github-scope-problems { margin-top: 13px; }
+.github-scope-problems ul { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
+.github-scope-problems li { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 4px 10px; border: 1px solid #514031; border-radius: 7px; background: #161209; padding: 8px 10px; color: #e6b889; font-size: 11px; line-height: 1.6; }
+.github-scope-problems code { color: var(--ink-tertiary); font-family: var(--mono); font-size: 9px; white-space: nowrap; }
+.github-repository-section .source-time { margin-top: 11px; }
+@media (max-width: 760px) {
+  .github-scope-heading { flex-wrap: wrap; }
+  .github-available-row, .github-selected-row { align-items: flex-start; }
+  .github-scope-heading .quiet-button { margin-top: 4px; }
+}
+
 /* 0005 — ProjectRepo associations from local remote evidence. Layout only; colors and
    controls reuse the existing tokens, .panel and ui.tsx components. */
 .project-repo-panel { margin-top: 18px; }

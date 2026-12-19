@@ -9,6 +9,7 @@ import {
   type GitHubDeviceFlowPoll,
 } from '../api';
 import { Button, StatePanel, StatusBadge } from '../ui';
+import { GitHubRepositorySelection } from './GitHubRepositorySelection';
 import { isoDateTime, localTimestamp } from './projectFormat';
 
 interface GitHubConnectionPanelProps {
@@ -376,6 +377,14 @@ export function GitHubConnectionPanel({ api = tauriApi }: GitHubConnectionPanelP
             </>
           )}
         </article>
+      )}
+
+      {connection && (
+        <GitHubRepositorySelection
+          api={api}
+          connection={connection}
+          onConnectionRefresh={() => { void loadConnection(); }}
+        />
       )}
 
       {flow && (

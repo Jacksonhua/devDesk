@@ -934,6 +934,26 @@ impl<'a> GitHubAuthService<'a> {
         self.flows.clear_if(flow_id)
     }
 
+    /// A read-only GitHub API call returned 401. The stored access token was
+    /// accepted locally as unexpired but GitHub has rejected it (for example
+    /// the user revoked the App authorization). Remove the local secret once,
+    /// mark reauthorization required, and stop future retries until the user
+    /// explicitly authorizes again. Repeated calls are idempotent.
+    pub async fn handle_api_unauthorized(&self, now: i64) -> Result<(), ProjectError> {
+        let repository = GitHubAuthRepository::new(self.database.pool());
+        let Some(row) = repository.get_connection().await? else {
+            return Ok(());
+        };
+        if row.status == GitHubConnectionState::ReauthRequired {
+            return Ok(());
+        }
+        let _ = self.credentials.delete();
+        let reason = oauth_error_reason("bad_refresh_token");
+        self.mark_auth_reauth(&reason, SourceHealthStatus::PermissionDenied, now)
+            .await?;
+        Ok(())
+    }
+
     /// Return a usable access token to an in-process collector. Tokens are
     /// never returned from an IPC command. If the token is still valid, no
     /// network request is made. When expired, refresh exactly once; a transport

@@ -28,8 +28,8 @@ async fn fresh_app_data_creates_migrated_wal_database_with_enabled_foreign_keys(
     assert_eq!(health.journal_mode.to_lowercase(), "wal");
     assert!(health.foreign_keys);
     assert!(!health.sqlite_version.is_empty());
-    assert_eq!(health.migration_version, 7);
-    assert_eq!(health.migrations.len(), 7);
+    assert_eq!(health.migration_version, 8);
+    assert_eq!(health.migrations.len(), 8);
     assert_eq!(health.migrations[0].version, 1);
     assert!(health.migrations[0].success);
     assert_eq!(health.migrations[1].version, 2);
@@ -44,6 +44,8 @@ async fn fresh_app_data_creates_migrated_wal_database_with_enabled_foreign_keys(
     assert!(health.migrations[5].success);
     assert_eq!(health.migrations[6].version, 7);
     assert!(health.migrations[6].success);
+    assert_eq!(health.migrations[7].version, 8);
+    assert!(health.migrations[7].success);
     assert!(health.checked_at > 0);
 }
 
@@ -65,15 +67,15 @@ async fn saved_probe_survives_closing_and_reopening_database() {
     assert_eq!(checks[0].note, "survives restart");
     assert_eq!(checks[0].created_at, 1_797_610_000_000);
     let health = inspect_health(&reopened).await.unwrap();
-    assert_eq!(health.migration_version, 7);
-    assert_eq!(health.migrations.len(), 7);
+    assert_eq!(health.migration_version, 8);
+    assert_eq!(health.migrations.len(), 8);
     assert_eq!(
         health
             .migrations
             .iter()
             .map(|migration| migration.version)
             .collect::<Vec<_>>(),
-        vec![1, 2, 3, 4, 5, 6, 7]
+        vec![1, 2, 3, 4, 5, 6, 7, 8]
     );
 }
 
@@ -104,7 +106,7 @@ async fn health_report_serializes_stable_camel_case_contract() {
     assert!(value.get("databasePath").is_some());
     assert_eq!(value["journalMode"], "wal");
     assert_eq!(value["foreignKeys"], true);
-    assert_eq!(value["migrationVersion"], 7);
+    assert_eq!(value["migrationVersion"], 8);
     assert!(value["migrations"].is_array());
     assert!(value.get("checkedAt").is_some());
 }

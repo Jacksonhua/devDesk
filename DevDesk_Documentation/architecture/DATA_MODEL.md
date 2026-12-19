@@ -163,6 +163,8 @@ Task 当前状态表是事实源。Task Service 处理创建、状态变更、�
 
 **0024 实现：** 新增单行 `github_connection` 表（主键固定 `primary`、provider 固定 `github.com`）：只保存 `credential_ref`、`CONNECTED`／`REAUTH_REQUIRED`、授权／刷新过期时间、最后刷新时间与固定脱敏错误；不保存 token、refresh token、device_code、client secret 或私钥。OS 凭据库中的单个条目保存 token bundle；数据库、日志、IPC 与 UI 只见可引用身份或必要元数据。GitHub Source 在首次成功授权时惰性创建，0024 只写空 coverage 的凭据健康检查 SyncRecord，数据鲜度保持 `UNVERIFIED`。状态机、刷新边界、清除语义与错误映射见 [GitHub device flow 与令牌生命周期（0024）](../../docs/design/github-device-flow-0024.md)。
 
+**0025 实现：** 新增 `github_sync_repositories`：`repository_id`（GitHub 外部 Repository ID 十进制 TEXT）为主键，存 `installation_id`、`owner_login`、`name`、`full_name`、`html_url`、`private`、`selected_at`、`removed_at`、`updated_at`。仅显式加入写入；移除软写 `removed_at` 不物理删除，重选复用同一行。GitHub 安装范围仍由 GitHub 侧管理；可见但未选中的仓库不进入同步计划。`active_sync_repositories` 只在连接 `CONNECTED`、refresh 未过期且 GitHub Source 启用时返回选择；断开／撤销后选择保留但不可调度。详见 [GitHub 同步仓库的显式选择（0025）](../../docs/design/github-sync-repository-selection-0025.md)。
+
 `Notification` 完全不属于 V1：不建立通知实体、通知表、通知中心或规则引擎。Dashboard 的被动 Needs Attention 是应用查询结果，每项带来源、原因和时间。通知只有作为独立后续项目重新决策后才进入范围。
 
 ## 3. 关系概览
