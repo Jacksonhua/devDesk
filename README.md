@@ -31,6 +31,7 @@
 | [docs/design/github-repo-sync-0026.md](docs/design/github-repo-sync-0026.md) | 0026 GitHubRepo 基础快照、稳定外部 ID、ETag／覆盖、原子批次与 GitHub 页面 |
 | [docs/design/github-repo-matching-0027.md](docs/design/github-repo-matching-0027.md) | 0027 ProjectRepo ↔ GitHubRepo 候选匹配、显式确认／改配／解除与稳定外部 ID 关联 |
 | [docs/design/github-pull-request-sync-0028.md](docs/design/github-pull-request-sync-0028.md) | 0028 GitHubPullRequest 只读分页同步、分页 ETag／覆盖、复合身份与 PR 列表／详情 |
+| [docs/design/github-issue-sync-0029.md](docs/design/github-issue-sync-0029.md) | 0029 GitHubIssue 只读分页同步、PR 过滤、复合身份、部分覆盖与 Issue 列表／详情 |
 | [adr/ADR.md](DevDesk_Documentation/adr/ADR.md) | 重要架构决策记录索引；各编号文件为正文 |
 | [GLOSSARY.md](GLOSSARY.md) | 已确认的 DevDesk 领域术语；只定义概念，不记录实现 |
 
