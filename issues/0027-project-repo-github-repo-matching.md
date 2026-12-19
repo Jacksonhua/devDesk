@@ -21,7 +21,7 @@ started_at: 2026-12-19T09:52:36.450Z
 - [x] 用户能确认／修正 ProjectRepo ↔ GitHubRepo 关系；一个 GitHubRepo 可由多个 ProjectRepo／不同 Project 合法关联，不限制为独占。
 - [x] 外部 Repository ID 优先，SSH／HTTPS、大小写等差异可归一候选；多个候选时让用户选，不自动猜测。
 - [x] 仓库改名或转移后的 URL 变化沿用同一关联与同一 GitHubRepo，不产生第二个对象或重复 ProjectRepo；关系可解除且不删 GitHubRepo 历史。
-- [ ] 匹配只读处理 DevDesk 内部元数据，不修改本地 remote、GitHub 仓库或 Project 名称。
+- [x] 匹配只读处理 DevDesk 内部元数据，不修改本地 remote、GitHub 仓库或 Project 名称。
 - [ ] UI 区分未关联、候选待确认、已确认；测试覆盖 URL 多形式、多 Project、多候选、改名／转移和解除。
 - [ ] 只接受已同步 GitHubRepo；不引入 Review、远端 Branch 或未同步仓库。
 
