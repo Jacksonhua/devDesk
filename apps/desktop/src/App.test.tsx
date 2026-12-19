@@ -23,6 +23,7 @@ function makeApi(overrides: Partial<DesktopApi> = {}): DesktopApi {
     listPersistenceChecks: vi.fn().mockResolvedValue([]),
     createPersistenceCheck: vi.fn(),
     listProjects: vi.fn().mockResolvedValue([]),
+    pickProjectDirectory: vi.fn().mockResolvedValue(null),
     scanProjectDirectory: vi.fn(),
     confirmProjectCandidate: vi.fn(),
     getProject: vi.fn(),

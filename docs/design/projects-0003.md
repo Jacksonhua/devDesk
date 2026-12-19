@@ -4,14 +4,14 @@
 
 ## 1. 用户流程与界面
 
-- `/projects`：`ProjectsPage` 用 `PageHeader`、`StatePanel`、`Button`、`TextField`、`StatusBadge` 和共享 tokens 实现。输入本机目录（文本路径，未接入原生目录选择器）后点击 **扫描工作副本**；扫描期间显示可见的 loading 状态并禁用扫描/确认。
+- `/projects`：`ProjectsPage` 用 `PageHeader`、`StatePanel`、`Button`、`TextField`、`StatusBadge` 和共享 tokens 实现。输入本机目录，或点击 **选择目录** 打开 Windows 原生目录选择器；选择结果只回填路径，**不会自动扫描或确认**，取消保持原输入。确认目录后点击 **扫描工作副本**；扫描期间显示可见的 loading 状态并禁用扫描/确认。输入与按钮行对齐，提示和错误提示位于表单下方，不把按钮顶到提示文案位置。
 - 扫描结果分为两个视觉与语义上独立的区域：**候选（未确认）** 带 `StatusBadge`“候选 · 未确认”，**已确认项目** 只来自 `listProjects()`（SQLite 中已确认的 Project）。扫描本身不写数据库中的 Project/ProjectPath；只有用户点击候选的“确认为 Project”才调用明确的确认命令。
 - 候选证据：规范化工作树根、当前分支或分离 HEAD、工作区计数（已暂存/已修改/未跟踪/冲突/干净）、最近提交短哈希/主题/committer 时间、最近观察时间、观察到的 Git remotes。相同 remote 只显示“共享 remote 提示…仅作提示，不会自动合并或关联”，不会自动合并或创建关联。
 - 候选的目录自行解析后，扫描会显示逐目录 warnings（无法读取、损坏的 `.git` 标记、跳过的链接/重解析点、深度/数量上限等）和 `truncated` 提示。已有已确认路径只列入 `alreadyConfirmed` 摘要，不再作为候选出现。
 - `/projects/:projectId`：`ProjectDetailPage`（仍使用唯一 AppShell）显示 Project 状态、确认时间、每个 ProjectPath 的规范根、可访问性、最近扫描/成功验证时间以及最近一次成功 Git 快照；提供显式“刷新观察”。加载失败、刷新失败均保留已有可用数据并显示错误。
 - 不可访问的路径显示原因（`availabilityIssue`）和“不代表当前状态”的旧快照说明；如果从未成功观察，则只显示“没有可显示的 Git 观察”，不伪造分支/提交/remote。unborn 分支显示“（尚无提交）”且没有提交时间；detached HEAD 显示“分离 HEAD”和短哈希。
 - 列表的已确认项目卡片仅显示状态、根、可访问性、分支/干净摘要与最近扫描时间，不显示虚构统计。复制/详情中的 remote 明确标注只是观察证据，不创建 ProjectRepo 关联，不连接或同步 GitHub。
-- 无障碍：表单有 label/hint，加载/空状态为 `role=status`，错误为 `role=alert`；候选卡为带 accessible name 的 `article`，按钮原生可键盘操作，链接和导航有可见 `:focus-visible` 轮廓；≤980px 证据网格改单列，≤760px 表单、卡片头尾与路径信息换行/单列。
+- 无障碍：表单有 label/hint，加载/空状态为 `role=status`，错误为 `role=alert`；候选卡为带 accessible name 的 `article`，按钮原生可键盘操作，链接和导航有可见 `:focus-visible` 轮廓；≤980px 证据网格改单列，≤760px 表单、卡片头尾与路径信息换行/单列。目录选择器失败以 `role=alert` 说明原因，同时保留原输入与已确认项目，不触发扫描。
 
 ## 2. 发现（只读）
 
@@ -53,8 +53,8 @@
 - `src-tauri/src/project_repository.rs`：`ProjectRepository` 参数化 SQL、JSON 快照读写、原子快照更新与 `BEGIN IMMEDIATE` 确认事务；不依赖 UI。
 - `src-tauri/src/projects.rs`：应用服务 `list_projects` / `get_project` / `scan_directory` / `confirm_candidate` / `refresh_project` 与日志 helper；不直接拼 SQL（除通过 repository），不依赖 UI。
 - `src-tauri/src/domain.rs`：Project/ProjectPath/GitSnapshot 等 DTO 与 `ProjectError`；camelCase serde 契约。
-- `src-tauri/src/commands.rs` + `lib.rs`：Tauri 命令 `list_projects`、`get_project`、`scan_project_directory`、`confirm_project_candidate`、`refresh_project`；唯一 UI→DB/Git 路径。
-- 前端：`src/api.ts` 类型与 typed invoke 包装；`src/pages/ProjectsPage.tsx`、`ProjectDetailPage.tsx`、`ProjectEvidence.tsx`、`projectFormat.ts`；`App.tsx` 挂载路由，`AppShell.tsx` 让 Projects 在详情子路由保持当前。
+- `src-tauri/src/commands.rs` + `lib.rs`：Tauri 命令 `list_projects`、`get_project`、`scan_project_directory`、`confirm_project_candidate`、`refresh_project`；唯一 UI→DB/Git 路径。目录选择由官方 `tauri-plugin-dialog` 提供，只在主窗口 capability 开启 `dialog:allow-open`（不开放保存／消息等其它对话框权限）；选择器只把路径返回给前端，不直接读写数据库或扫描。
+- 前端：`src/api.ts` 类型与 typed invoke 包装（`pickProjectDirectory` 调原生目录 open 对话框）；`src/pages/ProjectsPage.tsx`、`ProjectDetailPage.tsx`、`ProjectEvidence.tsx`、`projectFormat.ts`；`App.tsx` 挂载路由，`AppShell.tsx` 让 Projects 在详情子路由保持当前。
 
 ## 6. 验证
 
@@ -76,7 +76,7 @@ cargo clippy --manifest-path apps/desktop/src-tauri/Cargo.toml --all-targets -- 
 
 ## 7. 已知限制
 
-- 目录选择是文本输入，未接入原生目录对话框；已验证的 UI 路径为 `/projects` 与 `/projects/:projectId`。
+- 目录选择支持文本路径与原生资源管理器目录对话框；选择后由用户显式点击“扫描工作副本”。已验证的 UI 路径为 `/projects` 与 `/projects/:projectId`。
 - 发现停止于每个工作树根：工作树内部嵌入的另一个独立仓库不会被发现；symlink/junction/Windows reparse point（含部分云盘占位目录）不跟随。触发目录/深度/候选/warnings 上限时显示 `truncated` 提示，不保证完整。
 - 不实现 0004 的跨 Project 共享根 UI、路径修复、合并/拆分/归档操作；确认一个已确认根幂等返回既有 Project。不创建 ProjectRepo 关联，不做 GitHub/远程同步，不产生 ActivityEvent/通知。
 - 读取 Git 需要 `git` 在 PATH 中且仓库所有权被 Git 接受；无法读取时显示稳定原因而非原始 stderr。未在真实用户仓库上执行写操作；所有测试只用临时仓库。

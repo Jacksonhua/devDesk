@@ -100,6 +100,7 @@ function makeApi(overrides: Partial<DesktopApi> = {}): DesktopApi {
     listPersistenceChecks: vi.fn().mockResolvedValue([]),
     createPersistenceCheck: vi.fn(),
     listProjects: vi.fn().mockResolvedValue([]),
+    pickProjectDirectory: vi.fn().mockResolvedValue(null),
     scanProjectDirectory: vi.fn(),
     confirmProjectCandidate: vi.fn(),
     getProject: vi.fn(),
@@ -362,6 +363,98 @@ describe('Projects list and scanning', () => {
     expect(await screen.findByText('已确认 Project「alpha」。它已移入已确认项目列表。')).toBeTruthy();
     expect(confirmProjectCandidate).toHaveBeenCalledTimes(2);
     expect(screen.getByRole('link', { name: 'alpha' })).toBeTruthy();
+  });
+});
+
+describe('Projects directory picker and scan form layout', () => {
+  it('opens the native directory chooser, fills the path, and waits for explicit scan', async () => {
+    const pending = deferred<string | null>();
+    const pickProjectDirectory = vi.fn().mockReturnValue(pending.promise);
+    const api = makeApi({ pickProjectDirectory });
+    renderAt('/projects', api);
+    await screen.findByText('还没有已确认的 Project');
+
+    fireEvent.click(screen.getByRole('button', { name: '选择目录' }));
+
+    expect(pickProjectDirectory).toHaveBeenCalledOnce();
+    expect(screen.getByRole('button', { name: '正在打开目录…' })).toBeTruthy();
+    expect((screen.getByRole('button', { name: '扫描工作副本' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: '正在打开目录…' }) as HTMLButtonElement).disabled).toBe(true);
+    await act(async () => {
+      pending.resolve('C:\\Users\\developer\\Projects');
+    });
+
+    const input = screen.getByLabelText('扫描目录') as HTMLInputElement;
+    expect(await waitFor(() => expect(input.value).toBe('C:\\Users\\developer\\Projects'))).toBeTruthy();
+    expect(screen.getByRole('button', { name: '选择目录' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '扫描工作副本' })).toBeTruthy();
+    expect(api.scanProjectDirectory).not.toHaveBeenCalled();
+    expect(api.confirmProjectCandidate).not.toHaveBeenCalled();
+    expect(api.listProjects).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('keeps the typed directory and existing state when the chooser is cancelled', async () => {
+    const existing = makeProject('existing');
+    const pickProjectDirectory = vi.fn().mockResolvedValue(null);
+    const api = makeApi({
+      listProjects: vi.fn().mockResolvedValue([existing]),
+      pickProjectDirectory,
+    });
+    renderAt('/projects', api);
+    expect(await screen.findByRole('link', { name: 'existing' })).toBeTruthy();
+    const input = screen.getByLabelText('扫描目录') as HTMLInputElement;
+    fireEvent.change(input, { target: { value: 'C:\\keep\\me' } });
+
+    fireEvent.click(screen.getByRole('button', { name: '选择目录' }));
+
+    await waitFor(() => expect(pickProjectDirectory).toHaveBeenCalledOnce());
+    expect(input.value).toBe('C:\\keep\\me');
+    expect(screen.getByRole('link', { name: 'existing' })).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByText('扫描完成：', { exact: false })).toBeNull();
+    expect(api.scanProjectDirectory).not.toHaveBeenCalled();
+  });
+
+  it('reports a chooser failure without clearing the typed path or confirmed projects', async () => {
+    const existing = makeProject('existing');
+    const pickProjectDirectory = vi.fn().mockRejectedValue(new Error('dialog service unavailable'));
+    const api = makeApi({
+      listProjects: vi.fn().mockResolvedValue([existing]),
+      pickProjectDirectory,
+    });
+    renderAt('/projects', api);
+    expect(await screen.findByRole('link', { name: 'existing' })).toBeTruthy();
+    const input = screen.getByLabelText('扫描目录') as HTMLInputElement;
+    fireEvent.change(input, { target: { value: 'C:\\typed\\path' } });
+
+    fireEvent.click(screen.getByRole('button', { name: '选择目录' }));
+
+    expect(await screen.findByText('无法打开目录选择器：dialog service unavailable')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '选择目录' })).toBeTruthy();
+    expect(input.value).toBe('C:\\typed\\path');
+    expect(screen.getByRole('link', { name: 'existing' })).toBeTruthy();
+    expect(api.scanProjectDirectory).not.toHaveBeenCalled();
+    expect((screen.getByRole('button', { name: '扫描工作副本' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('keeps the hint outside the controls so actions align with the input and explains both ways to choose', async () => {
+    const api = makeApi();
+    renderAt('/projects', api);
+    await screen.findByText('还没有已确认的 Project');
+    const input = screen.getByLabelText('扫描目录');
+    const form = input.closest('form');
+    const field = input.closest('.ui-field');
+    const hint = screen.getByText(/输入本机目录的完整路径/);
+
+    expect(form).not.toBeNull();
+    expect(hint.id).toBe('project-scan-hint');
+    expect(form?.getAttribute('aria-describedby')).toBe('project-scan-hint');
+    expect(form?.contains(hint)).toBe(false);
+    expect(field?.contains(hint)).toBe(false);
+    expect(hint.textContent).toContain('选择目录');
+    expect(form?.contains(screen.getByRole('button', { name: '选择目录' }))).toBe(true);
+    expect(form?.contains(screen.getByRole('button', { name: '扫描工作副本' }))).toBe(true);
   });
 });
 
