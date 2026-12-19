@@ -154,3 +154,8 @@
 - 卡片复用 `StatusBadge`／共享 tokens（回填与未知均是文字徽标）；显示来源标签＋raw sourceType、Project（归档追加「（已归档）」、null 为「未关联 Project」、找不到为「未知 Project」且事件不消失）、raw eventType、`发生时间`、`DevDesk 确认时间`（未知时「检测到（DevDesk 确认时间）」）、可选 `timeSource`、来源对象 ID；`isBackfilled` 显示「历史回填」并说明不是刚观察到。Task 事件五种受控类型显示创建初始状态／状态变更双方本地化／完成 from→DONE／删除（可恢复）时状态／恢复时状态；畸形 payload、未知 `TASK_*` 与非 TASK 未来来源只降级到标题＋原始类型（非 TASK 只用存储标题／来源／类型／描述），不显示原始 JSON、不编造状态或含义。`listActivityEvents()` 或 `listProjects()` 任一失败显示真实错误＋重试（`StatePanel kind="error"`），不会渲染缺 Project 归因的事件。
 - 加载／错误／空使用共享 `StatePanel`；页头 quiet/ghost「刷新 Activity」只重读；卡片与列表内没有任何按钮。范围按钮、日期输入是原生可聚焦控件；`h1` 唯一，日期组 `h2`、卡片 `h3`；事件卡 `article` 的 `aria-label` 含动作、标题、来源与发生时间，同一 Task 标题的多条事件仍可区分；列表 key 为事件 UUID。新增 `.activity-*` 规则只做布局，沿用 `styles.css` tokens 与既有 attention 文字色，且状态均有文字；≤760px／≤560px 下标题、元数据、时间 `flex-wrap`，长值 `overflow-wrap:anywhere`，自定义日期单列，无固定宽度横向溢出（CSS 规则＋jsdom 结构测试；真实 500px 窗口走查由控制器合并后执行）。
 - 完整范围语义、未知时间处理、事件映射、API／查询复用、测试与限制见 [task-activity-timeline-0009.md](task-activity-timeline-0009.md)。
+
+## 15. 0010 补充：本地 Git 提交活动进入只读 Activity
+
+- `/activity` 仍是唯一 AppShell 内的 0009 只读页面，没有新增导航、路由、按钮、写 API、颜色、tokens、依赖或远程资源。真实 `GIT_COMMIT_CREATED` 事件由 0010 的 Git Source 刷新产生，0009 的通用卡片（标题、来源/原始类型、Project、发生/确认时间、回填徽标与说明）已能完整显示；仅 `pages/activityFormat.ts` 增加一个聚焦映射：`sourceType === 'GIT' && eventType === 'GIT_COMMIT_CREATED'` 时标题为 `提交「<存储主题>」`、详情为 `提交哈希 <sourceId 前 8 位>`（仅合法 40/64 位 hex 才生成，否则 detail 为 null）；空标题用 `（无标题）`，其余来源与其他 Git 事件类型保持原通用降级，Task / payload / 未知发生时间规则不变。
+- 回填提交显示「历史回填」及来源历史说明，按 committer `occurredAt` 的本地日期分桶，与 `collectedAt`（DevDesk 导入/确认时间）分列；真实新提交（`isBackfilled=false`）不显示历史徽标。Project 名称仍通过真实 `listProjects()` 解析（归档／缺失不隐藏），不显示原始 payload。无新组件或布局变更；完整 0010 语义见 [git-commit-history-0010.md](git-commit-history-0010.md)。
