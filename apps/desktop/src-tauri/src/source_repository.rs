@@ -1,0 +1,405 @@
+//! SQLx persistence for Source runtime state, sync history and per-run coverage.
+//!
+//! A Source owns its enabled flag and last known health. Each sync record and all
+//! of its coverage rows are written in one transaction; a coverage row can only
+//! carry a confirmation timestamp when that scope was actually refreshed.
+
+use std::collections::HashMap;
+
+use sqlx::sqlite::{SqliteConnection, SqlitePool, SqliteRow};
+use sqlx::Row;
+use uuid::Uuid;
+
+use crate::sources::{
+    SourceHealthStatus, SourceReason, SourceType, SyncCoverageView, SyncRecordView, SyncResult,
+};
+
+#[derive(Debug, Clone)]
+pub struct SourceRow {
+    pub id: String,
+    pub source_type: SourceType,
+    pub provider_key: Option<String>,
+    pub display_name: String,
+    pub enabled: bool,
+    pub health: SourceHealthStatus,
+    pub health_reason: Option<SourceReason>,
+    pub health_checked_at: Option<i64>,
+    pub config_json: String,
+    pub refresh_ttl_ms: i64,
+}
+
+/// A scope in one concrete sync run. `confirmed_at` must be `Some` iff `refreshed`.
+#[derive(Debug, Clone)]
+pub struct NewCoverage {
+    pub scope_key: String,
+    pub scope_label: String,
+    pub refreshed: bool,
+    pub confirmed_at: Option<i64>,
+    pub reason: Option<SourceReason>,
+}
+
+#[derive(Debug, Clone)]
+pub struct NewSyncRecord {
+    pub source_id: String,
+    pub started_at: i64,
+    pub finished_at: i64,
+    pub result: SyncResult,
+    pub error: Option<SourceReason>,
+    pub coverage: Vec<NewCoverage>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ActiveGitScope {
+    pub path_id: String,
+    pub project_id: String,
+    pub project_name: String,
+    pub root_path: String,
+}
+
+pub struct SourceRepository<'a> {
+    pool: &'a SqlitePool,
+}
+
+fn inconsistent(message: &str) -> sqlx::Error {
+    sqlx::Error::Decode(Box::new(std::io::Error::new(
+        std::io::ErrorKind::InvalidData,
+        message.to_string(),
+    )))
+}
+
+fn string_column(row: &SqliteRow, name: &str) -> Result<String, sqlx::Error> {
+    row.try_get(name)
+}
+
+fn optional_reason(code: Option<String>, message: Option<String>) -> Option<SourceReason> {
+    code.map(|code| SourceReason {
+        code,
+        message: message.unwrap_or_default(),
+    })
+}
+
+fn source_from_row(row: &SqliteRow) -> Result<SourceRow, sqlx::Error> {
+    let source_type_text = string_column(row, "source_type")?;
+    let source_type =
+        SourceType::from_db_str(&source_type_text).ok_or_else(|| inconsistent("source_type"))?;
+    let health_text = string_column(row, "health")?;
+    let health =
+        SourceHealthStatus::from_db_str(&health_text).ok_or_else(|| inconsistent("health"))?;
+    let enabled_value: i64 = row.try_get("enabled")?;
+
+    Ok(SourceRow {
+        id: string_column(row, "id")?,
+        source_type,
+        provider_key: row.try_get("provider_key")?,
+        display_name: string_column(row, "display_name")?,
+        enabled: enabled_value != 0,
+        health,
+        health_reason: optional_reason(
+            row.try_get("health_reason_code")?,
+            row.try_get("health_reason_message")?,
+        ),
+        health_checked_at: row.try_get("health_checked_at")?,
+        config_json: string_column(row, "config_json")?,
+        refresh_ttl_ms: row.try_get("refresh_ttl_ms")?,
+    })
+}
+
+async fn insert_sync_rows(
+    connection: &mut SqliteConnection,
+    sync: &NewSyncRecord,
+) -> Result<String, sqlx::Error> {
+    let sync_id = Uuid::new_v4().to_string();
+    sqlx::query(
+        "INSERT INTO source_sync_records \
+         (id, source_id, started_at, finished_at, result, error_code, error_message) \
+         VALUES (?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(&sync_id)
+    .bind(&sync.source_id)
+    .bind(sync.started_at)
+    .bind(sync.finished_at)
+    .bind(sync.result.as_db_str())
+    .bind(sync.error.as_ref().map(|reason| reason.code.as_str()))
+    .bind(sync.error.as_ref().map(|reason| reason.message.as_str()))
+    .execute(&mut *connection)
+    .await?;
+
+    for (position, coverage) in sync.coverage.iter().enumerate() {
+        sqlx::query(
+            "INSERT INTO source_sync_coverage \
+             (id, sync_id, position, scope_key, scope_label, refreshed, confirmed_at, \
+              reason_code, reason_message) \
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(Uuid::new_v4().to_string())
+        .bind(&sync_id)
+        .bind(position as i64)
+        .bind(&coverage.scope_key)
+        .bind(&coverage.scope_label)
+        .bind(if coverage.refreshed { 1_i64 } else { 0_i64 })
+        .bind(coverage.confirmed_at)
+        .bind(coverage.reason.as_ref().map(|reason| reason.code.as_str()))
+        .bind(
+            coverage
+                .reason
+                .as_ref()
+                .map(|reason| reason.message.as_str()),
+        )
+        .execute(&mut *connection)
+        .await?;
+    }
+
+    // Touch the owning Source without moving its health or freshness state.
+    sqlx::query(
+        "UPDATE sources \
+         SET updated_at = CASE WHEN updated_at < ? THEN ? ELSE updated_at END \
+         WHERE id = ?",
+    )
+    .bind(sync.finished_at)
+    .bind(sync.finished_at)
+    .bind(&sync.source_id)
+    .execute(&mut *connection)
+    .await?;
+
+    Ok(sync_id)
+}
+
+impl<'a> SourceRepository<'a> {
+    pub fn new(pool: &'a SqlitePool) -> Self {
+        Self { pool }
+    }
+
+    pub async fn list_rows(&self) -> Result<Vec<SourceRow>, sqlx::Error> {
+        let rows = sqlx::query(
+            "SELECT id, source_type, provider_key, display_name, enabled, health, \
+                    health_reason_code, health_reason_message, health_checked_at, \
+                    config_json, refresh_ttl_ms \
+             FROM sources \
+             ORDER BY CASE source_type \
+                        WHEN 'PROJECT_SCANNER' THEN 0 \
+                        WHEN 'GIT' THEN 1 \
+                        WHEN 'AGENT' THEN 2 \
+                        WHEN 'GITHUB' THEN 3 \
+                        ELSE 4 END, \
+                      COALESCE(provider_key, ''), id",
+        )
+        .fetch_all(self.pool)
+        .await?;
+        rows.iter().map(source_from_row).collect()
+    }
+
+    pub async fn get_row(&self, source_id: &str) -> Result<Option<SourceRow>, sqlx::Error> {
+        let row = sqlx::query(
+            "SELECT id, source_type, provider_key, display_name, enabled, health, \
+                    health_reason_code, health_reason_message, health_checked_at, \
+                    config_json, refresh_ttl_ms \
+             FROM sources WHERE id = ?",
+        )
+        .bind(source_id)
+        .fetch_optional(self.pool)
+        .await?;
+        row.as_ref().map(source_from_row).transpose()
+    }
+
+    pub async fn set_enabled(
+        &self,
+        source_id: &str,
+        enabled: bool,
+        now: i64,
+    ) -> Result<bool, sqlx::Error> {
+        let result = sqlx::query("UPDATE sources SET enabled = ?, updated_at = ? WHERE id = ?")
+            .bind(if enabled { 1_i64 } else { 0_i64 })
+            .bind(now)
+            .bind(source_id)
+            .execute(self.pool)
+            .await?;
+        Ok(result.rows_affected() > 0)
+    }
+
+    pub async fn record_health(
+        &self,
+        source_id: &str,
+        health: SourceHealthStatus,
+        reason: Option<&SourceReason>,
+        checked_at: i64,
+        now: i64,
+    ) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            "UPDATE sources \
+             SET health = ?, health_reason_code = ?, health_reason_message = ?, \
+                 health_checked_at = ?, updated_at = ? \
+             WHERE id = ?",
+        )
+        .bind(health.as_db_str())
+        .bind(reason.map(|reason| reason.code.as_str()))
+        .bind(reason.map(|reason| reason.message.as_str()))
+        .bind(checked_at)
+        .bind(now)
+        .bind(source_id)
+        .execute(self.pool)
+        .await?;
+        Ok(())
+    }
+
+    pub async fn insert_sync(&self, sync: &NewSyncRecord) -> Result<String, sqlx::Error> {
+        let mut transaction = self.pool.begin().await?;
+        let id = insert_sync_rows(&mut transaction, sync).await?;
+        transaction.commit().await?;
+        Ok(id)
+    }
+
+    /// A successful Project Scanner batch also updates the scanner's remembered
+    /// scan root and makes the source health AVAILABLE. All of this commits with
+    /// the sync record and its coverage.
+    pub async fn record_scanner_success(
+        &self,
+        sync: &NewSyncRecord,
+        config_json: &str,
+    ) -> Result<(), sqlx::Error> {
+        let mut transaction = self.pool.begin().await?;
+        insert_sync_rows(&mut transaction, sync).await?;
+        sqlx::query(
+            "UPDATE sources \
+             SET health = 'AVAILABLE', health_reason_code = NULL, \
+                 health_reason_message = NULL, health_checked_at = ?, \
+                 config_json = ?, updated_at = ? \
+             WHERE id = ?",
+        )
+        .bind(sync.finished_at)
+        .bind(config_json)
+        .bind(sync.finished_at)
+        .bind(&sync.source_id)
+        .execute(&mut *transaction)
+        .await?;
+        transaction.commit().await?;
+        Ok(())
+    }
+
+    pub async fn list_history(
+        &self,
+        source_id: &str,
+        limit: i64,
+    ) -> Result<Vec<SyncRecordView>, sqlx::Error> {
+        let rows = sqlx::query(
+            "SELECT id, source_id, started_at, finished_at, result, error_code, error_message \
+             FROM source_sync_records \
+             WHERE source_id = ? \
+             ORDER BY started_at DESC, id DESC \
+             LIMIT ?",
+        )
+        .bind(source_id)
+        .bind(limit)
+        .fetch_all(self.pool)
+        .await?;
+
+        let mut records = Vec::with_capacity(rows.len());
+        for row in &rows {
+            let result_text = string_column(row, "result")?;
+            let result =
+                SyncResult::from_db_str(&result_text).ok_or_else(|| inconsistent("result"))?;
+            records.push(SyncRecordView {
+                id: string_column(row, "id")?,
+                source_id: string_column(row, "source_id")?,
+                started_at: row.try_get("started_at")?,
+                finished_at: row.try_get("finished_at")?,
+                result,
+                error: optional_reason(row.try_get("error_code")?, row.try_get("error_message")?),
+                coverage: Vec::new(),
+            });
+        }
+
+        let coverage_rows = sqlx::query(
+            "SELECT c.sync_id, c.scope_key, c.scope_label, c.refreshed, c.confirmed_at, \
+                    c.reason_code, c.reason_message \
+             FROM source_sync_coverage c \
+             WHERE c.sync_id IN ( \
+                 SELECT id FROM source_sync_records \
+                 WHERE source_id = ? \
+                 ORDER BY started_at DESC, id DESC \
+                 LIMIT ? \
+             ) \
+             ORDER BY c.sync_id, c.position",
+        )
+        .bind(source_id)
+        .bind(limit)
+        .fetch_all(self.pool)
+        .await?;
+
+        let mut by_sync: HashMap<String, Vec<SyncCoverageView>> = HashMap::new();
+        for row in &coverage_rows {
+            let refreshed_value: i64 = row.try_get("refreshed")?;
+            let coverage = SyncCoverageView {
+                scope_key: string_column(row, "scope_key")?,
+                scope_label: string_column(row, "scope_label")?,
+                refreshed: refreshed_value != 0,
+                confirmed_at: row.try_get("confirmed_at")?,
+                reason: optional_reason(
+                    row.try_get("reason_code")?,
+                    row.try_get("reason_message")?,
+                ),
+            };
+            by_sync
+                .entry(string_column(row, "sync_id")?)
+                .or_default()
+                .push(coverage);
+        }
+
+        for record in &mut records {
+            if let Some(coverage) = by_sync.remove(&record.id) {
+                record.coverage = coverage;
+            }
+        }
+        Ok(records)
+    }
+
+    /// Latest successful confirmation per coverage scope. Historical rows remain;
+    /// failed/unrefreshed rows have NULL confirmed_at and never contribute here.
+    pub async fn scope_confirmations(
+        &self,
+        source_id: &str,
+    ) -> Result<Vec<(String, i64)>, sqlx::Error> {
+        let rows = sqlx::query(
+            "SELECT c.scope_key, MAX(c.confirmed_at) AS last_confirmed_at \
+             FROM source_sync_coverage c \
+             JOIN source_sync_records r ON r.id = c.sync_id \
+             WHERE r.source_id = ? AND c.confirmed_at IS NOT NULL \
+             GROUP BY c.scope_key",
+        )
+        .bind(source_id)
+        .fetch_all(self.pool)
+        .await?;
+
+        rows.iter()
+            .map(|row| {
+                Ok((
+                    string_column(row, "scope_key")?,
+                    row.try_get("last_confirmed_at")?,
+                ))
+            })
+            .collect()
+    }
+
+    pub async fn active_git_scopes(&self) -> Result<Vec<ActiveGitScope>, sqlx::Error> {
+        let rows = sqlx::query(
+            "SELECT pp.id AS path_id, pp.project_id AS project_id, \
+                    p.name AS project_name, pp.root_path AS root_path \
+             FROM project_paths pp \
+             JOIN projects p ON p.id = pp.project_id \
+             WHERE pp.removed_at IS NULL AND pp.path_kind = 'GIT' \
+             ORDER BY p.name COLLATE NOCASE, pp.root_path COLLATE NOCASE, pp.id",
+        )
+        .fetch_all(self.pool)
+        .await?;
+
+        rows.iter()
+            .map(|row| {
+                Ok(ActiveGitScope {
+                    path_id: string_column(row, "path_id")?,
+                    project_id: string_column(row, "project_id")?,
+                    project_name: string_column(row, "project_name")?,
+                    root_path: string_column(row, "root_path")?,
+                })
+            })
+            .collect()
+    }
+}

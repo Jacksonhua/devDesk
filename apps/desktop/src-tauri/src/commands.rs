@@ -1,6 +1,7 @@
 use crate::application;
 use crate::domain::{HealthReport, PersistenceCheck, Project, ProjectError, ScanResult};
 use crate::projects::{self, AddProjectPathOutcome};
+use crate::sources::{self, SourceView};
 use crate::startup::StartupStatus;
 use crate::AppState;
 
@@ -219,4 +220,44 @@ pub async fn remove_project_path(
         application::unix_time_ms(),
     )
     .await
+}
+
+fn sources_database_unavailable() -> ProjectError {
+    ProjectError::new(
+        "database-unavailable",
+        "本地数据库尚未就绪，无法读取来源状态。",
+    )
+}
+
+#[tauri::command]
+pub async fn list_sources(
+    state: tauri::State<'_, AppState>,
+) -> Result<Vec<SourceView>, ProjectError> {
+    let database = state
+        .database()
+        .map_err(|_| sources_database_unavailable())?;
+    sources::list_sources(&database, application::unix_time_ms()).await
+}
+
+#[tauri::command]
+pub async fn set_source_enabled(
+    source_id: String,
+    enabled: bool,
+    state: tauri::State<'_, AppState>,
+) -> Result<SourceView, ProjectError> {
+    let database = state
+        .database()
+        .map_err(|_| sources_database_unavailable())?;
+    sources::set_source_enabled(&database, &source_id, enabled, application::unix_time_ms()).await
+}
+
+#[tauri::command]
+pub async fn refresh_source(
+    source_id: String,
+    state: tauri::State<'_, AppState>,
+) -> Result<SourceView, ProjectError> {
+    let database = state
+        .database()
+        .map_err(|_| sources_database_unavailable())?;
+    sources::refresh_source(&database, &source_id, application::unix_time_ms()).await
 }

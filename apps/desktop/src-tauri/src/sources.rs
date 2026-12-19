@@ -1,0 +1,871 @@
+//! Source runtime state for the first slice: Project Scanner and Git.
+//!
+//! A Source is the single owner of one collector identity's enabled flag, last
+//! known health, sync history, coverage and freshness inputs. Collectors read
+//! and normalize; the functions here validate and persist the results through
+//! `SourceRepository`. A request failure only becomes a SyncResult: it never
+//! rewrites health or immediately changes freshness.
+
+use std::collections::HashMap;
+use std::fs;
+use std::io::ErrorKind;
+use std::path::Path;
+use std::process::Stdio;
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+use tokio::process::Command;
+
+use crate::database::Database;
+use crate::domain::{ProjectError, ProjectPathKind, ScanResult};
+use crate::git::canonical_fs_path;
+use crate::project_repository::ProjectRepository;
+use crate::source_repository::{
+    ActiveGitScope, NewCoverage, NewSyncRecord, SourceRepository, SourceRow,
+};
+
+pub const PROJECT_SCANNER_SOURCE_ID: &str = "project_scanner";
+pub const GIT_SOURCE_ID: &str = "git";
+
+/// Internal freshness thresholds. These are deliberately not polling intervals
+/// or SLAs, and 0034 calibrates them against measured load.
+pub const PROJECT_SCANNER_TTL_MS: i64 = 15 * 60 * 1000;
+pub const GIT_TTL_MS: i64 = 5 * 60 * 1000;
+
+/// Number of recent sync records exposed in a Source view.
+pub const SOURCE_HISTORY_LIMIT: i64 = 10;
+
+const GIT_HEALTH_TIMEOUT: Duration = Duration::from_secs(5);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum SourceType {
+    ProjectScanner,
+    Git,
+    Agent,
+    GitHub,
+}
+
+impl SourceType {
+    pub fn as_db_str(self) -> &'static str {
+        match self {
+            Self::ProjectScanner => "PROJECT_SCANNER",
+            Self::Git => "GIT",
+            Self::Agent => "AGENT",
+            Self::GitHub => "GITHUB",
+        }
+    }
+
+    pub fn from_db_str(value: &str) -> Option<Self> {
+        match value {
+            "PROJECT_SCANNER" => Some(Self::ProjectScanner),
+            "GIT" => Some(Self::Git),
+            "AGENT" => Some(Self::Agent),
+            "GITHUB" => Some(Self::GitHub),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum SourceHealthStatus {
+    Available,
+    Unavailable,
+    PermissionDenied,
+    Unsupported,
+    Error,
+    Unknown,
+}
+
+impl SourceHealthStatus {
+    pub fn as_db_str(self) -> &'static str {
+        match self {
+            Self::Available => "AVAILABLE",
+            Self::Unavailable => "UNAVAILABLE",
+            Self::PermissionDenied => "PERMISSION_DENIED",
+            Self::Unsupported => "UNSUPPORTED",
+            Self::Error => "ERROR",
+            Self::Unknown => "UNKNOWN",
+        }
+    }
+
+    pub fn from_db_str(value: &str) -> Option<Self> {
+        match value {
+            "AVAILABLE" => Some(Self::Available),
+            "UNAVAILABLE" => Some(Self::Unavailable),
+            "PERMISSION_DENIED" => Some(Self::PermissionDenied),
+            "UNSUPPORTED" => Some(Self::Unsupported),
+            "ERROR" => Some(Self::Error),
+            "UNKNOWN" => Some(Self::Unknown),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum DataFreshness {
+    Unverified,
+    Fresh,
+    Stale,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum SyncResult {
+    Succeeded,
+    Partial,
+    Failed,
+    Cancelled,
+}
+
+impl SyncResult {
+    pub fn as_db_str(self) -> &'static str {
+        match self {
+            Self::Succeeded => "SUCCEEDED",
+            Self::Partial => "PARTIAL",
+            Self::Failed => "FAILED",
+            Self::Cancelled => "CANCELLED",
+        }
+    }
+
+    pub fn from_db_str(value: &str) -> Option<Self> {
+        match value {
+            "SUCCEEDED" => Some(Self::Succeeded),
+            "PARTIAL" => Some(Self::Partial),
+            "FAILED" => Some(Self::Failed),
+            "CANCELLED" => Some(Self::Cancelled),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SourceReason {
+    pub code: String,
+    pub message: String,
+}
+
+impl SourceReason {
+    pub fn new(code: impl Into<String>, message: impl Into<String>) -> Self {
+        Self {
+            code: code.into(),
+            message: message.into(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceHealthView {
+    pub status: SourceHealthStatus,
+    pub reason: Option<SourceReason>,
+    pub checked_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SyncCoverageView {
+    pub scope_key: String,
+    pub scope_label: String,
+    pub refreshed: bool,
+    pub confirmed_at: Option<i64>,
+    pub reason: Option<SourceReason>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SyncRecordView {
+    pub id: String,
+    pub source_id: String,
+    pub started_at: i64,
+    pub finished_at: i64,
+    pub result: SyncResult,
+    pub error: Option<SourceReason>,
+    pub coverage: Vec<SyncCoverageView>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceScopeView {
+    pub scope_key: String,
+    pub scope_label: String,
+    pub last_confirmed_at: Option<i64>,
+    pub freshness: DataFreshness,
+    pub refreshed_in_latest: bool,
+    pub reason: Option<SourceReason>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceView {
+    pub id: String,
+    pub source_type: SourceType,
+    pub provider_key: Option<String>,
+    pub display_name: String,
+    pub enabled: bool,
+    pub health: SourceHealthView,
+    pub ttl_ms: i64,
+    pub freshness: DataFreshness,
+    pub last_success_at: Option<i64>,
+    pub latest_sync: Option<SyncRecordView>,
+    pub history: Vec<SyncRecordView>,
+    pub scopes: Vec<SourceScopeView>,
+}
+
+/// One scope's observation produced by a Git validation pass.
+#[derive(Debug, Clone)]
+pub struct GitPathRefreshRecord {
+    pub project_id: String,
+    pub project_name: String,
+    pub path_id: String,
+    pub root_path: String,
+    pub success: bool,
+    pub issue: Option<crate::domain::PathIssue>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ProjectScannerConfig {
+    last_scan_root: Option<String>,
+}
+
+/// Compare the injected current time with the latest successful confirmation.
+/// `age == ttl` is still fresh; only an age strictly greater than TTL is stale.
+/// A missing confirmation is always UNVERIFIED, even when health is AVAILABLE.
+pub fn evaluate_freshness(now: i64, last_success_at: Option<i64>, ttl_ms: i64) -> DataFreshness {
+    let Some(confirmed_at) = last_success_at else {
+        return DataFreshness::Unverified;
+    };
+    if now.saturating_sub(confirmed_at) <= ttl_ms {
+        DataFreshness::Fresh
+    } else {
+        DataFreshness::Stale
+    }
+}
+
+fn reason_from_project_error(error: &ProjectError) -> SourceReason {
+    SourceReason::new(error.code.clone(), error.message.clone())
+}
+
+fn reason_from_path_issue(issue: &crate::domain::PathIssue) -> SourceReason {
+    SourceReason::new(issue.code.clone(), issue.message.clone())
+}
+
+fn scanner_last_scan_root(config_json: &str) -> Option<String> {
+    serde_json::from_str::<ProjectScannerConfig>(config_json)
+        .ok()
+        .and_then(|config| config.last_scan_root)
+        .map(|root| root.trim().to_string())
+        .filter(|root| !root.is_empty())
+}
+
+fn scanner_config_json(scan_root: &str) -> String {
+    serde_json::to_string(&serde_json::json!({ "lastScanRoot": scan_root }))
+        .unwrap_or_else(|_| "{}".to_string())
+}
+
+fn git_scope_key(path_id: &str) -> String {
+    format!("project_path:{path_id}")
+}
+
+fn git_scope_label(scope: &ActiveGitScope) -> String {
+    format!("{} · {}", scope.project_name, scope.root_path)
+}
+
+fn scanner_scope_key(scan_root: &str) -> String {
+    format!("scan_root:{scan_root}")
+}
+
+fn scanner_scope_label(scan_root: &str) -> String {
+    format!("扫描目录 · {scan_root}")
+}
+
+fn source_not_found() -> ProjectError {
+    ProjectError::new("source-not-found", "找不到这个来源。")
+}
+
+fn source_disabled() -> ProjectError {
+    ProjectError::new("source-disabled", "该来源已停用；启用后才能手动刷新。")
+}
+
+pub async fn list_sources(database: &Database, now: i64) -> Result<Vec<SourceView>, ProjectError> {
+    let repository = SourceRepository::new(database.pool());
+    let rows = repository.list_rows().await?;
+    let mut views = Vec::with_capacity(rows.len());
+    for row in rows {
+        views.push(build_source_view(&repository, row, now).await?);
+    }
+    Ok(views)
+}
+
+pub async fn get_source(
+    database: &Database,
+    source_id: &str,
+    now: i64,
+) -> Result<SourceView, ProjectError> {
+    let repository = SourceRepository::new(database.pool());
+    let Some(row) = repository.get_row(source_id).await? else {
+        return Err(source_not_found());
+    };
+    build_source_view(&repository, row, now).await
+}
+
+pub async fn set_source_enabled(
+    database: &Database,
+    source_id: &str,
+    enabled: bool,
+    now: i64,
+) -> Result<SourceView, ProjectError> {
+    let repository = SourceRepository::new(database.pool());
+    if !repository.set_enabled(source_id, enabled, now).await? {
+        return Err(source_not_found());
+    }
+    get_source(database, source_id, now).await
+}
+
+async fn build_source_view(
+    repository: &SourceRepository<'_>,
+    row: SourceRow,
+    now: i64,
+) -> Result<SourceView, ProjectError> {
+    let history = repository
+        .list_history(&row.id, SOURCE_HISTORY_LIMIT)
+        .await?;
+    let latest_sync = history.first().cloned();
+    let confirmations: HashMap<String, i64> = repository
+        .scope_confirmations(&row.id)
+        .await?
+        .into_iter()
+        .collect();
+    let last_success_at = confirmations.values().copied().max();
+
+    let mut scopes = Vec::new();
+    match row.source_type {
+        SourceType::Git => {
+            for scope in repository.active_git_scopes().await? {
+                let key = git_scope_key(&scope.path_id);
+                let last_confirmed_at = confirmations.get(&key).copied();
+                let latest_coverage = latest_sync.as_ref().and_then(|sync| {
+                    sync.coverage
+                        .iter()
+                        .find(|coverage| coverage.scope_key == key)
+                });
+                scopes.push(SourceScopeView {
+                    scope_key: key,
+                    scope_label: git_scope_label(&scope),
+                    last_confirmed_at,
+                    freshness: evaluate_freshness(now, last_confirmed_at, row.refresh_ttl_ms),
+                    refreshed_in_latest: latest_coverage
+                        .map(|coverage| coverage.refreshed)
+                        .unwrap_or(false),
+                    reason: latest_coverage.and_then(|coverage| {
+                        if coverage.refreshed {
+                            None
+                        } else {
+                            coverage.reason.clone()
+                        }
+                    }),
+                });
+            }
+        }
+        SourceType::ProjectScanner => {
+            if let Some(root) = scanner_last_scan_root(&row.config_json) {
+                let key = scanner_scope_key(&root);
+                let last_confirmed_at = confirmations.get(&key).copied();
+                let latest_coverage = latest_sync.as_ref().and_then(|sync| {
+                    sync.coverage
+                        .iter()
+                        .find(|coverage| coverage.scope_key == key)
+                });
+                scopes.push(SourceScopeView {
+                    scope_key: key,
+                    scope_label: scanner_scope_label(&root),
+                    last_confirmed_at,
+                    freshness: evaluate_freshness(now, last_confirmed_at, row.refresh_ttl_ms),
+                    refreshed_in_latest: latest_coverage
+                        .map(|coverage| coverage.refreshed)
+                        .unwrap_or(false),
+                    reason: latest_coverage.and_then(|coverage| {
+                        if coverage.refreshed {
+                            None
+                        } else {
+                            coverage.reason.clone()
+                        }
+                    }),
+                });
+            }
+        }
+        SourceType::Agent | SourceType::GitHub => {}
+    }
+
+    let freshness = overall_freshness(now, &scopes, last_success_at, row.refresh_ttl_ms);
+    let health = SourceHealthView {
+        status: row.health,
+        reason: row.health_reason,
+        checked_at: row.health_checked_at,
+    };
+
+    Ok(SourceView {
+        id: row.id,
+        source_type: row.source_type,
+        provider_key: row.provider_key,
+        display_name: row.display_name,
+        enabled: row.enabled,
+        health,
+        ttl_ms: row.refresh_ttl_ms,
+        freshness,
+        last_success_at,
+        latest_sync: latest_sync.clone(),
+        history,
+        scopes,
+    })
+}
+
+/// Source-level freshness is the weakest current coverage scope, so a fresh
+/// subset can never hide an unverified or stale scope. With no known scope we
+/// fall back to the latest successful confirmation.
+fn overall_freshness(
+    now: i64,
+    scopes: &[SourceScopeView],
+    last_success_at: Option<i64>,
+    ttl_ms: i64,
+) -> DataFreshness {
+    if scopes.is_empty() {
+        return evaluate_freshness(now, last_success_at, ttl_ms);
+    }
+    if scopes
+        .iter()
+        .any(|scope| scope.freshness == DataFreshness::Unverified)
+    {
+        DataFreshness::Unverified
+    } else if scopes
+        .iter()
+        .any(|scope| scope.freshness == DataFreshness::Stale)
+    {
+        DataFreshness::Stale
+    } else {
+        DataFreshness::Fresh
+    }
+}
+
+async fn check_git_health() -> (SourceHealthStatus, Option<SourceReason>) {
+    let mut command = Command::new("git");
+    command
+        .arg("--version")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+
+    match tokio::time::timeout(GIT_HEALTH_TIMEOUT, command.output()).await {
+        Err(_) => (
+            SourceHealthStatus::Error,
+            Some(SourceReason::new(
+                "git-health-timeout",
+                "Git 健康检查超时，未确认来源可用。",
+            )),
+        ),
+        Ok(Err(error)) => match error.kind() {
+            ErrorKind::NotFound => (
+                SourceHealthStatus::Unavailable,
+                Some(SourceReason::new(
+                    "git-unavailable",
+                    "找不到 Git 可执行文件，请确认已安装并已加入 PATH。",
+                )),
+            ),
+            ErrorKind::PermissionDenied => (
+                SourceHealthStatus::PermissionDenied,
+                Some(SourceReason::new(
+                    "permission-denied",
+                    "无法执行 Git 健康检查：权限不足。",
+                )),
+            ),
+            _ => (
+                SourceHealthStatus::Error,
+                Some(SourceReason::new(
+                    "git-health-failed",
+                    "无法启动 Git 健康检查。",
+                )),
+            ),
+        },
+        Ok(Ok(output)) => {
+            if output.status.success() {
+                (SourceHealthStatus::Available, None)
+            } else {
+                (
+                    SourceHealthStatus::Error,
+                    Some(SourceReason::new(
+                        "git-health-failed",
+                        "Git 版本探测失败，未能确认来源可用。",
+                    )),
+                )
+            }
+        }
+    }
+}
+
+fn scanner_health_from_io(kind: ErrorKind) -> (SourceHealthStatus, Option<SourceReason>) {
+    match kind {
+        ErrorKind::NotFound => (
+            SourceHealthStatus::Unavailable,
+            Some(SourceReason::new(
+                "scan-root-unavailable",
+                "上次扫描的目录不存在或当前不可访问。",
+            )),
+        ),
+        ErrorKind::PermissionDenied => (
+            SourceHealthStatus::PermissionDenied,
+            Some(SourceReason::new(
+                "permission-denied",
+                "无法读取上次扫描的目录：权限不足。",
+            )),
+        ),
+        _ => (
+            SourceHealthStatus::Error,
+            Some(SourceReason::new(
+                "scan-root-probe-failed",
+                "无法检查上次扫描的目录。",
+            )),
+        ),
+    }
+}
+
+fn check_scanner_health(row: &SourceRow) -> (SourceHealthStatus, Option<SourceReason>) {
+    let Some(root) = scanner_last_scan_root(&row.config_json) else {
+        return (
+            SourceHealthStatus::Unknown,
+            Some(SourceReason::new(
+                "scan-root-not-configured",
+                "尚未选择扫描目录；请先在 Projects 扫描一个目录。",
+            )),
+        );
+    };
+
+    let canonical = match canonical_fs_path(Path::new(&root)) {
+        Ok(path) => path,
+        Err(error) => return scanner_health_from_io(error.kind()),
+    };
+    match fs::metadata(&canonical) {
+        Err(error) => scanner_health_from_io(error.kind()),
+        Ok(metadata) if !metadata.is_dir() => (
+            SourceHealthStatus::Unavailable,
+            Some(SourceReason::new(
+                "scan-root-not-directory",
+                "上次扫描的路径不是目录。",
+            )),
+        ),
+        Ok(_) => match fs::read_dir(&canonical) {
+            Ok(_) => (SourceHealthStatus::Available, None),
+            Err(error) => scanner_health_from_io(error.kind()),
+        },
+    }
+}
+
+async fn check_source_health(row: &SourceRow) -> (SourceHealthStatus, Option<SourceReason>) {
+    match row.source_type {
+        SourceType::Git => check_git_health().await,
+        SourceType::ProjectScanner => check_scanner_health(row),
+        SourceType::Agent | SourceType::GitHub => (
+            SourceHealthStatus::Unsupported,
+            Some(SourceReason::new(
+                "source-not-implemented",
+                "该来源类型的采集尚未接入。",
+            )),
+        ),
+    }
+}
+
+/// Refresh one Source: health check first, then collect only when healthy.
+/// A health-check failure is persisted as a failed sync with no refreshed
+/// coverage; it never deletes earlier confirmations or history.
+pub async fn refresh_source(
+    database: &Database,
+    source_id: &str,
+    now: i64,
+) -> Result<SourceView, ProjectError> {
+    let repository = SourceRepository::new(database.pool());
+    let Some(row) = repository.get_row(source_id).await? else {
+        return Err(source_not_found());
+    };
+    if !row.enabled {
+        return Err(source_disabled());
+    }
+
+    let (health, health_reason) = check_source_health(&row).await;
+    repository
+        .record_health(&row.id, health, health_reason.as_ref(), now, now)
+        .await?;
+
+    if health != SourceHealthStatus::Available {
+        record_unavailable_sync(database, &row, health_reason.as_ref(), now).await?;
+        return get_source(database, source_id, now).await;
+    }
+
+    match row.source_type {
+        SourceType::Git => refresh_git_source(database, now).await?,
+        SourceType::ProjectScanner => {
+            let Some(root) = scanner_last_scan_root(&row.config_json) else {
+                let reason = SourceReason::new(
+                    "scan-root-not-configured",
+                    "尚未选择扫描目录；请先在 Projects 扫描一个目录。",
+                );
+                record_unavailable_sync(database, &row, Some(&reason), now).await?;
+                return get_source(database, source_id, now).await;
+            };
+            // records the scanner sync itself and refreshes config + health on success
+            crate::projects::scan_directory(database, &root, now).await?;
+        }
+        SourceType::Agent | SourceType::GitHub => {
+            return Err(ProjectError::new(
+                "source-unsupported",
+                "该来源类型的采集尚未接入。",
+            ));
+        }
+    }
+
+    get_source(database, source_id, now).await
+}
+
+async fn refresh_git_source(database: &Database, now: i64) -> Result<(), ProjectError> {
+    let projects = ProjectRepository::new(database.pool());
+    let project_list = projects.list_projects().await?;
+    let mut records = Vec::new();
+    for project in project_list {
+        for path in &project.paths {
+            if path.kind != ProjectPathKind::Git {
+                continue;
+            }
+            let outcome = crate::projects::validate_confirmed_path(&projects, path, now).await?;
+            records.push(GitPathRefreshRecord {
+                project_id: project.id.clone(),
+                project_name: project.name.clone(),
+                path_id: path.id.clone(),
+                root_path: path.root_path.clone(),
+                success: outcome.success,
+                issue: outcome.issue,
+            });
+        }
+    }
+    record_git_path_refresh(database, &records, now).await
+}
+
+/// A health check failed before collection. Record the failed attempt and show
+/// the current known scopes as not refreshed in this run, without touching
+/// their earlier successful confirmation timestamps.
+async fn record_unavailable_sync(
+    database: &Database,
+    row: &SourceRow,
+    reason: Option<&SourceReason>,
+    now: i64,
+) -> Result<(), ProjectError> {
+    let repository = SourceRepository::new(database.pool());
+    let synthetic_reason = reason
+        .cloned()
+        .unwrap_or_else(|| SourceReason::new("source-unavailable", "本次刷新未能确认来源可用。"));
+    let mut coverage = Vec::new();
+    match row.source_type {
+        SourceType::Git => {
+            for scope in repository.active_git_scopes().await? {
+                coverage.push(NewCoverage {
+                    scope_key: git_scope_key(&scope.path_id),
+                    scope_label: git_scope_label(&scope),
+                    refreshed: false,
+                    confirmed_at: None,
+                    reason: Some(synthetic_reason.clone()),
+                });
+            }
+        }
+        SourceType::ProjectScanner => {
+            if let Some(root) = scanner_last_scan_root(&row.config_json) {
+                coverage.push(NewCoverage {
+                    scope_key: scanner_scope_key(&root),
+                    scope_label: scanner_scope_label(&root),
+                    refreshed: false,
+                    confirmed_at: None,
+                    reason: Some(synthetic_reason.clone()),
+                });
+            }
+        }
+        SourceType::Agent | SourceType::GitHub => {}
+    }
+
+    let sync = NewSyncRecord {
+        source_id: row.id.clone(),
+        started_at: now,
+        finished_at: now,
+        result: SyncResult::Failed,
+        error: Some(synthetic_reason),
+        coverage,
+    };
+    repository.insert_sync(&sync).await?;
+    Ok(())
+}
+
+/// Record the outcome of validating a set of Git ProjectPaths as one Git
+/// Source sync. Empty batches do not create a misleading success record.
+pub async fn record_git_path_refresh(
+    database: &Database,
+    records: &[GitPathRefreshRecord],
+    now: i64,
+) -> Result<(), ProjectError> {
+    if records.is_empty() {
+        return Ok(());
+    }
+
+    let mut coverage = Vec::with_capacity(records.len());
+    for record in records {
+        let scope_key = git_scope_key(&record.path_id);
+        let scope_label = format!("{} · {}", record.project_name, record.root_path);
+        if record.success {
+            coverage.push(NewCoverage {
+                scope_key,
+                scope_label,
+                refreshed: true,
+                confirmed_at: Some(now),
+                reason: None,
+            });
+        } else {
+            coverage.push(NewCoverage {
+                scope_key,
+                scope_label,
+                refreshed: false,
+                confirmed_at: None,
+                reason: record.issue.as_ref().map(reason_from_path_issue),
+            });
+        }
+    }
+
+    let refreshed_count = coverage.iter().filter(|entry| entry.refreshed).count();
+    let result = if refreshed_count == coverage.len() {
+        SyncResult::Succeeded
+    } else if refreshed_count == 0 {
+        SyncResult::Failed
+    } else {
+        SyncResult::Partial
+    };
+    let error = if result == SyncResult::Failed {
+        coverage
+            .iter()
+            .find_map(|entry| entry.reason.clone())
+            .or_else(|| {
+                Some(SourceReason::new(
+                    "git-refresh-failed",
+                    "本次没有成功刷新任何 Git 范围。",
+                ))
+            })
+    } else {
+        None
+    };
+
+    let sync = NewSyncRecord {
+        source_id: GIT_SOURCE_ID.to_string(),
+        started_at: now,
+        finished_at: now,
+        result,
+        error,
+        coverage,
+    };
+    SourceRepository::new(database.pool())
+        .insert_sync(&sync)
+        .await?;
+    Ok(())
+}
+
+/// Record a completed Project Scanner scan. The scanned directory is the
+/// refreshed coverage; warnings and a truncated walk are explicit uncovered
+/// gaps. Any partial coverage makes the SyncResult PARTIAL. The scanner's
+/// `lastScanRoot` and AVAILABLE health commit with this record.
+pub async fn record_project_scanner_success(
+    database: &Database,
+    result: &ScanResult,
+    now: i64,
+) -> Result<(), ProjectError> {
+    let mut coverage = Vec::new();
+    coverage.push(NewCoverage {
+        scope_key: scanner_scope_key(&result.scan_root),
+        scope_label: scanner_scope_label(&result.scan_root),
+        refreshed: true,
+        confirmed_at: Some(now),
+        reason: None,
+    });
+    for (index, warning) in result.warnings.iter().enumerate() {
+        coverage.push(NewCoverage {
+            scope_key: format!("gap:{index}:{}:{}", warning.directory, warning.code),
+            scope_label: format!("未覆盖 · 目录 {} · {}", warning.directory, warning.code),
+            refreshed: false,
+            confirmed_at: None,
+            reason: Some(SourceReason::new(
+                warning.code.clone(),
+                warning.message.clone(),
+            )),
+        });
+    }
+    if result.truncated {
+        coverage.push(NewCoverage {
+            scope_key: "gap:truncated".to_string(),
+            scope_label: "未覆盖 · 超出扫描上限的范围".to_string(),
+            refreshed: false,
+            confirmed_at: None,
+            reason: Some(SourceReason::new(
+                "scan-truncated",
+                "扫描达到范围上限，后续目录未覆盖。",
+            )),
+        });
+    }
+
+    let result_state = if result.warnings.is_empty() && !result.truncated {
+        SyncResult::Succeeded
+    } else {
+        SyncResult::Partial
+    };
+    let sync = NewSyncRecord {
+        source_id: PROJECT_SCANNER_SOURCE_ID.to_string(),
+        started_at: now,
+        finished_at: now,
+        result: result_state,
+        error: None,
+        coverage,
+    };
+    SourceRepository::new(database.pool())
+        .record_scanner_success(&sync, &scanner_config_json(&result.scan_root))
+        .await?;
+    Ok(())
+}
+
+/// Record an attempted scan that failed before producing a ScanResult. This is
+/// a SyncResult failure only: health and the last successful scan root stay
+/// untouched so a later healthy check can recover them honestly.
+pub async fn record_project_scanner_failure(
+    database: &Database,
+    root: &str,
+    error: &ProjectError,
+    now: i64,
+) -> Result<(), ProjectError> {
+    let reason = reason_from_project_error(error);
+    let trimmed = root.trim();
+    let coverage = if trimmed.is_empty() {
+        Vec::new()
+    } else {
+        vec![NewCoverage {
+            scope_key: scanner_scope_key(trimmed),
+            scope_label: scanner_scope_label(trimmed),
+            refreshed: false,
+            confirmed_at: None,
+            reason: Some(reason.clone()),
+        }]
+    };
+    let sync = NewSyncRecord {
+        source_id: PROJECT_SCANNER_SOURCE_ID.to_string(),
+        started_at: now,
+        finished_at: now,
+        result: SyncResult::Failed,
+        error: Some(reason),
+        coverage,
+    };
+    SourceRepository::new(database.pool())
+        .insert_sync(&sync)
+        .await?;
+    Ok(())
+}
