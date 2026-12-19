@@ -63,6 +63,10 @@ impl FakeAuthServer {
     fn queue_poll(&self, response: Result<OAuthPayload, GitHubTransportError>) {
         self.poll_queue.lock().unwrap().push_back(response);
     }
+
+    fn queue_refresh(&self, response: Result<OAuthPayload, GitHubTransportError>) {
+        self.refresh_queue.lock().unwrap().push_back(response);
+    }
 }
 
 #[async_trait]
@@ -108,6 +112,17 @@ fn token_payload() -> OAuthPayload {
         token_type: Some("bearer".to_string()),
         expires_in: Some(28_800),
         refresh_token: Some(REFRESH.to_string()),
+        refresh_token_expires_in: Some(15_897_600),
+        ..OAuthPayload::default()
+    }
+}
+
+fn refreshed_token_payload(access_token: &str) -> OAuthPayload {
+    OAuthPayload {
+        access_token: Some(access_token.to_string()),
+        token_type: Some("bearer".to_string()),
+        expires_in: Some(28_800),
+        refresh_token: Some("ghr_rotated_refresh_0026".to_string()),
         refresh_token_expires_in: Some(15_897_600),
         ..OAuthPayload::default()
     }
@@ -612,6 +627,85 @@ async fn not_modified_without_a_stored_snapshot_is_a_repo_failure() {
 }
 
 #[tokio::test]
+async fn token_refresh_followed_by_partial_failure_keeps_repo_batch_as_latest_sync() {
+    let harness = Harness::connected().await;
+    harness
+        .select(
+            &[("1001", "acme", "alpha"), ("1002", "acme", "beta")],
+            T0 + 2_000,
+        )
+        .await;
+    // connect_account polled at T0+1_000 with expires_in 28_800 s; syncing at
+    // the exact access expiry forces ensure_access_token to refresh the token.
+    let refresh_now = T0 + 1_000 + 28_800_000;
+    harness
+        .auth_server
+        .queue_refresh(Ok(refreshed_token_payload("ghu_refreshed_access_0026")));
+    harness.api.queue(
+        "acme",
+        "alpha",
+        ok(snapshot("1001", "acme", "alpha"), "etag-a-1"),
+    );
+    harness.api.queue(
+        "acme",
+        "beta",
+        fetch_error(GitHubRepoFetchErrorKind::Server),
+    );
+    harness.api.queue(
+        "acme",
+        "beta",
+        fetch_error(GitHubRepoFetchErrorKind::Server),
+    );
+
+    let outcome = harness.sync(refresh_now, &policy()).await.unwrap();
+    assert_eq!((outcome.refreshed, outcome.failed), (1, 1));
+    let calls = harness.api.calls();
+    assert_eq!(calls.len(), 3);
+    assert!(
+        calls
+            .iter()
+            .all(|call| call.token == "ghu_refreshed_access_0026"),
+        "the refreshed access token must be used for the repository batch"
+    );
+
+    // The refresh inserted a coverage-less SUCCEEDED record with the same
+    // started_at=refresh_now. Insertion order (rowid) must make the repo batch
+    // inserted last the deterministic latest_sync.
+    let latest = outcome.source.latest_sync.as_ref().unwrap();
+    assert_eq!(latest.result, SyncResult::Partial);
+    assert_eq!(latest.started_at, refresh_now);
+    assert!(latest.error.is_none());
+    assert_eq!(latest.coverage.len(), 2);
+    assert_eq!(latest.coverage[0].scope_key, "github_repo:1001");
+    assert!(latest.coverage[0].refreshed);
+    assert_eq!(latest.coverage[0].confirmed_at, Some(refresh_now));
+    assert_eq!(latest.coverage[1].scope_key, "github_repo:1002");
+    assert!(!latest.coverage[1].refreshed);
+    assert_eq!(
+        latest.coverage[1].reason.as_ref().unwrap().code,
+        "github-server-error"
+    );
+
+    assert_eq!(outcome.source.history.len(), 3);
+    assert_eq!(outcome.source.history[0].coverage.len(), 2);
+    assert_eq!(outcome.source.history[0].result, SyncResult::Partial);
+    assert_eq!(outcome.source.history[1].coverage.len(), 0);
+    assert_eq!(outcome.source.history[1].result, SyncResult::Succeeded);
+    assert_eq!(outcome.source.history[2].coverage.len(), 0);
+    assert_eq!(outcome.source.health.status, SourceHealthStatus::Available);
+    assert_eq!(outcome.source.health.checked_at, Some(refresh_now));
+    assert_eq!(
+        record(&harness, "1001").await.last_confirmed_at,
+        refresh_now
+    );
+    assert!(GitHubRepoStore::new(harness.database.pool())
+        .get("1002")
+        .await
+        .unwrap()
+        .is_none());
+}
+
+#[tokio::test]
 async fn rename_or_transfer_same_id_updates_in_place_and_keeps_one_identity() {
     let harness = Harness::connected().await;
     let selected_at = T0 + 2_000;
@@ -957,6 +1051,170 @@ async fn failure_and_partial_page_keep_old_snapshots_and_only_advance_refreshed_
 }
 
 #[tokio::test]
+async fn batch_transaction_rolls_back_snapshots_when_coverage_insert_fails() {
+    let harness = Harness::connected().await;
+    harness
+        .select(
+            &[("1001", "acme", "alpha"), ("1002", "acme", "beta")],
+            T0 + 2_000,
+        )
+        .await;
+    let t1 = T0 + 10_000;
+    harness.api.queue(
+        "acme",
+        "alpha",
+        ok(snapshot("1001", "acme", "alpha"), "etag-a-1"),
+    );
+    harness.api.queue(
+        "acme",
+        "beta",
+        ok(snapshot("1002", "acme", "beta"), "etag-b-1"),
+    );
+    let first = harness.sync(t1, &policy()).await.unwrap();
+    assert_eq!(first.refreshed, 2);
+    let alpha_before = record(&harness, "1001").await;
+    let beta_before = record(&harness, "1002").await;
+    let health_before = get_source(&harness.database, GITHUB_SOURCE_ID, t1)
+        .await
+        .unwrap()
+        .health;
+    let history_before = sync_record_count(&harness).await;
+    let coverage_before = count(&harness, "source_sync_coverage").await;
+    let selection_before: (String, String, String, String, i64, i64) = sqlx::query_as(
+        "SELECT owner_login, name, full_name, html_url, selected_at, updated_at \
+         FROM github_sync_repositories WHERE repository_id = '1001'",
+    )
+    .fetch_one(harness.database.pool())
+    .await
+    .unwrap();
+
+    // Fail the coverage insert for the second scope. By then this batch has
+    // already upserted both snapshots, refreshed selection metadata, confirmed
+    // the 304 and inserted the sync record + first coverage inside the one
+    // transaction; the abort must roll all of that back.
+    sqlx::query(
+        "CREATE TRIGGER inject_coverage_failure \
+         BEFORE INSERT ON source_sync_coverage \
+         WHEN NEW.scope_key = 'github_repo:1002' \
+         BEGIN SELECT RAISE(ABORT, 'injected coverage failure'); END",
+    )
+    .execute(harness.database.pool())
+    .await
+    .unwrap();
+
+    let t2 = t1 + 5_000;
+    harness.api.queue(
+        "acme",
+        "alpha",
+        ok(
+            snapshot("1001", "renamed-owner", "renamed-alpha"),
+            "etag-a-2",
+        ),
+    );
+    harness
+        .api
+        .queue("acme", "beta", not_modified(Some("etag-b-1")));
+    let error = harness.sync(t2, &policy()).await.unwrap_err();
+    assert_eq!(error.code, "database-error");
+    assert!(!error.message.contains(ACCESS));
+
+    assert_eq!(
+        record(&harness, "1001").await,
+        alpha_before,
+        "the 200 snapshot/ETag/confirmation and the selection identity update roll back"
+    );
+    assert_eq!(
+        record(&harness, "1002").await,
+        beta_before,
+        "the 304 confirmation/ETag roll back"
+    );
+    assert_eq!(sync_record_count(&harness).await, history_before);
+    assert_eq!(
+        count(&harness, "source_sync_coverage").await,
+        coverage_before
+    );
+    let health_after = get_source(&harness.database, GITHUB_SOURCE_ID, t2)
+        .await
+        .unwrap()
+        .health;
+    assert_eq!(
+        (
+            health_after.status,
+            health_after.reason,
+            health_after.checked_at
+        ),
+        (
+            health_before.status,
+            health_before.reason,
+            health_before.checked_at
+        ),
+        "the AVAILABLE health update is inside the rolled-back transaction"
+    );
+    let selection_after: (String, String, String, String, i64, i64) = sqlx::query_as(
+        "SELECT owner_login, name, full_name, html_url, selected_at, updated_at \
+         FROM github_sync_repositories WHERE repository_id = '1001'",
+    )
+    .fetch_one(harness.database.pool())
+    .await
+    .unwrap();
+    assert_eq!(selection_after, selection_before);
+    assert_eq!(
+        record(&harness, "1001").await.full_name,
+        "acme/alpha",
+        "rolled back identity still drives the next request by the old name"
+    );
+
+    sqlx::query("DROP TRIGGER inject_coverage_failure")
+        .execute(harness.database.pool())
+        .await
+        .unwrap();
+
+    // Removing the injected failure lets the same batch commit cleanly.
+    let t3 = t2 + 5_000;
+    harness.api.queue(
+        "acme",
+        "alpha",
+        ok(
+            snapshot("1001", "renamed-owner", "renamed-alpha"),
+            "etag-a-2",
+        ),
+    );
+    harness
+        .api
+        .queue("acme", "beta", not_modified(Some("etag-b-1")));
+    let recovered = harness.sync(t3, &policy()).await.unwrap();
+    assert_eq!((recovered.refreshed, recovered.failed), (2, 0));
+    let latest = recovered.source.latest_sync.as_ref().unwrap();
+    assert_eq!(latest.result, SyncResult::Succeeded);
+    assert_eq!(latest.coverage.len(), 2);
+    let calls = harness.api.calls();
+    assert_eq!(
+        (
+            calls[2].owner.as_str(),
+            calls[2].name.as_str(),
+            calls[2].etag.as_deref()
+        ),
+        ("acme", "alpha", Some("etag-a-1")),
+        "the rolled-back batch did not advance the stored ETag"
+    );
+    assert_eq!(
+        (
+            calls[3].owner.as_str(),
+            calls[3].name.as_str(),
+            calls[3].etag.as_deref()
+        ),
+        ("acme", "beta", Some("etag-b-1"))
+    );
+    assert_eq!(calls[4].etag.as_deref(), Some("etag-a-1"));
+    assert_eq!(calls[5].etag.as_deref(), Some("etag-b-1"));
+    let alpha_after = record(&harness, "1001").await;
+    assert_eq!(alpha_after.owner_login, "renamed-owner");
+    assert_eq!(alpha_after.full_name, "renamed-owner/renamed-alpha");
+    assert_eq!(alpha_after.etag.as_deref(), Some("etag-a-2"));
+    assert_eq!(sync_record_count(&harness).await, history_before + 1);
+}
+
+#[tokio::test]
 async fn bounded_retries_for_transient_errors_but_no_limit_hammering() {
     let harness = Harness::connected().await;
     harness
@@ -1095,6 +1353,81 @@ async fn rate_limit_is_not_retried_or_treated_as_revocation() {
 }
 
 #[tokio::test]
+async fn rate_limit_stops_remaining_requests_and_marks_all_remaining_scopes() {
+    let harness = Harness::connected().await;
+    harness
+        .select(
+            &[
+                ("1001", "acme", "alpha"),
+                ("1002", "acme", "beta"),
+                ("1003", "acme", "gamma"),
+            ],
+            T0 + 2_000,
+        )
+        .await;
+    let t1 = T0 + 10_000;
+    harness.api.queue(
+        "acme",
+        "alpha",
+        Err(GitHubRepoFetchError {
+            kind: GitHubRepoFetchErrorKind::RateLimited,
+            retry_after_seconds: Some(23),
+        }),
+    );
+    // No responses are scripted for beta/gamma: a token-wide rate limit must
+    // stop the batch before they are requested.
+    let outcome = harness.sync(t1, &policy()).await.unwrap();
+    assert_eq!(
+        harness.api.call_count(),
+        1,
+        "the rate limit stops the remaining requests"
+    );
+    assert_eq!(outcome.refreshed, 0);
+    assert_eq!(outcome.failed, 3);
+    let latest = outcome.source.latest_sync.as_ref().unwrap();
+    assert_eq!(latest.result, SyncResult::Failed);
+    assert_eq!(latest.coverage.len(), 3);
+    assert_eq!(
+        latest
+            .coverage
+            .iter()
+            .map(|coverage| coverage.scope_key.clone())
+            .collect::<Vec<_>>(),
+        vec![
+            "github_repo:1001".to_string(),
+            "github_repo:1002".to_string(),
+            "github_repo:1003".to_string()
+        ]
+    );
+    for repository_id in ["1001", "1002", "1003"] {
+        let coverage = coverage(latest, repository_id);
+        assert!(!coverage.refreshed);
+        assert_eq!(coverage.confirmed_at, None);
+        let reason = coverage.reason.as_ref().unwrap();
+        assert_eq!(reason.code, "github-rate-limited");
+        assert!(reason.message.contains("23"), "message: {}", reason.message);
+        assert!(reason.message.contains("秒"), "message: {}", reason.message);
+        assert!(!reason.message.contains(ACCESS));
+    }
+    assert_eq!(latest.error.as_ref().unwrap().code, "github-rate-limited");
+    assert_eq!(count(&harness, "github_repos").await, 0);
+    assert_eq!(
+        harness.auth().connection(t1).await.unwrap().state,
+        GitHubConnectionState::Connected
+    );
+    assert!(harness.store.load().unwrap().is_some());
+    assert_eq!(
+        get_source(&harness.database, GITHUB_SOURCE_ID, t1)
+            .await
+            .unwrap()
+            .health
+            .status,
+        SourceHealthStatus::Available,
+        "a rate limit is a SyncResult only and does not change health"
+    );
+}
+
+#[tokio::test]
 async fn unauthorized_stops_the_batch_and_revokes_authorization_once() {
     let harness = Harness::connected().await;
     harness
@@ -1135,6 +1468,19 @@ async fn unauthorized_stops_the_batch_and_revokes_authorization_once() {
         source.health.reason.as_ref().unwrap().code,
         "github-authorization-revoked"
     );
+    // The coverage-carrying batch inserted last is latest_sync deterministically
+    // (insertion-order tie-break), not the coverage-less 0024 auth failure.
+    let latest = source.latest_sync.as_ref().expect("latest sync");
+    assert_eq!(latest.result, SyncResult::Failed);
+    assert_eq!(latest.coverage.len(), 2);
+    assert_eq!(
+        latest.error.as_ref().unwrap().code,
+        "github-authorization-revoked"
+    );
+    assert!(source
+        .history
+        .iter()
+        .any(|record| record.coverage.is_empty() && record.result == SyncResult::Failed));
     let batch = source
         .history
         .iter()
@@ -1182,6 +1528,105 @@ async fn unauthorized_stops_the_batch_and_revokes_authorization_once() {
             .unwrap()
             .is_empty(),
         "a revoked connection is no longer a sync target"
+    );
+}
+
+#[tokio::test]
+async fn unauthorized_after_an_earlier_refresh_keeps_permission_denied_for_the_batch() {
+    let harness = Harness::connected().await;
+    harness
+        .select(
+            &[
+                ("1001", "acme", "alpha"),
+                ("1002", "acme", "beta"),
+                ("1003", "acme", "gamma"),
+            ],
+            T0 + 2_000,
+        )
+        .await;
+    let now = T0 + 10_000;
+    // Sorted order is alpha, beta, gamma. alpha refreshes (200), beta returns
+    // 401; gamma is never requested.
+    harness.api.queue(
+        "acme",
+        "alpha",
+        ok(snapshot("1001", "acme", "alpha"), "etag-a-1"),
+    );
+    harness.api.queue(
+        "acme",
+        "beta",
+        fetch_error(GitHubRepoFetchErrorKind::Unauthorized),
+    );
+    let error = harness.sync(now, &policy()).await.unwrap_err();
+    assert_eq!(error.code, "github-authorization-revoked");
+    let calls = harness.api.calls();
+    assert_eq!(calls.len(), 2, "the 401 stops the batch before gamma");
+    assert_eq!(
+        (calls[0].owner.as_str(), calls[0].name.as_str()),
+        ("acme", "alpha")
+    );
+    assert_eq!(
+        (calls[1].owner.as_str(), calls[1].name.as_str()),
+        ("acme", "beta")
+    );
+
+    // The earlier 200 belongs to this batch, but it must not turn Source health
+    // back to AVAILABLE after handle_api_unauthorized set PERMISSION_DENIED.
+    assert_eq!(
+        harness.auth().connection(now).await.unwrap().state,
+        GitHubConnectionState::ReauthRequired
+    );
+    assert!(harness.store.load().unwrap().is_none());
+    let source = get_source(&harness.database, GITHUB_SOURCE_ID, now)
+        .await
+        .unwrap();
+    assert_eq!(
+        source.health.status,
+        SourceHealthStatus::PermissionDenied,
+        "a later 401 must not be overwritten by AVAILABLE from an earlier refreshed repo"
+    );
+    assert_eq!(
+        source.health.reason.as_ref().unwrap().code,
+        "github-authorization-revoked"
+    );
+    assert_eq!(source.health.checked_at, Some(now));
+
+    // The batch inserted last is deterministic latest_sync, with the 200 scope
+    // refreshed and current + remaining scopes failed as revoked.
+    let latest = source.latest_sync.as_ref().expect("latest sync");
+    assert_eq!(latest.result, SyncResult::Partial);
+    assert!(latest.error.is_none());
+    assert_eq!(latest.coverage.len(), 3);
+    assert_eq!(
+        latest
+            .coverage
+            .iter()
+            .map(|coverage| coverage.scope_key.as_str())
+            .collect::<Vec<_>>(),
+        vec!["github_repo:1001", "github_repo:1002", "github_repo:1003"]
+    );
+    assert!(latest.coverage[0].refreshed);
+    assert_eq!(latest.coverage[0].confirmed_at, Some(now));
+    assert!(latest.coverage[0].reason.is_none());
+    for coverage in &latest.coverage[1..] {
+        assert!(!coverage.refreshed);
+        assert_eq!(coverage.confirmed_at, None);
+        assert_eq!(
+            coverage.reason.as_ref().unwrap().code,
+            "github-authorization-revoked"
+        );
+    }
+
+    let store = GitHubRepoStore::new(harness.database.pool());
+    assert!(store.get("1001").await.unwrap().is_some());
+    assert!(store.get("1002").await.unwrap().is_none());
+    assert!(store.get("1003").await.unwrap().is_none());
+    assert_eq!(count(&harness, "github_sync_repositories").await, 3);
+    assert!(
+        devdesk_lib::github_sync::active_sync_repositories(&harness.database, now)
+            .await
+            .unwrap()
+            .is_empty()
     );
 }
 

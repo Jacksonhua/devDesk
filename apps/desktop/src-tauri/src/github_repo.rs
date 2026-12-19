@@ -18,11 +18,16 @@ use crate::domain::ProjectError;
 use crate::github_auth::GitHubAuthService;
 use crate::github_repo_api::{
     GitHubRepoApi, GitHubRepoFetch, GitHubRepoFetchError, GitHubRepoFetchErrorKind,
+    GitHubRepoSnapshot,
 };
-use crate::github_repo_repository::{GitHubRepoRecord, GitHubRepoStore};
+use crate::github_repo_repository::{
+    mark_confirmed_in, save_snapshot_in, GitHubRepoRecord, GitHubRepoStore,
+};
 use crate::github_sync;
 use crate::github_sync_repository::GitHubSyncRepository;
-use crate::source_repository::{NewCoverage, NewSyncRecord, SourceRepository};
+use crate::source_repository::{
+    insert_sync_in, record_health_in, NewCoverage, NewSyncRecord, SourceRepository,
+};
 use crate::sources::{
     evaluate_freshness, get_source, DataFreshness, SourceHealthStatus, SourceReason, SourceView,
     SyncCoverageView, SyncResult, GITHUB_SOURCE_ID, GITHUB_TTL_MS,
@@ -292,11 +297,38 @@ async fn fetch_with_bounded_retries(
     }
 }
 
+/// One repository write the batch applies after every fetch has finished.
+/// Nothing here touches the database until the coordinator commits all writes,
+/// the Source SyncRecord/coverage and any health update in one short
+/// transaction.
+enum PlannedRepoWrite {
+    Snapshot {
+        snapshot: Box<GitHubRepoSnapshot>,
+        installation_id: String,
+        etag: Option<String>,
+    },
+    Confirm {
+        repository_id: String,
+        etag: Option<String>,
+    },
+}
+
 /// Synchronize every currently active selected repository once. The single
 /// GitHub Source SyncRecord contains one coverage scope per selected repo in
-/// `active_sync_repositories` order. 401 stops the batch and surfaces the
-/// revoked-authorization ProjectError after persisting the failed coverage;
-/// every other per-repo failure is reported in the outcome/coverage.
+/// `active_sync_repositories` order. All fetches (with bounded retries) are
+/// collected first without writing repository state; every snapshot,
+/// confirmation, selection identity refresh, the SyncRecord with all coverage
+/// rows and any AVAILABLE health update then commit together. A database
+/// failure anywhere in that transaction leaves every snapshot, ETag and
+/// confirmation untouched.
+///
+/// 401 stops the batch, immediately handles the revoked authorization once and
+/// surfaces the revoked-authorization ProjectError after persisting the failed
+/// coverage; the AVAILABLE health update is never applied on that path because
+/// `handle_api_unauthorized` has already set PERMISSION_DENIED. A token-wide
+/// rate limit also stops the batch and reports every remaining scope as
+/// rate limited. Every other per-repo failure is reported in the
+/// outcome/coverage.
 pub async fn sync_selected_github_repos(
     database: &Database,
     auth: &GitHubAuthService<'_>,
@@ -315,14 +347,16 @@ pub async fn sync_selected_github_repos(
     let access_token = auth.ensure_access_token(now).await?;
     let store = GitHubRepoStore::new(database.pool());
     let mut coverages: Vec<NewCoverage> = Vec::with_capacity(selected.len());
+    let mut planned_writes: Vec<PlannedRepoWrite> = Vec::new();
     let mut refreshed: usize = 0;
     let mut unauthorized = false;
 
     for (index, repository) in selected.iter().enumerate() {
-        let current_etag = store
-            .get(&repository.repository_id)
-            .await?
-            .and_then(|record| record.etag);
+        // Read-only prefetch: the stored ETag drives If-None-Match, and the
+        // existence of a stored snapshot decides whether a 304 is a valid
+        // confirmation. No repository state is written during this phase.
+        let current = store.get(&repository.repository_id).await?;
+        let current_etag = current.as_ref().and_then(|record| record.etag.clone());
         let outcome = fetch_with_bounded_retries(
             api,
             &access_token,
@@ -343,37 +377,43 @@ pub async fn sync_selected_github_repos(
                 break;
             }
             FetchOutcome::Failed(error) => {
-                coverages.push(failed_coverage(repository, fetch_error_reason(&error)));
+                let reason = fetch_error_reason(&error);
+                if error.kind == GitHubRepoFetchErrorKind::RateLimited {
+                    // The rate limit applies to the token, not to one
+                    // repository: stop issuing requests and report every
+                    // not-yet-covered scope as rate limited with the same
+                    // retry hint.
+                    for remaining in &selected[index..] {
+                        coverages.push(failed_coverage(remaining, reason.clone()));
+                    }
+                    break;
+                }
+                coverages.push(failed_coverage(repository, reason));
                 continue;
             }
         };
 
         if fetch.not_modified {
-            match store
-                .mark_confirmed(&repository.repository_id, fetch.etag.as_deref(), now)
-                .await?
-            {
-                true => {
-                    refreshed += 1;
-                    coverages.push(refreshed_coverage(repository, now));
-                }
-                false => {
-                    coverages.push(failed_coverage(repository, snapshot_missing_reason()));
-                }
+            if current.is_none() {
+                coverages.push(failed_coverage(repository, snapshot_missing_reason()));
+                continue;
             }
+            planned_writes.push(PlannedRepoWrite::Confirm {
+                repository_id: repository.repository_id.clone(),
+                etag: fetch.etag,
+            });
+            refreshed += 1;
+            coverages.push(refreshed_coverage(repository, now));
             continue;
         }
 
         match fetch.snapshot {
             Some(snapshot) if snapshot.repository_id == repository.repository_id => {
-                store
-                    .save_snapshot(
-                        &snapshot,
-                        &repository.installation_id,
-                        fetch.etag.as_deref(),
-                        now,
-                    )
-                    .await?;
+                planned_writes.push(PlannedRepoWrite::Snapshot {
+                    snapshot: Box::new(snapshot),
+                    installation_id: repository.installation_id.clone(),
+                    etag: fetch.etag,
+                });
                 refreshed += 1;
                 coverages.push(refreshed_coverage(repository, now));
             }
@@ -415,19 +455,56 @@ pub async fn sync_selected_github_repos(
         error,
         coverage: coverages,
     };
-    let repository = SourceRepository::new(database.pool());
-    repository.insert_sync(&sync).await?;
-    if refreshed > 0 {
-        repository
-            .record_health(
-                GITHUB_SOURCE_ID,
-                SourceHealthStatus::Available,
-                None,
-                now,
-                now,
-            )
-            .await?;
+
+    let mut transaction = database.pool().begin().await?;
+    for write in &planned_writes {
+        match write {
+            PlannedRepoWrite::Snapshot {
+                snapshot,
+                installation_id,
+                etag,
+            } => {
+                save_snapshot_in(
+                    &mut transaction,
+                    snapshot.as_ref(),
+                    installation_id,
+                    etag.as_deref(),
+                    now,
+                )
+                .await?;
+            }
+            PlannedRepoWrite::Confirm {
+                repository_id,
+                etag,
+            } => {
+                if !mark_confirmed_in(&mut transaction, repository_id, etag.as_deref(), now).await?
+                {
+                    // The snapshot vanished between the prefetch and this
+                    // write. Abort and roll back the whole batch.
+                    return Err(ProjectError::new(
+                        "github-repo-snapshot-missing",
+                        snapshot_missing_reason().message,
+                    ));
+                }
+            }
+        }
     }
+    insert_sync_in(&mut transaction, &sync).await?;
+    if refreshed > 0 && !unauthorized {
+        // `handle_api_unauthorized` already set PERMISSION_DENIED for this
+        // batch; never overwrite it with AVAILABLE just because an earlier
+        // repository refreshed before the 401.
+        record_health_in(
+            &mut transaction,
+            GITHUB_SOURCE_ID,
+            SourceHealthStatus::Available,
+            None,
+            now,
+            now,
+        )
+        .await?;
+    }
+    transaction.commit().await?;
 
     if unauthorized {
         return Err(ProjectError::new(
