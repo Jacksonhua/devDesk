@@ -11,17 +11,19 @@
 //! A failed or partial page never overwrites its previous snapshot, ETag or
 //! confirmation. Only a 401 (via the existing auth state machine) changes
 //! SourceHealth to PERMISSION_DENIED; other failures are SyncResult/coverage
-//! only. No ActivityEvent is written here (0030 owns semantic Issue events).
+//! only. Semantic GitHub Issue ActivityEvents are derived from persisted
+//! snapshot state/title changes and committed in the same transaction.
 //! Pull Requests returned by the issues endpoint are filtered out by the API
 //! client and never enter `github_issues`; `github_pull_requests` is untouched.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 use serde::Serialize;
 
 use crate::database::Database;
 use crate::domain::ProjectError;
+use crate::github_activity::{self, NewGitHubActivityEvent};
 use crate::github_auth::GitHubAuthService;
 use crate::github_issue_api::{
     GitHubIssueApi, GitHubIssueFetchError, GitHubIssueFetchErrorKind, GitHubIssuePageFetch,
@@ -398,8 +400,25 @@ pub async fn sync_selected_github_issues(
     let access_token = auth.ensure_access_token(now).await?;
     let store = GitHubIssueStore::new(database.pool());
     let max_pages = policy.max_pages.max(1);
+    // Existing snapshots are fixed for the whole read-only prefetch: every
+    // external Issue is compared against the state from before this batch, and
+    // derived at most once even if a malformed response repeats an item.
+    let existing: HashMap<(String, String), GitHubIssueRecord> = store
+        .list_with_repository()
+        .await?
+        .into_iter()
+        .map(|(record, _)| {
+            (
+                (record.repository_id.clone(), record.issue_id.clone()),
+                record,
+            )
+        })
+        .collect();
     let mut coverages: Vec<NewCoverage> = Vec::new();
     let mut planned_writes: Vec<PlannedPageWrite> = Vec::new();
+    let mut planned_events: Vec<NewGitHubActivityEvent> = Vec::new();
+    let mut planned_event_keys: HashSet<String> = HashSet::new();
+    let mut derived_issues: HashSet<(String, String)> = HashSet::new();
     let mut completed: Vec<CompletedRepository> = Vec::new();
     let mut unauthorized = false;
 
@@ -501,6 +520,27 @@ pub async fn sync_selected_github_issues(
             }
             let has_next = fetch.has_next;
             coverages.push(refreshed_page_coverage(repository, page, now));
+            // Derive from the old snapshot before the items are moved into the
+            // planned page write. Only a 200 page carries new observations;
+            // 304 and failure branches never derive.
+            for item in &fetch.items {
+                let key = (repository.repository_id.clone(), item.issue_id.clone());
+                if !derived_issues.insert(key.clone()) {
+                    continue;
+                }
+                let events = github_activity::derive_issue_events(
+                    existing.get(&key),
+                    item,
+                    &repository.repository_id,
+                    &repository.full_name,
+                    now,
+                );
+                for event in events {
+                    if planned_event_keys.insert(event.dedupe_key.clone()) {
+                        planned_events.push(event);
+                    }
+                }
+            }
             planned_writes.push(PlannedPageWrite::Snapshot {
                 repository_id: repository.repository_id.clone(),
                 page,
@@ -623,6 +663,7 @@ pub async fn sync_selected_github_issues(
         )
         .await?;
     }
+    github_activity::insert_events_in(&mut transaction, &planned_events, now).await?;
     if refreshed_pages > 0 && !unauthorized {
         // `handle_api_unauthorized` already set PERMISSION_DENIED for this
         // batch; never overwrite it with AVAILABLE just because an earlier

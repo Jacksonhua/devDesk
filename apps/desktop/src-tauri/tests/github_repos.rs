@@ -2177,15 +2177,15 @@ async fn migration_0009_adds_only_github_repos_with_stable_identity_schema() {
     let app_data = tempdir().unwrap();
     let database = initialize_database(app_data.path()).await.unwrap();
     let health = inspect_health(&database).await.unwrap();
-    assert_eq!(health.migration_version, 12);
-    assert_eq!(health.migrations.len(), 12);
+    assert_eq!(health.migration_version, 13);
+    assert_eq!(health.migrations.len(), 13);
     assert_eq!(
         health
             .migrations
             .iter()
             .map(|migration| migration.version)
             .collect::<Vec<_>>(),
-        vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+        vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
     );
     assert!(health.migrations.iter().all(|migration| migration.success));
 
@@ -2204,6 +2204,7 @@ async fn migration_0009_adds_only_github_repos_with_stable_identity_schema() {
             "github_connection",
             "github_issue_pages",
             "github_issues",
+            "github_pull_request_baselines",
             "github_pull_request_pages",
             "github_pull_requests",
             "github_repos",

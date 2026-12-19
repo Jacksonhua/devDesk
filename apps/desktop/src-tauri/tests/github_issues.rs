@@ -11,9 +11,11 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::Mutex;
 
 use async_trait::async_trait;
+use devdesk_lib::activity_repository::ActivityRepository;
 use devdesk_lib::application::inspect_health;
 use devdesk_lib::credential_store::MemoryCredentialStore;
 use devdesk_lib::database::{initialize_database, Database};
+use devdesk_lib::domain::ActivityEvent;
 use devdesk_lib::github_auth::{
     DeviceFlowRegistry, GitHubAuthService, GitHubAuthTransport, GitHubConnectionState,
     GitHubTransportError, OAuthPayload,
@@ -431,6 +433,13 @@ async fn connect_account(harness: &Harness, start: i64) {
 async fn count(harness: &Harness, table: &str) -> i64 {
     sqlx::query_scalar(&format!("SELECT COUNT(*) FROM {table}"))
         .fetch_one(harness.database.pool())
+        .await
+        .unwrap()
+}
+
+async fn activities(harness: &Harness) -> Vec<ActivityEvent> {
+    ActivityRepository::new(harness.database.pool())
+        .list_visible_events()
         .await
         .unwrap()
 }
@@ -2166,7 +2175,18 @@ async fn bounded_retries_for_transient_errors_only() {
     assert_eq!(outcome.refreshed_pages, 1);
     assert_eq!(h.record("1001", "91").await.title, "Second");
     assert_eq!(count(&h, "github_issues").await, 1);
-    assert_eq!(count(&h, "activity_events").await, 0);
+    // The retry saved the snapshot once, and that existing Issue's title change
+    // is now one evidence-backed "detected" update (no strict source time).
+    let events = activities(&h).await;
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].event_type, "GITHUB_ISSUE_UPDATED");
+    assert_eq!(events[0].occurred_at, None);
+    assert_eq!(events[0].time_source, None);
+    assert_eq!(events[0].collected_at, T0 + 30_000);
+    assert_eq!(events[0].title, "Issue acme/alpha #1 已更新：Second");
+    let payload: serde_json::Value =
+        serde_json::from_str(events[0].payload_json.as_deref().unwrap()).unwrap();
+    assert_eq!(payload["changed"], serde_json::json!(["title"]));
 
     // max_attempts=0 still performs exactly one attempt.
     let calls_before = h.api.call_count();
@@ -2683,7 +2703,8 @@ async fn same_issue_number_in_two_repositories_is_not_collapsed() {
     assert_eq!(got.repository_full_name, "new-org/renamed-alpha");
 
     // PR rows and PR page cursors are byte-for-byte unchanged by Issue sync
-    // (count and every field); Issue sync writes no ActivityEvent either.
+    // (count and every field); this unchanged first-import scenario emits no
+    // ActivityEvent either.
     assert_eq!(count(&h, "activity_events").await, 0);
     assert_eq!(count(&h, "github_issues").await, 2);
     assert_eq!(count(&h, "github_issue_pages").await, 2);
@@ -3736,19 +3757,21 @@ async fn migration_0011_adds_github_issue_tables_and_current_schema_version() {
     let app_data = tempdir().unwrap();
     let database = initialize_database(app_data.path()).await.unwrap();
     let health = inspect_health(&database).await.unwrap();
-    assert_eq!(health.migration_version, 12);
-    assert_eq!(health.migrations.len(), 12);
+    assert_eq!(health.migration_version, 13);
+    assert_eq!(health.migrations.len(), 13);
     assert_eq!(
         health
             .migrations
             .iter()
             .map(|migration| migration.version)
             .collect::<Vec<_>>(),
-        vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+        vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
     );
     assert!(health.migrations.iter().all(|migration| migration.success));
     assert_eq!(health.migrations[9].version, 10);
     assert_eq!(health.migrations[10].version, 11);
+    assert_eq!(health.migrations[11].version, 12);
+    assert_eq!(health.migrations[12].version, 13);
 
     let mut tables: Vec<String> = sqlx::query_scalar(
         "SELECT name FROM sqlite_master WHERE type = 'table' \
@@ -3768,12 +3791,13 @@ async fn migration_0011_adds_github_issue_tables_and_current_schema_version() {
             "github_connection",
             "github_issue_pages",
             "github_issues",
+            "github_pull_request_baselines",
             "github_pull_request_pages",
             "github_pull_requests",
             "github_repos",
             "github_sync_repositories",
         ],
-        "0029 adds the two Issue tables; no Review/Branch table"
+        "0029 adds the two Issue tables and 0030 adds the PR enumeration baseline; no Review/Branch table"
     );
 
     let pr_columns: Vec<(String, String, i64, i64)> = sqlx::query_as(
@@ -3892,4 +3916,419 @@ async fn migration_0011_adds_github_issue_tables_and_current_schema_version() {
                 .unwrap();
         assert!(index_sql.is_some(), "missing index {index}");
     }
+}
+
+// 0030 — GitHub Issue semantic-time Activity.
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn issue_events_require_known_rows_and_only_pure_close_uses_closed_at() {
+    let h = Harness::connected().await;
+    h.add_repo("1001", "acme", "alpha", T0 + 2_000).await;
+    let now1 = T0 + 10_000;
+    h.api.queue(
+        "acme",
+        "alpha",
+        ok_page(
+            vec![
+                issue("751", 1, "One", GitHubIssueState::Open),
+                issue("752", 2, "Two", GitHubIssueState::Open),
+            ],
+            Some("etag-1"),
+            false,
+        ),
+    );
+    h.sync(now1, &default_policy()).await.unwrap();
+    assert!(
+        activities(&h).await.is_empty(),
+        "first discovery is only a snapshot baseline (there is no ISSUE_OPENED)"
+    );
+
+    // updated_at/html_url/author/closed_at alone are not visible state changes.
+    let now2 = T0 + 20_000;
+    let mut noisy_one = issue("751", 1, "One", GitHubIssueState::Open);
+    noisy_one.source_updated_at = Some(9_999_999);
+    noisy_one.html_url = "https://github.com/acme/alpha/issues/1?noise=1".to_string();
+    noisy_one.author_login = Some("someone-else".to_string());
+    noisy_one.closed_at = Some(123);
+    let mut noisy_two = issue("752", 2, "Two", GitHubIssueState::Open);
+    noisy_two.source_updated_at = Some(9_999_999);
+    noisy_two.html_url = "https://github.com/acme/alpha/issues/2?noise=1".to_string();
+    noisy_two.closed_at = Some(123);
+    h.api.queue(
+        "acme",
+        "alpha",
+        ok_page(vec![noisy_one, noisy_two], Some("etag-2"), false),
+    );
+    h.sync(now2, &default_policy()).await.unwrap();
+    assert!(
+        activities(&h).await.is_empty(),
+        "updated_at and other non-semantic metadata never create Issue activity"
+    );
+
+    // Title change on an existing row: detected only, never timed by updated_at.
+    let now3 = T0 + 30_000;
+    let mut retitled = issue("751", 1, "One changed", GitHubIssueState::Open);
+    retitled.source_updated_at = Some(1_234_567);
+    h.api.queue(
+        "acme",
+        "alpha",
+        ok_page(
+            vec![retitled, issue("752", 2, "Two", GitHubIssueState::Open)],
+            Some("etag-3"),
+            false,
+        ),
+    );
+    h.sync(now3, &default_policy()).await.unwrap();
+    let events = activities(&h).await;
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].source_type, "GITHUB");
+    assert_eq!(events[0].project_id, None);
+    assert!(!events[0].is_backfilled);
+    assert_eq!(events[0].source_id, "github:issue:1001:751");
+    assert_eq!(events[0].event_type, "GITHUB_ISSUE_UPDATED");
+    assert_eq!(events[0].occurred_at, None);
+    assert_eq!(events[0].time_source, None);
+    assert_eq!(events[0].collected_at, now3);
+    assert_eq!(events[0].title, "Issue acme/alpha #1 已更新：One changed");
+    assert!(events[0]
+        .description
+        .as_deref()
+        .unwrap()
+        .contains("发生时间未知，仅检测到"));
+    assert!(events[0]
+        .dedupe_key
+        .as_deref()
+        .unwrap()
+        .starts_with("github:issue:1001:751:updated:"));
+    let payload: serde_json::Value =
+        serde_json::from_str(events[0].payload_json.as_deref().unwrap()).unwrap();
+    assert_eq!(payload["repositoryId"], "1001");
+    assert_eq!(payload["repositoryFullName"], "acme/alpha");
+    assert_eq!(payload["number"], 1);
+    assert_eq!(payload["issueId"], "751");
+    assert_eq!(payload["previousState"], "OPEN");
+    assert_eq!(payload["state"], "OPEN");
+    assert_eq!(payload["changed"], serde_json::json!(["title"]));
+
+    // Pure OPEN -> CLOSED uses closed_at and the closed dedupe key.
+    let now4 = T0 + 40_000;
+    let closed_at = 1_700_200_000_000;
+    let closed = issue("751", 1, "One changed", GitHubIssueState::Closed);
+    assert_eq!(closed.closed_at, Some(closed_at));
+    h.api.queue(
+        "acme",
+        "alpha",
+        ok_page(
+            vec![closed, issue("752", 2, "Two", GitHubIssueState::Open)],
+            Some("etag-4"),
+            false,
+        ),
+    );
+    h.sync(now4, &default_policy()).await.unwrap();
+    let events = activities(&h).await;
+    assert_eq!(events.len(), 2);
+    let closed_event = events
+        .iter()
+        .find(|event| event.collected_at == now4)
+        .unwrap();
+    assert_eq!(closed_event.event_type, "GITHUB_ISSUE_UPDATED");
+    assert_eq!(closed_event.occurred_at, Some(closed_at));
+    assert_eq!(
+        closed_event.time_source.as_deref(),
+        Some("github_issue_closed_at")
+    );
+    assert_eq!(
+        closed_event.dedupe_key.as_deref(),
+        Some("github:issue:1001:751:closed:1700200000000")
+    );
+    let payload: serde_json::Value =
+        serde_json::from_str(closed_event.payload_json.as_deref().unwrap()).unwrap();
+    assert_eq!(payload["changed"], serde_json::json!(["state"]));
+    assert_eq!(payload["previousState"], "OPEN");
+    assert_eq!(payload["state"], "CLOSED");
+
+    // Reopen (CLOSED -> OPEN): no strict source time.
+    let now5 = T0 + 50_000;
+    h.api.queue(
+        "acme",
+        "alpha",
+        ok_page(
+            vec![
+                issue("751", 1, "One changed", GitHubIssueState::Open),
+                issue("752", 2, "Two", GitHubIssueState::Open),
+            ],
+            Some("etag-5"),
+            false,
+        ),
+    );
+    h.sync(now5, &default_policy()).await.unwrap();
+    let events = activities(&h).await;
+    assert_eq!(events.len(), 3);
+    let reopened = events
+        .iter()
+        .find(|event| event.collected_at == now5)
+        .unwrap();
+    assert_eq!(reopened.occurred_at, None);
+    assert_eq!(reopened.time_source, None);
+    let payload: serde_json::Value =
+        serde_json::from_str(reopened.payload_json.as_deref().unwrap()).unwrap();
+    assert_eq!(payload["changed"], serde_json::json!(["state"]));
+
+    // Title + close together: one event, occurred_at stays NULL.
+    let now6 = T0 + 60_000;
+    h.api.queue(
+        "acme",
+        "alpha",
+        ok_page(
+            vec![
+                issue("751", 1, "One final", GitHubIssueState::Closed),
+                issue("752", 2, "Two", GitHubIssueState::Open),
+            ],
+            Some("etag-6"),
+            false,
+        ),
+    );
+    h.sync(now6, &default_policy()).await.unwrap();
+    let events = activities(&h).await;
+    assert_eq!(events.len(), 4);
+    let mixed = events
+        .iter()
+        .find(|event| event.collected_at == now6)
+        .unwrap();
+    assert_eq!(mixed.occurred_at, None);
+    assert_eq!(mixed.time_source, None);
+    assert!(mixed
+        .description
+        .as_deref()
+        .unwrap()
+        .contains("发生时间未知，仅检测到"));
+    let payload: serde_json::Value =
+        serde_json::from_str(mixed.payload_json.as_deref().unwrap()).unwrap();
+    assert_eq!(payload["changed"], serde_json::json!(["state", "title"]));
+
+    // A brand-new Issue is only a baseline, never an ISSUE_UPDATED/OPENED.
+    let now7 = T0 + 70_000;
+    h.api.queue(
+        "acme",
+        "alpha",
+        ok_page(
+            vec![
+                issue("751", 1, "One final", GitHubIssueState::Closed),
+                issue("752", 2, "Two", GitHubIssueState::Open),
+                issue("753", 3, "Newcomer", GitHubIssueState::Open),
+            ],
+            Some("etag-7"),
+            false,
+        ),
+    );
+    h.sync(now7, &default_policy()).await.unwrap();
+    assert_eq!(h.record("1001", "753").await.title, "Newcomer");
+    assert_eq!(activities(&h).await.len(), 4);
+
+    // A repeat 200 of the same snapshots adds no duplicate.
+    let now8 = T0 + 80_000;
+    h.api.queue(
+        "acme",
+        "alpha",
+        ok_page(
+            vec![
+                issue("751", 1, "One final", GitHubIssueState::Closed),
+                issue("752", 2, "Two", GitHubIssueState::Open),
+                issue("753", 3, "Newcomer", GitHubIssueState::Open),
+            ],
+            Some("etag-8"),
+            false,
+        ),
+    );
+    h.sync(now8, &default_policy()).await.unwrap();
+    let events = activities(&h).await;
+    assert_eq!(events.len(), 4);
+    assert!(events
+        .iter()
+        .all(|event| event.event_type == "GITHUB_ISSUE_UPDATED"));
+
+    // Existing ActivityRepository order: known occurrence first, then unknown
+    // detections newest-first.
+    assert_eq!(events[0].occurred_at, Some(closed_at));
+    assert_eq!(events[1].collected_at, now6);
+    assert_eq!(events[2].collected_at, now5);
+    assert_eq!(events[3].collected_at, now3);
+    assert!(events[1..].iter().all(|event| event.occurred_at.is_none()));
+}
+
+#[tokio::test]
+async fn issue_partial_batch_commits_page_event_then_complete_adds_no_duplicate() {
+    let h = Harness::connected().await;
+    h.add_repo("1001", "acme", "alpha", T0 + 2_000).await;
+    let now1 = T0 + 10_000;
+    h.api.queue(
+        "acme",
+        "alpha",
+        ok_page(
+            vec![issue("951", 1, "Base", GitHubIssueState::Open)],
+            Some("etag-1"),
+            false,
+        ),
+    );
+    h.sync(now1, &default_policy()).await.unwrap();
+    assert!(activities(&h).await.is_empty());
+
+    let now2 = T0 + 20_000;
+    h.api.queue(
+        "acme",
+        "alpha",
+        ok_page(
+            vec![issue("951", 1, "Base2", GitHubIssueState::Open)],
+            Some("etag-2"),
+            true,
+        ),
+    );
+    h.api.queue(
+        "acme",
+        "alpha",
+        fetch_error(GitHubIssueFetchErrorKind::Server),
+    );
+    let partial = h.sync(now2, &policy_with(1, 50)).await.unwrap();
+    assert_eq!(partial.refreshed_pages, 1);
+    assert_eq!(partial.failed_pages, 1);
+    assert_eq!(
+        partial.view.latest_sync.unwrap().result,
+        SyncResult::Partial
+    );
+    let events = activities(&h).await;
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].event_type, "GITHUB_ISSUE_UPDATED");
+    assert_eq!(events[0].occurred_at, None);
+    assert_eq!(events[0].collected_at, now2);
+    assert_eq!(h.record("1001", "951").await.title, "Base2");
+    assert_eq!(h.page_states("1001").await.len(), 1);
+
+    let now3 = T0 + 30_000;
+    h.api.queue(
+        "acme",
+        "alpha",
+        ok_page(
+            vec![issue("951", 1, "Base2", GitHubIssueState::Open)],
+            Some("etag-3"),
+            true,
+        ),
+    );
+    h.api
+        .queue("acme", "alpha", ok_page(vec![], Some("etag-4"), false));
+    let complete = h.sync(now3, &default_policy()).await.unwrap();
+    assert_eq!(complete.failed_pages, 0);
+    assert_eq!(
+        complete.view.latest_sync.unwrap().result,
+        SyncResult::Succeeded
+    );
+    assert_eq!(activities(&h).await.len(), 1);
+    let states = h.page_states("1001").await;
+    assert_eq!(states.len(), 2);
+    assert_eq!(states[0].etag.as_deref(), Some("etag-3"));
+    assert_eq!(states[0].last_confirmed_at, now3);
+
+    // Disappearing an Issue is only a missing marker, never an activity; a 304
+    // confirmation does not derive anything either.
+    let now4 = T0 + 40_000;
+    h.api
+        .queue("acme", "alpha", ok_page(vec![], Some("etag-5"), false));
+    h.sync(now4, &default_policy()).await.unwrap();
+    assert_eq!(h.record("1001", "951").await.missing_at, Some(now4));
+    assert_eq!(activities(&h).await.len(), 1);
+    assert_eq!(count(&h, "github_pull_request_baselines").await, 0);
+}
+
+#[tokio::test]
+async fn issue_activity_insert_failure_rolls_back_snapshot_page_state_and_sync_then_retry_succeeds()
+{
+    let h = Harness::connected().await;
+    h.add_repo("1001", "acme", "alpha", T0 + 2_000).await;
+    let now1 = T0 + 10_000;
+    h.api.queue(
+        "acme",
+        "alpha",
+        ok_page(
+            vec![issue("961", 1, "Before", GitHubIssueState::Open)],
+            Some("etag-1"),
+            false,
+        ),
+    );
+    h.sync(now1, &default_policy()).await.unwrap();
+    assert!(activities(&h).await.is_empty());
+    let before_record = h.record("1001", "961").await;
+    let before_page = h.page_states("1001").await;
+    let sync_records_before = github_sync_record_count(&h).await;
+    let coverage_before = github_coverage_count(&h).await;
+
+    sqlx::query(
+        "CREATE TRIGGER fail_github_issue_activity_insert \
+         BEFORE INSERT ON activity_events \
+         WHEN NEW.source_type = 'GITHUB' \
+         BEGIN SELECT RAISE(ABORT, 'injected issue activity failure'); END",
+    )
+    .execute(h.database.pool())
+    .await
+    .unwrap();
+
+    let now2 = T0 + 20_000;
+    h.api.queue(
+        "acme",
+        "alpha",
+        ok_page(
+            vec![issue("961", 1, "After", GitHubIssueState::Open)],
+            Some("etag-2"),
+            false,
+        ),
+    );
+    let error = h.sync(now2, &default_policy()).await.unwrap_err();
+    assert_eq!(error.code, "database-error");
+    assert!(!error.message.contains("injected issue activity failure"));
+    assert!(!error.message.contains(ACCESS));
+
+    assert_eq!(h.record("1001", "961").await, before_record);
+    assert_eq!(h.page_states("1001").await, before_page);
+    assert!(activities(&h).await.is_empty());
+    assert_eq!(github_sync_record_count(&h).await, sync_records_before);
+    assert_eq!(github_coverage_count(&h).await, coverage_before);
+
+    sqlx::query("DROP TRIGGER fail_github_issue_activity_insert")
+        .execute(h.database.pool())
+        .await
+        .unwrap();
+
+    let now3 = T0 + 30_000;
+    h.api.queue(
+        "acme",
+        "alpha",
+        ok_page(
+            vec![issue("961", 1, "After", GitHubIssueState::Open)],
+            Some("etag-2"),
+            false,
+        ),
+    );
+    h.sync(now3, &default_policy()).await.unwrap();
+    assert_eq!(h.record("1001", "961").await.title, "After");
+    let events = activities(&h).await;
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].event_type, "GITHUB_ISSUE_UPDATED");
+    assert_eq!(events[0].occurred_at, None);
+    assert_eq!(events[0].collected_at, now3);
+    assert_eq!(github_sync_record_count(&h).await, sync_records_before + 1);
+    assert_eq!(github_coverage_count(&h).await, coverage_before + 1);
+
+    // Repeating the same snapshot adds no duplicate event.
+    let now4 = T0 + 40_000;
+    h.api.queue(
+        "acme",
+        "alpha",
+        ok_page(
+            vec![issue("961", 1, "After", GitHubIssueState::Open)],
+            Some("etag-3"),
+            false,
+        ),
+    );
+    h.sync(now4, &default_policy()).await.unwrap();
+    assert_eq!(activities(&h).await.len(), 1);
+    assert_eq!(count(&h, "github_pull_request_baselines").await, 0);
 }
