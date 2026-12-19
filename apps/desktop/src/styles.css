@@ -586,6 +586,35 @@ textarea:focus { border-color: var(--primary); }
   .task-form-optional-grid { grid-template-columns: minmax(0, 1fr); }
   .task-form-date .ghost-button { min-height: 38px; font-size: 12px; }
 }
+/* 0008 — reversible soft delete confirmation and the explicit deleted-Task restore panel.
+   Layout only; every color, surface, badge and button comes from the existing tokens and
+   shared ui.tsx components. No destructive/hard-delete control exists. */
+.tasks-page .ui-page-actions { flex-wrap: wrap; }
+.task-lifecycle-dialog { display: flex; flex-direction: column; gap: 12px; }
+.task-lifecycle-dialog p { margin: 0; }
+.task-lifecycle-dialog strong { color: var(--ink); font-weight: 500; overflow-wrap: anywhere; }
+.task-lifecycle-pending { color: var(--ink-subtle); font-size: 12px; line-height: 1.6; }
+.task-deleted-panel { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.task-deleted-panel .ui-state-panel { margin-top: 0; }
+.task-deleted-note, .task-deleted-order { margin: 0; color: var(--ink-subtle); font-size: 12px; line-height: 1.7; overflow-wrap: anywhere; }
+.task-deleted-order { color: var(--ink-tertiary); font-family: var(--mono); font-size: 10px; }
+.task-deleted-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.task-deleted-list > li { min-width: 0; }
+.task-deleted-item { display: flex; flex-direction: column; gap: 8px; min-width: 0; border: 1px solid var(--hairline-strong); border-radius: 10px; background: var(--surface-2); padding: 14px; }
+.task-deleted-item-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 6px 10px; min-width: 0; }
+.task-deleted-item-head h3 { margin: 0; min-width: 0; color: var(--ink); font-size: 14px; font-weight: 500; line-height: 1.4; overflow-wrap: anywhere; }
+.task-deleted-item .ui-badge { max-width: 100%; flex-wrap: wrap; white-space: normal; }
+.task-deleted-description { margin: 0; color: var(--ink-subtle); font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; white-space: pre-wrap; }
+.task-deleted-time { margin: 0; color: var(--ink-subtle); font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
+.task-deleted-time time { color: var(--ink-muted); font-family: var(--mono); font-size: 10px; }
+.task-deleted-item .form-message { margin: 0; }
+.task-deleted-item-actions { display: flex; justify-content: flex-end; }
+.task-deleted-item-actions .quiet-button { min-height: 32px; }
+@media (max-width: 560px) {
+  .tasks-page .ui-page-actions { width: 100%; flex-direction: column; align-items: stretch; }
+  .tasks-page .ui-page-actions > button { width: 100%; }
+  .task-deleted-item-actions .quiet-button { width: 100%; min-height: 38px; }
+}
 
 /* 0026 — synced GitHub repositories: list, source diagnostics summary and stable-identity detail.
    Layout only; colors, surfaces, buttons, badges and state panels reuse the shared tokens. */
