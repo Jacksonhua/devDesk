@@ -1,7 +1,7 @@
 ---
 id: 37
 title: "DevDesk 应用导航壳与共用 UI 基座"
-milestone: M1
+milestone: M0
 type: AFK
 label: ready-for-agent
 status: open
