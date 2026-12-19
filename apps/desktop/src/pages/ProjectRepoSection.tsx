@@ -259,14 +259,20 @@ export function ProjectRepoAssociations({
   const [focusMatchRepoId, setFocusMatchRepoId] = useState<string | null>(null);
   const matchesRequestRef = useRef(0);
   // `mutationEpochRef` invalidates earlier in-flight mutations when a newer mutation starts
-  // (or the project run changes); `dataEpochRef` invalidates older reads when newer
-  // Project/matches state is committed. A failed mutation never invalidates a healthy read.
+  // (or the project run changes); `dataEpochRef` records committed Project/matches state so
+  // reads started before a newer commit cannot overwrite it. `matchesRequestRef` is the one
+  // latest-started read generation shared by loadMatches and recovery reads: a read started
+  // earlier can never commit after a newer read starts. Completion-time epochs never order
+  // read-vs-read. A failed mutation never invalidates a healthy read.
   const mutationEpochRef = useRef(0);
   const dataEpochRef = useRef(0);
   const projectRunRef = useRef(0);
   const mutationInFlightRef = useRef(0);
   const matchActionTokenRef = useRef<ProjectMutationTicket | null>(null);
-  const resyncRequestedRef = useRef<string | null>(null);
+  // Project id for which a fresh getProject + matches recovery read is still needed. It stays
+  // set while a recovery read is in flight and until a recovery read actually commits, so a
+  // newer mutation invalidating an in-flight recovery cannot cancel recovery permanently.
+  const resyncNeededRef = useRef<string | null>(null);
   const resyncInFlightRef = useRef(false);
   const projectIdRef = useRef(project.id);
   projectIdRef.current = project.id;
@@ -276,6 +282,7 @@ export function ProjectRepoAssociations({
     return (
       mountedRef.current &&
       projectRunRef.current === ticket.run &&
+      projectIdRef.current === ticket.projectId &&
       mutationEpochRef.current === ticket.epoch
     );
   }
@@ -296,55 +303,68 @@ export function ProjectRepoAssociations({
   function requestResync(ticket: ProjectMutationTicket) {
     if (!mountedRef.current) return;
     if (projectIdRef.current !== ticket.projectId) return;
-    resyncRequestedRef.current = ticket.projectId;
+    resyncNeededRef.current = ticket.projectId;
     void flushResync();
   }
 
   async function flushResync() {
     if (!mountedRef.current || resyncInFlightRef.current) return;
     if (mutationInFlightRef.current > 0) return;
-    const requestedProjectId = resyncRequestedRef.current;
+    const requestedProjectId = resyncNeededRef.current;
     if (requestedProjectId === null) return;
-    resyncRequestedRef.current = null;
     if (projectIdRef.current !== requestedProjectId) return;
     const run = projectRunRef.current;
     const mutationEpoch = mutationEpochRef.current;
     const dataEpoch = dataEpochRef.current;
+    const request = ++matchesRequestRef.current;
     resyncInFlightRef.current = true;
+    setMatchesLoading(true);
+    setMatchesError(null);
+    setMatches(null);
+    let retry = false;
     try {
       const [freshProject, freshMatches] = await Promise.all([
         api.getProject(requestedProjectId),
         api.listProjectRepoGithubMatches(requestedProjectId),
       ]);
-      if (
-        !mountedRef.current ||
-        projectRunRef.current !== run ||
-        mutationEpochRef.current !== mutationEpoch ||
-        dataEpochRef.current !== dataEpoch
-      ) {
+      const stillCurrent =
+        mountedRef.current &&
+        projectRunRef.current === run &&
+        projectIdRef.current === requestedProjectId &&
+        mutationEpochRef.current === mutationEpoch &&
+        dataEpochRef.current === dataEpoch &&
+        request === matchesRequestRef.current;
+      if (!stillCurrent) {
+        // A newer read or a newer mutation/run superseded this recovery. Keep the recovery
+        // need and reissue it when allowed; flushResync waits for in-flight mutations.
+        retry = true;
         return;
       }
-      dataEpochRef.current += 1;
+      resyncNeededRef.current = null;
       onProjectUpdated(freshProject);
       setMatches(freshMatches);
       setMatchesLoading(false);
       setMatchesError(null);
     } catch (resyncError) {
-      if (
-        !mountedRef.current ||
-        projectRunRef.current !== run ||
-        mutationEpochRef.current !== mutationEpoch ||
-        dataEpochRef.current !== dataEpoch
-      ) {
+      const stillCurrent =
+        mountedRef.current &&
+        projectRunRef.current === run &&
+        projectIdRef.current === requestedProjectId &&
+        mutationEpochRef.current === mutationEpoch &&
+        dataEpochRef.current === dataEpoch &&
+        request === matchesRequestRef.current;
+      if (!stillCurrent) {
+        retry = true;
         return;
       }
-      dataEpochRef.current += 1;
+      // Keep resyncNeededRef set: the retry button must repeat BOTH reads so the Project prop
+      // does not remain stale. A failed read is not auto-retried (persistent errors would loop).
       setMatches(null);
       setMatchesLoading(false);
       setMatchesError(errorMessage(resyncError));
     } finally {
       resyncInFlightRef.current = false;
-      if (mountedRef.current && resyncRequestedRef.current !== null) {
+      if (retry && mountedRef.current && resyncNeededRef.current !== null) {
         void flushResync();
       }
     }
@@ -357,7 +377,8 @@ export function ProjectRepoAssociations({
   async function loadMatches() {
     const request = ++matchesRequestRef.current;
     const run = projectRunRef.current;
-    const epoch = dataEpochRef.current;
+    const dataEpoch = dataEpochRef.current;
+    const loadProjectId = project.id;
     setMatchesLoading(true);
     setMatchesError(null);
     setMatchActionError(null);
@@ -367,32 +388,41 @@ export function ProjectRepoAssociations({
       if (
         !mountedRef.current ||
         projectRunRef.current !== run ||
-        dataEpochRef.current !== epoch ||
+        projectIdRef.current !== loadProjectId ||
+        dataEpochRef.current !== dataEpoch ||
         request !== matchesRequestRef.current
       ) {
         return;
       }
-      dataEpochRef.current += 1;
       setMatches(loaded);
     } catch (loadError) {
       if (
         !mountedRef.current ||
         projectRunRef.current !== run ||
-        dataEpochRef.current !== epoch ||
+        projectIdRef.current !== loadProjectId ||
+        dataEpochRef.current !== dataEpoch ||
         request !== matchesRequestRef.current
       ) {
         return;
       }
-      dataEpochRef.current += 1;
       setMatchesError(errorMessage(loadError));
     } finally {
       if (
         mountedRef.current &&
         projectRunRef.current === run &&
+        projectIdRef.current === loadProjectId &&
         request === matchesRequestRef.current
       ) {
         setMatchesLoading(false);
       }
+    }
+  }
+
+  function retryMatchesRead() {
+    if (resyncNeededRef.current === projectIdRef.current) {
+      void flushResync();
+    } else {
+      void loadMatches();
     }
   }
 
@@ -403,7 +433,7 @@ export function ProjectRepoAssociations({
     dataEpochRef.current += 1;
     matchesRequestRef.current += 1;
     matchActionTokenRef.current = null;
-    resyncRequestedRef.current = null;
+    resyncNeededRef.current = null;
     setPendingMatch(null);
     setMatchActionError(null);
     setFocusMatchRepoId(null);
@@ -415,7 +445,7 @@ export function ProjectRepoAssociations({
       dataEpochRef.current += 1;
       matchesRequestRef.current += 1;
       matchActionTokenRef.current = null;
-      resyncRequestedRef.current = null;
+      resyncNeededRef.current = null;
     };
     // Reload only when the Project identity changes; `api` is the fixed IPC boundary.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -603,7 +633,7 @@ export function ProjectRepoAssociations({
                 variant="ghost"
                 disabled={matchesLoading}
                 onClick={() => {
-                  void loadMatches();
+                  retryMatchesRead();
                 }}
               >
                 重试加载 GitHub 匹配
