@@ -4,8 +4,9 @@ title: Source 健康、同步结果、覆盖与鲜度
 milestone: M1
 type: AFK
 label: ready-for-agent
-status: open
+status: in_progress
 blocked_by: [3]
+started_at: 2026-12-19T05:42:57.531Z
 ---
 
 # 0011 — Source 健康、同步结果、覆盖与鲜度
