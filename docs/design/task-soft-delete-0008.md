@@ -2,6 +2,8 @@
 
 0008 在 0006／0007 的 Task 看板上交付可撤销的逻辑删除：Task 从默认看板与计数隐藏，仍保留在 SQLite 中；用户可从「已删除 Task…」面板找回并恢复原 Task（同一 UUID、原状态、归属、优先级、日期、完成时间与排序位置）。删除／恢复各自与一条内部 `TASK_DELETED`／`TASK_RESTORED` 事件在同一事务提交；原有 Activity 历史不被修改，默认 Activity 读取在 Task 删除期间隐藏其全部 `TASK_*` 事件，恢复后原样可见。依据为 [PRD Tasks / Activity](../../DevDesk_Documentation/product/PRD.md)、[DATA_MODEL §2.6 / §2.9 / §5](../../DevDesk_Documentation/architecture/DATA_MODEL.md)、[ADR-0017](../../DevDesk_Documentation/adr/0017-task-lifecycle-and-atomic-activity.md)、[ADR-0008](../../DevDesk_Documentation/adr/0008-evidence-backed-activity.md)、[ADR-0020](../../DevDesk_Documentation/adr/0020-task-due-date-is-calendar-date.md) 与 [0009（只读边界）](../../issues/0009-task-activity-timeline.md)。
 
+> 0009 后记：本文件记录 0008 当时“只有 Activity 读取边界、尚无 Activity UI／IPC”的状态。0009 已交付只读 `/activity` 页面与 `list_activity_events` 命令，直接复用 §5 的 `list_visible_activity_events`（未复制／放宽可见性谓词）；当前时间线、范围与未知发生时间行为见 [task-activity-timeline-0009.md](task-activity-timeline-0009.md)。
+
 ## 1. 范围与非目标
 
 交付：
