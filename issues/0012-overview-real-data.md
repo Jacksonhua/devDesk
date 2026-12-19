@@ -21,7 +21,7 @@ Dashboard／Overview 作为信息入口，从真实本地数据汇总：需要�
 - [x] 今日 Task 与状态分布来自事实源，逻辑删除 Task 不被计入；无 Task／无活动时有可行动的空状态。
 - [x] 最近活动来自 0009／0010 的真实时间线，保留发生／检测区分，不把旧回填显示成刚刚发生，也不重复计数。
 - [x] 未接入 Agent／GitHub 时显示诚实的未连接／空状态，不创建假 Session、假 PR、假 Needs Attention 或占位指标。
-- [ ] 后续 Task／活动变更和手动同步会反映到 Overview；界面 Loading／Error 不覆盖已有真实数据成误导性默认值。
+- [x] 后续 Task／活动变更和手动同步会反映到 Overview；界面 Loading／Error 不覆盖已有真实数据成误导性默认值。
 - [ ] 信息密度克制，优先待关注与最近变化，不堆砌无意义统计卡；Needs Attention 容器留给 0013 接入。
 - [ ] 查询经 Application Service／Repository，不让 React 直读 SQLite；对排序和聚合有测试。
 
