@@ -1,6 +1,6 @@
-# DevDesk Desktop — 应用壳、Windows 安装包、脱敏诊断、Projects 与 Task 看板（0001 + 0002 + 0037 + 0003 + 0038 + 0004 + 0005 + 0011 + 0006）
+# DevDesk Desktop — 应用壳、Windows 安装包、脱敏诊断、Projects 与 Task 看板（0001 + 0002 + 0037 + 0003 + 0038 + 0004 + 0005 + 0011 + 0006 + 0007）
 
-这是 DevDesk 的桌面应用：Tauri 2 + React + TypeScript + Rust + SQLx/SQLite。0001 提供数据库基础与健康页；0037 建立应用导航壳、共享控件和真实未接入状态；0002 增加可安装的 Windows 包、结构化脱敏诊断日志和可重试的启动失败恢复界面；0003 把 `/projects` 占位页替换为“确认本地 Git 工作副本为 Project”的真实纵向切片（只读扫描、候选、显式确认、已确认项目列表与详情）；0038 增加原生目录选择器与扫描表单对齐；0004 在 Projects 上实现 ProjectPath 规范化身份、显式共享根、显式非 Git 根、可用性观察、归档／恢复与非破坏性移除关联；0005 在 Project 详情中把本地 Git 快照 remote 作为证据提出候选，由用户显式确认／修正／解除 ProjectRepo 关联（仅本地元数据，不做任何远程同步）；0011 在 Settings 中增加来源健康、同步结果、覆盖与鲜度面板（仅本地 SQLite 与只读 Git 观察）；0006 把 `/tasks` 占位页替换为真实的个人 Task 看板（创建、编辑、Project 归属、六状态自由流转与原子 `TASK_*` 活动事件）。Overview、Activity、Agents、GitHub 等业务逻辑仍属于各自切片，尚未实现。
+这是 DevDesk 的桌面应用：Tauri 2 + React + TypeScript + Rust + SQLx/SQLite。0001 提供数据库基础与健康页；0037 建立应用导航壳、共享控件和真实未接入状态；0002 增加可安装的 Windows 包、结构化脱敏诊断日志和可重试的启动失败恢复界面；0003 把 `/projects` 占位页替换为“确认本地 Git 工作副本为 Project”的真实纵向切片（只读扫描、候选、显式确认、已确认项目列表与详情）；0038 增加原生目录选择器与扫描表单对齐；0004 在 Projects 上实现 ProjectPath 规范化身份、显式共享根、显式非 Git 根、可用性观察、归档／恢复与非破坏性移除关联；0005 在 Project 详情中把本地 Git 快照 remote 作为证据提出候选，由用户显式确认／修正／解除 ProjectRepo 关联（仅本地元数据，不做任何远程同步）；0011 在 Settings 中增加来源健康、同步结果、覆盖与鲜度面板（仅本地 SQLite 与只读 Git 观察）；0006 把 `/tasks` 占位页替换为真实的个人 Task 看板（创建、编辑、Project 归属、六状态自由流转与原子 `TASK_*` 活动事件）；0007 为 Task 增加可空优先级、本机日历截止日期、设置／清空与确定性排序（无新 migration、无提醒或 Needs Attention）。Overview、Activity、Agents、GitHub 等业务逻辑仍属于各自切片，尚未实现。
 
 ## 前置环境
 
@@ -162,6 +162,8 @@ apps/desktop/src-tauri/target/release/bundle/nsis/DevDesk_0.1.0_x64-setup.exe
 
 ## Tasks：个人看板与原子 `TASK_*` 活动（0006）
 
+> 0007 后记：以下 0006 节保留当时切片范围与验收记录；优先级／截止日期的编辑、校验、显示与排序已由 0007 扩展，API 签名与排序以 [0007 节](#tasks优先级本机日历截止日期与稳定排序0007) 和 [task-priority-due-date-0007.md](../../docs/design/task-priority-due-date-0007.md) 为准。
+
 0006 的完整行为、schema、事件映射、测试与限制见 [docs/design/task-kanban-0006.md](../../docs/design/task-kanban-0006.md)。要点：
 
 - **UI 流程：** `/tasks` 由 `src/pages/TasksPage.tsx` 渲染真实看板（不再是占位页；其余 Overview／Activity／Agents／GitHub 仍诚实显示未接入）。六列固定顺序为 `BACKLOG / TODO / IN_PROGRESS / REVIEW / DONE / CANCELLED`，列头同时显示原始状态、中文标签与真实计数；卡片显示标题、描述、Project 名称或「未关联」、状态徽标，DONE 卡片显示「完成于」时间而 CANCELLED 不显示。每张卡片有带 Task 标题的可访问名称的状态 `SelectField`（`移动 Task「标题」`，六值、键盘可操作、不依赖拖拽或颜色），可任意状态互转；`新建 Task`／`编辑 Task` 弹窗用共享 `Modal`、`TextField`、`TextAreaField`、`SelectField`、`Button` 与既有 tokens。加载、空、读取错误（带重试）、写入 pending 禁用、错误 `role=alert` 与成功 `role=status` 都使用共享控件与真实状态；失败保留全部输入可重试，pending 中取消／Escape 不关闭弹窗。1280 宽为 6 列，≤1180px→3 列、≤860px→2 列、≤560px→1 列，不产生横向文档溢出；真实窗口走查由控制器合并后执行。
@@ -174,6 +176,18 @@ apps/desktop/src-tauri/target/release/bundle/nsis/DevDesk_0.1.0_x64-setup.exe
 - **隐私：** Task 标题／描述是允许的 Task 内容，只写数据库；Task 命令不调用 logger，不把标题、描述、Project 名称或原始 SQL 错误写日志；既有 `logging.rs` 脱敏规则与其它调用方未改。
 - **测试：** 新增 `src-tauri/tests/tasks.rs` 19 个真实临时 SQLite 集成测试（创建默认值与 DTO、Project 归属与校验、归档 Project、编辑／清空／no-op、全部 30 个有序状态对、重复流转 no-op、完成时间全生命周期、事件字段与历史快照、4 类触发器注入回滚、关闭／重开持久化、8 并发幂等、schema 约束／索引／表集合、v5 旧库升级到最新 v7 保留全部既有数据）；既有迁移版本／表集合断言更新到 7，保留边界断言与「scanner 不创建事件」改为行数为 0。合并 0024 后，表集合同时包含 `github_connection` 与 `activity_events`／`tasks`。新增 `src/Tasks.test.tsx` 12 个测试（加载、空、Task／Project 错误与重试、六列顺序、创建／编辑／清空归属、校验与失败保留草稿／重试、pending 禁止关闭、取消丢弃草稿、任意状态流转与完成视觉、重挂载后读取已持久化状态、归档 Project 标签）；`App.navigation.test.tsx` 增真实 `/tasks` 断言并缩减占位列表，其余 DesktopApi mock 补四方法。合并时 Task 测试为 93 前端；合并 0024 后组合套件全部通过。Rust 合并时 105 项，组合后全部通过。
 - **边界：** 不做 0007 的优先级／截止日期编辑与排序、0008 的逻辑删除／恢复、TaskLink（0020 起）、Activity 时间线／查询 API、通知、筛选／搜索／分页／拖拽；不修改 PRD／ADR。真实 Tauri／WebView2 窗口启动与 1280／500 宽度实机走查按约束留给控制器合并后执行。
+
+## Tasks：优先级、本机日历截止日期与稳定排序（0007）
+
+0007 的完整行为、校验规则、排序 tie-breaker、API、测试与限制见 [docs/design/task-priority-due-date-0007.md](../../docs/design/task-priority-due-date-0007.md)。要点：
+
+- **无新 migration：** 复用 `0007_tasks.sql`（SQLx version 7）中已预留的可空 `tasks.priority`（CHECK 四值）与 `tasks.due_date`（可空 TEXT）；未修改 0001–0008，没有 version 9；当前最新 schema 仍是 0025 已有的 version 8（`0008_github_sync_repositories.sql`，本切片未触碰 GitHub 逻辑）。
+- **优先级：** 创建／编辑弹窗原生 `select`（`未设置` + `LOW · 低` / `MEDIUM · 中` / `HIGH · 高` / `URGENT · 紧急`），默认并清空为 `null`（未设置，不是 LOW）；没有自定义优先级。服务端仅接受精确四个大写值或 null；其它值返回 `TaskError { code: "invalid-priority", message }` 且不写库；既有 DB CHECK 为第二道防线。
+- **本机日历日期：** 原生 `<input type="date">` +「清空日期」按钮；空值发送 `null`。服务端只接受 `YYYY-MM-DD` 的真实公历日期（ASCII 4 位年 0001–9999、2 位月／日，闰年规则，无时刻／时区／非规范格式），精确空串→NULL，不做 trim；非法值返回 `{ code: "invalid-due-date", message }`，不存部分更新。日期原样作为 TEXT 保存，卡片用 `<time dateTime="YYYY-MM-DD">YYYY-MM-DD</time>` 原样显示；不创建 `due_at`，不通过 `new Date('YYYY-MM-DD')`。不提供提醒、临近截止／逾期警示或剩余天数。
+- **确定性排序：** 优先级权重降序 `URGENT(4) > HIGH(3) > MEDIUM(2) > LOW(1) > 未设置(0)` → `due_date` 升序（未设置最后）→ `created_at` 升序 → `id` 升序。`TaskRepository::list_tasks` 的 SQL 与 `TasksPage` 的 `sortTasks` 一致；加载、创建、编辑、状态移动与重挂载后都重排；六列状态顺序固定，DONE／CANCELLED 无排序特例。
+- **编辑与事件：** 优先级／日期编辑与标题／描述／Project 一起原子更新；同值 no-op 不改 `updated_at`；真实变化才更新 `updated_at`；不触碰 `status` / `completed_at`（DONE 保留完成时间），不新增 ActivityEvent，不改写历史事件。`TASK_CREATED` payload 保持 `{"status":"BACKLOG"}`；既有 `TASK_STATUS_CHANGED` / `TASK_COMPLETED` 与来源归属语义不变。`createTask` / `updateTask` 增加 `priority`、`dueDate` 参数（null 可清空），`list_tasks` 返回新顺序。
+- **Schema 边界：** `due_date` 的格式在应用服务写入时校验；未加 DB CHECK / migration，绕过应用的 raw SQL 写入不在本切片保障范围。`priority` 的 DB CHECK 仍有效。
+- **测试：** `tests/tasks.rs` 27 个临时 SQLite 集成测试（新增 8 个：全优先级与日期边界、非法值零写入、设置／清空／no-op、无部分更新、DONE／事件历史、21 条排序矩阵、编辑／流转后排序、关闭重开持久化）＋ `tasks.rs` 5 个单元测试；`Tasks.test.tsx` 19 个（新增 7 个：未设置与控件、创建、设置／清空、服务端日期错误保留草稿重试、排序矩阵、live 创建／编辑／移动／重载、跨时区显示）。最终：前端 118 个测试通过（10 文件）；Rust 138 个测试通过（lib 17 + 集成 121）；`pnpm --dir apps/desktop build`、`cargo fmt -- --check`、`cargo clippy --all-targets -- -D warnings` 均通过。真实 Tauri／WebView2 走查仍由控制器合并后执行。
 
 ## 分层
 
@@ -192,19 +206,19 @@ React App（StartupGate → AppShell → 页面；只调用 typed invoke 包装�
 - `src-tauri/src/git.rs`：只读 Git CLI 适配器/工作树发现器（porcelain v2 解析、remote 清洗/规范化、共享 remote 提示、路径规范化/哈希、有界发现；0005 的 `normalize_remote_locator`／`sanitize_confirmed_locator` 纯函数；含纯函数单元测试）。
 - `src-tauri/src/projects.rs`：Projects 应用服务（`list_projects` / `get_project` / `scan_directory` / `confirm_candidate` / `refresh_project` 与 0004 的 `set_project_archived` / `add_git_root` / `add_non_git_root` / `share_registered_path` / `remove_project_path`、0005 的 `confirm_project_repo` / `update_project_repo` / `remove_project_repo` 与派生候选 `compute_repo_candidates`／`enrich_project`、日志 helper）。
 - `src-tauri/src/project_repository.rs`：`ProjectRepository`（Project/ProjectPath/Git 快照 SQL、原子观察更新、`BEGIN IMMEDIATE` 幂等确认、添加／共享／复活、软移除与主路径提升、归档状态；0005 的有效 ProjectRepo 读取、幂等确认／复活、原地修正、软移除）。
-- `src-tauri/src/tasks.rs`：0006 Task 应用服务（`list_tasks` / `create_task` / `update_task` / `set_task_status`；标题 trim 与 1–200 字符校验、描述空白→NULL 且 ≤10000 字符、Project ID 规范化、`TaskError` 固定文案）。不调用 logger。
-- `src-tauri/src/task_repository.rs`：`TaskRepository` 与 `TASK_*` 事件写入（`BEGIN IMMEDIATE` 单事务：Task 行 + 对应事件；Project 存在性在同一事务校验；同状态不写库；`completed_at` 与六状态映射；`TASK_CREATED`／`TASK_STATUS_CHANGED`／`TASK_COMPLETED`；参数化 SQL；无生产 failpoint）。
+- `src-tauri/src/tasks.rs`：Task 应用服务（`list_tasks` / `create_task` / `update_task` / `set_task_status`；0006 的标题 trim 与 1–200 字符校验、描述空白→NULL 且 ≤10000 字符、Project ID 规范化、`TaskError` 固定文案；0007 新增严格优先级解析与公历日历日期校验／`invalid-priority`／`invalid-due-date`，全部字段校验先于事务、无部分写入）。不调用 logger。
+- `src-tauri/src/task_repository.rs`：`TaskRepository` 与 `TASK_*` 事件写入（`BEGIN IMMEDIATE` 单事务：Task 行 + 对应事件；Project 存在性在同一事务校验；同状态不写库；`completed_at` 与六状态映射；`TASK_CREATED`／`TASK_STATUS_CHANGED`／`TASK_COMPLETED`；0007 在创建／更新的同一 UPDATE／INSERT 中写 `priority` / `due_date`，同值 no-op 覆盖全部可编辑字段；`list_tasks` 按优先级→日期→created_at→id 排序；参数化 SQL；无生产 failpoint）。
 - `src-tauri/src/logging.rs`：本地 JSON Lines 日志与写入时的脱敏规则（不依赖数据库／网络）。
 - `src-tauri/src/startup.rs`：启动编排、失败分类与恢复建议、脱敏诊断文本、`StartupStatus` 序列化契约。
 - `src-tauri/src/commands.rs`：IPC 适配；`lib.rs` 组装 Tauri、剪贴板插件、`AppState` 与启动。
-- `migrations/0001_initial.sql`：`persistence_checks` 表（未修改）；`migrations/0002_projects.sql`：0003 的 `projects`、`project_paths`、`project_path_git_snapshots`（未修改）；`migrations/0003_project_path_lifecycle.sql`：0004 的 `path_kind`、`removed_at` 与索引（只做加法）；`migrations/0004_project_repo_associations.sql`：0005 的 `project_repos` 表、有效关联索引与同 Project 去重部分唯一索引（只做加法）；`migrations/0005_sources.sql`：0011 的 `sources`、`source_sync_records`、`source_sync_coverage`（未修改）；`migrations/0006_github_auth.sql`：0024 的 GitHub 授权元数据表（未修改）；`migrations/0007_tasks.sql`：0006 的 `tasks` 与 `activity_events` 表、CHECK 约束、RESTRICT 外键与索引（只做加法）。Migration 已发布后只能追加；当前最新 version 7。
+- `migrations/0001_initial.sql`：`persistence_checks` 表（未修改）；`migrations/0002_projects.sql`：0003 的 `projects`、`project_paths`、`project_path_git_snapshots`（未修改）；`migrations/0003_project_path_lifecycle.sql`：0004 的 `path_kind`、`removed_at` 与索引（只做加法）；`migrations/0004_project_repo_associations.sql`：0005 的 `project_repos` 表、有效关联索引与同 Project 去重部分唯一索引（只做加法）；`migrations/0005_sources.sql`：0011 的 `sources`、`source_sync_records`、`source_sync_coverage`（未修改）；`migrations/0006_github_auth.sql`：0024 的 GitHub 授权元数据表（未修改）；`migrations/0007_tasks.sql`：0006 的 `tasks` 与 `activity_events` 表、CHECK 约束、RESTRICT 外键与索引（只做加法）；`migrations/0008_github_sync_repositories.sql`：0025 的 GitHub 同步仓库选择表（未修改）。Migration 已发布后只能追加；当前最新 version 8。0007 没有新增 migration。
 - `src/api.ts`：前端唯一 IPC 入口（含 `StartupStatus` / `StartupFailure` 类型）；`src/clipboard.ts`：分层剪贴板适配。
 - `src/StartupGate.tsx`、`src/pages/StartupRecovery.tsx`：启动门禁与失败恢复页。
 - `src/pages/DiagnosticsPage.tsx`：Settings 真实健康页与持久化探针。
 - `src/pages/ProjectsPage.tsx`、`ProjectDetailPage.tsx`、`ProjectLifecycleModals.tsx`、`ProjectRepoSection.tsx`、`ProjectRepoModals.tsx`、`ProjectEvidence.tsx`、`projectFormat.ts`：Projects 扫描/候选/确认/列表（活跃／已归档筛选）/详情，以及添加路径、共享、归档／恢复、移除关联的确认弹窗与共享格式化；0005 的 ProjectRepo 确认关联／候选证据分区与确认／修正／解除弹窗。
-- `src/pages/TasksPage.tsx`：0006 真实 Task 看板（六列、卡片与状态选择、创建／编辑弹窗、加载／空／错误、pending／错误／成功反馈）；使用共享 `PageHeader`、`StatePanel`、`Modal`、`TextField`、`TextAreaField`、`SelectField`、`Button`、`StatusBadge` 与既有 tokens。
+- `src/pages/TasksPage.tsx`：真实 Task 看板（六列、卡片与状态选择、创建／编辑弹窗、加载／空／错误、pending／错误／成功反馈）；0007 新增优先级 select、原生日期输入与「清空日期」、卡片「未设置」元数据、前后端一致的确定性 `sortTasks`；使用共享 `PageHeader`、`StatePanel`、`Modal`、`TextField`、`TextAreaField`、`SelectField`、`Button`、`StatusBadge` 与既有 tokens。
 - `src/App.tsx`、`AppShell.tsx`、`navigation.ts`、`ui.tsx`、`ui.css`、`styles.css`：唯一应用壳、路由、共享控件与 tokens。
-- 测试：`src/App.test.tsx`（0001 健康页原行为）、`App.navigation.test.tsx`（0037 导航；`/projects` 与 `/tasks` 为真实页面，其余四页仍为诚实占位）、`ui.test.tsx`（10）、`StartupRecovery.test.tsx`（恢复／复制／重试）、`clipboard.test.ts`、`Projects.test.tsx`（39 个 Projects 前端测试，含 0005 的 11 个 ProjectRepo 流程）、`Tasks.test.tsx`（0006 的 12 个 Task 看板测试）；`src-tauri/tests/database.rs`（6）、`logging.rs`（10）、`diagnostics.rs`（6）、`dialog_permission.rs`（1）、`installer_config.rs`（3）、`projects.rs`（14 个真实临时 Git 仓库/升级/日志测试）、`project_path_lifecycle.rs`（12 个 0004 生命周期集成测试）、`project_repo_associations.rs`（12 个 0005 ProjectRepo／嵌套子模块／升级／评审回归集成测试）、`sources.rs`（10）、`tasks.rs`（19 个 0006 Task／原子活动／v5 升级集成测试）；lib 单元测试 12 个。当前共 93 个前端测试、105 个 Rust 测试。
+- 测试：`src/App.test.tsx`（0001 健康页原行为）、`App.navigation.test.tsx`（0037 导航；`/projects` 与 `/tasks` 为真实页面，其余四页仍为诚实占位）、`ui.test.tsx`（10）、`StartupRecovery.test.tsx`（恢复／复制／重试）、`clipboard.test.ts`、`Projects.test.tsx`（39 个 Projects 前端测试，含 0005 的 11 个 ProjectRepo 流程）、`Tasks.test.tsx`（19 个 Task 看板测试：0006 的 12 个 + 0007 新增 7 个）；`src-tauri/tests/database.rs`（6）、`logging.rs`（10）、`diagnostics.rs`（6）、`dialog_permission.rs`（1）、`installer_config.rs`（3）、`projects.rs`（14 个真实临时 Git 仓库/升级/日志测试）、`project_path_lifecycle.rs`（12 个 0004 生命周期集成测试）、`project_repo_associations.rs`（12 个 0005 ProjectRepo／嵌套子模块／升级／评审回归集成测试）、`sources.rs`（10）、`tasks.rs`（27 个 Task／原子活动／v5 升级／0007 优先级日期排序集成测试）；lib 单元测试 17 个（含 0007 的 5 个日期／优先级解析测试）。当前共 118 个前端测试、138 个 Rust 测试。
 - `scripts/verify-windows-bundle.mjs`：安装器配置与产物验证（`pnpm desktop:verify:bundle`）。
 
 ## 本地数据
@@ -222,7 +236,7 @@ React App（StartupGate → AppShell → 页面；只调用 typed invoke 包装�
 ## 本切片边界
 
 - 本地 Git 只读扫描与 Project 确认已按 0003 实现，ProjectPath 身份／共享根／可用性／归档恢复／移除关联已按 0004 实现，ProjectRepo 候选／确认／修正／软解除已按 0005 实现（仅本地证据与本地 SQLite 元数据）；没有 GitHub 或 Agent 采集，不读取任何 Agent 正文／工具输出，也不做任何远程同步／GitHub API。
-- 导航中的 Overview／Activity／Agents／GitHub 仍是诚实的未接入页，Settings 保持 0001/0002 的诊断行为与 0011 的来源状态面板；Projects 与 Tasks 是真实页面（Tasks 看板含六状态自由流转、原子 `TASK_*` 事件、编辑和 Project 归属；优先级／截止日期编辑排序归 0007，逻辑删除归 0008）。没有 TaskLink、通知、AI 摘要或虚构业务指标。
+- 导航中的 Overview／Activity／Agents／GitHub 仍是诚实的未接入页，Settings 保持 0001/0002 的诊断行为与 0011 的来源状态面板；Projects 与 Tasks 是真实页面（Tasks 看板含六状态自由流转、原子 `TASK_*` 事件、编辑、Project 归属，以及 0007 的优先级／本机日历截止日期与确定性排序；逻辑删除归 0008）。没有 TaskLink、通知、提醒、AI 摘要或虚构业务指标。
 - 不引入自动更新、云服务、分析／遥测；安装器不联网收集数据。仅当系统缺少 WebView2 时，NSIS bootstrapper 按 Tauri 默认行为联网安装运行时。
-- 不实现 Project 合并／拆分（0014）、路径修复 UI、自动保留期／彻底删除、备份恢复或安装器签名；V1 没有 Project 硬删除、级联删除或清空历史入口。迁移已追加到 version 7（`0007_tasks.sql`，只做加法；version 6 是 0024 的 `0006_github_auth.sql`）。不做 GitHubRepo 同步、外部 ID 匹配（0026／0027）或远程读取；ProjectRepo 仅是本切片用户确认的本地关联。Tasks 不读取或写入任何外部 Agent／GitHub 数据，不根据 Session／PR 状态自动改 Task；不实现 TaskLink（0020 起）、通知、Activity 查询页面或时间线、搜索／筛选／拖拽。
+- 不实现 Project 合并／拆分（0014）、路径修复 UI、自动保留期／彻底删除、备份恢复或安装器签名；V1 没有 Project 硬删除、级联删除或清空历史入口。迁移当前为 version 8（`0008_github_sync_repositories.sql` 由 0025 引入；`0007_tasks.sql` 为 0006 的 Task 表；0007 未新增 migration）。不做 GitHubRepo 同步、外部 ID 匹配（0026／0027）或远程读取；ProjectRepo 仅是本切片用户确认的本地关联。Tasks 不读取或写入任何外部 Agent／GitHub 数据，不根据 Session／PR 状态自动改 Task；不实现 TaskLink（0020 起）、通知／提醒／Needs Attention、Activity 查询页面或时间线、搜索／筛选／拖拽。
 - 不修改全局 DSH 设置；本任务仍在自己的 worktree 开发、测试并提交。
