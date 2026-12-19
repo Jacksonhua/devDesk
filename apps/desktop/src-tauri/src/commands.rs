@@ -530,6 +530,8 @@ pub async fn create_task(
     title: String,
     description: Option<String>,
     project_id: Option<String>,
+    priority: Option<String>,
+    due_date: Option<String>,
     state: tauri::State<'_, AppState>,
 ) -> Result<Task, TaskError> {
     let database = state.database().map_err(|_| tasks_database_unavailable())?;
@@ -538,6 +540,8 @@ pub async fn create_task(
         &title,
         description.as_deref(),
         project_id.as_deref(),
+        priority.as_deref(),
+        due_date.as_deref(),
         application::unix_time_ms(),
     )
     .await
@@ -549,6 +553,8 @@ pub async fn update_task(
     title: String,
     description: Option<String>,
     project_id: Option<String>,
+    priority: Option<String>,
+    due_date: Option<String>,
     state: tauri::State<'_, AppState>,
 ) -> Result<Task, TaskError> {
     let database = state.database().map_err(|_| tasks_database_unavailable())?;
@@ -558,6 +564,8 @@ pub async fn update_task(
         &title,
         description.as_deref(),
         project_id.as_deref(),
+        priority.as_deref(),
+        due_date.as_deref(),
         application::unix_time_ms(),
     )
     .await

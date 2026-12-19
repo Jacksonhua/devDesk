@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
-import type { DesktopApi, Project, Task, TaskStatus } from './api';
+import type { DesktopApi, Project, Task, TaskPriority, TaskStatus } from './api';
 import TasksPage from './pages/TasksPage';
 
 const T0 = 1_797_610_000_000;
@@ -120,28 +120,56 @@ function makeStatefulApi(initialTasks: Task[], projects: Project[] = []): Deskto
       }
       return { ...task };
     }),
-    createTask: vi.fn(async (title: string, description: string | null, projectId: string | null) => {
-      clock += 1;
-      const task = makeTask({
-        id: `task-${clock}`,
-        title,
-        description,
-        projectId,
-        createdAt: clock,
-        updatedAt: clock,
-      });
-      tasks.push(task);
-      return { ...task };
-    }),
-    updateTask: vi.fn(
-      async (taskId: string, title: string, description: string | null, projectId: string | null) => {
+    createTask: vi.fn(
+      async (
+        title: string,
+        description: string | null,
+        projectId: string | null,
+        priority: TaskPriority | null,
+        dueDate: string | null,
+      ) => {
         clock += 1;
+        const task = makeTask({
+          id: `task-${clock}`,
+          title,
+          description,
+          projectId,
+          priority,
+          dueDate,
+          createdAt: clock,
+          updatedAt: clock,
+        });
+        tasks.push(task);
+        return { ...task };
+      },
+    ),
+    updateTask: vi.fn(
+      async (
+        taskId: string,
+        title: string,
+        description: string | null,
+        projectId: string | null,
+        priority: TaskPriority | null,
+        dueDate: string | null,
+      ) => {
         const task = tasks.find((candidate) => candidate.id === taskId);
         if (!task) throw new Error('task missing');
-        task.title = title;
-        task.description = description && description.trim() ? description : null;
-        task.projectId = projectId;
-        task.updatedAt = clock;
+        const nextDescription = description && description.trim() ? description : null;
+        if (
+          task.title !== title ||
+          task.description !== nextDescription ||
+          task.projectId !== projectId ||
+          task.priority !== priority ||
+          task.dueDate !== dueDate
+        ) {
+          clock += 1;
+          task.title = title;
+          task.description = nextDescription;
+          task.projectId = projectId;
+          task.priority = priority;
+          task.dueDate = dueDate;
+          task.updatedAt = clock;
+        }
         return { ...task };
       },
     ),
@@ -172,6 +200,15 @@ function columnFor(status: TaskStatus): HTMLElement {
 
 function moveSelect(title = 'Alpha task'): HTMLSelectElement {
   return screen.getByLabelText(`移动 Task「${title}」`) as HTMLSelectElement;
+}
+
+function cardTitlesIn(status: TaskStatus): string[] {
+  return within(columnFor(status))
+    .queryAllByRole('article')
+    .map(
+      (article) =>
+        within(article).getByRole('heading', { level: 3 }).textContent ?? '',
+    );
 }
 
 describe('Tasks kanban page', () => {
@@ -312,7 +349,13 @@ describe('Tasks kanban page', () => {
     fireEvent.change(projectSelect, { target: { value: 'project-a' } });
     fireEvent.click(within(dialog).getByRole('button', { name: '创建 Task' }));
 
-    expect(createTask).toHaveBeenCalledWith('New task', 'Details for the task', 'project-a');
+    expect(createTask).toHaveBeenCalledWith(
+      'New task',
+      'Details for the task',
+      'project-a',
+      null,
+      null,
+    );
     const pendingButton = within(dialog).getByRole('button', {
       name: '正在创建…',
     }) as HTMLButtonElement;
@@ -374,7 +417,7 @@ describe('Tasks kanban page', () => {
     fireEvent.change(within(dialog).getByLabelText('标题'), { target: { value: 'Draft title' } });
     fireEvent.change(within(dialog).getByLabelText('描述'), { target: { value: 'Keep this text' } });
     fireEvent.click(within(dialog).getByRole('button', { name: '创建 Task' }));
-    expect(createTask).toHaveBeenCalledWith('Draft title', 'Keep this text', null);
+    expect(createTask).toHaveBeenCalledWith('Draft title', 'Keep this text', null, null, null);
     const alert = await within(dialog).findByRole('alert');
     expect(alert.textContent).toContain('本地保存失败');
     expect((within(dialog).getByLabelText('标题') as HTMLInputElement).value).toBe('Draft title');
@@ -455,6 +498,8 @@ describe('Tasks kanban page', () => {
       'task-1',
       'Renamed task',
       'Updated description',
+      null,
+      null,
       null,
     );
     const pendingButton = within(dialog).getByRole('button', {
@@ -629,11 +674,19 @@ describe('Tasks kanban page', () => {
   it('labels archived Projects in the selector and on cards and still allows associating them', async () => {
     const archived = makeProject({ id: 'project-old', name: 'Old project', status: 'archived' });
     const createTask = vi.fn(
-      async (title: string, _description: string | null, projectId: string | null) =>
+      async (
+        title: string,
+        _description: string | null,
+        projectId: string | null,
+        priority: TaskPriority | null,
+        dueDate: string | null,
+      ) =>
         makeTask({
           id: 'task-archived',
           title,
           projectId,
+          priority,
+          dueDate,
           createdAt: T0 + 4,
           updatedAt: T0 + 4,
         }),
@@ -663,8 +716,526 @@ describe('Tasks kanban page', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: '创建 Task' }));
 
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(createTask).toHaveBeenCalledWith('Archived task', null, 'project-old');
+    expect(createTask).toHaveBeenCalledWith('Archived task', null, 'project-old', null, null);
     const created = within(columnFor('BACKLOG')).getByRole('article', { name: 'Archived task' });
     expect(within(created).getByText('Old project（已归档）')).toBeTruthy();
+  });
+
+  it('shows unset priority and due date on cards and exposes labeled native fields with unset defaults', async () => {
+    const api = makeApi({ listTasks: vi.fn().mockResolvedValue([makeTask()]) });
+    await renderLoaded(api);
+
+    const card = screen.getByRole('article', { name: 'Alpha task' });
+    expect(within(card).getByText('优先级')).toBeTruthy();
+    expect(within(card).getByText('截止日期')).toBeTruthy();
+    expect(within(card).getAllByText('未设置')).toHaveLength(2);
+    expect(within(card).queryByText(/T00:|GMT|UTC|剩余|逾期|临近/)).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: '新建 Task' }));
+    const dialog = screen.getByRole('dialog', { name: '新建 Task' });
+    const priority = within(dialog).getByLabelText('优先级') as HTMLSelectElement;
+    expect(priority.tagName).toBe('SELECT');
+    expect(Array.from(priority.options).map((option) => option.textContent)).toEqual([
+      '未设置',
+      'LOW · 低',
+      'MEDIUM · 中',
+      'HIGH · 高',
+      'URGENT · 紧急',
+    ]);
+    expect(priority.value).toBe('');
+    const dueDate = within(dialog).getByLabelText('截止日期') as HTMLInputElement;
+    expect(dueDate.getAttribute('type')).toBe('date');
+    expect(dueDate.value).toBe('');
+    const clearDate = within(dialog).getByRole('button', { name: '清空日期' }) as HTMLButtonElement;
+    expect(clearDate.disabled).toBe(true);
+    // Both controls are native, labeled and keyboard-focusable.
+    priority.focus();
+    expect(document.activeElement).toBe(priority);
+    dueDate.focus();
+    expect(document.activeElement).toBe(dueDate);
+  });
+
+  it('creates a task with a priority and local calendar due date and renders the date verbatim', async () => {
+    const pending = deferred<Task>();
+    const createTask = vi.fn(() => pending.promise);
+    const api = makeApi({ createTask });
+    await renderLoaded(api);
+
+    fireEvent.click(screen.getByRole('button', { name: '新建 Task' }));
+    const dialog = screen.getByRole('dialog', { name: '新建 Task' });
+    fireEvent.change(within(dialog).getByLabelText('标题'), {
+      target: { value: 'Urgent release' },
+    });
+    const priority = within(dialog).getByLabelText('优先级') as HTMLSelectElement;
+    const dueDate = within(dialog).getByLabelText('截止日期') as HTMLInputElement;
+    fireEvent.change(priority, { target: { value: 'URGENT' } });
+    fireEvent.change(dueDate, { target: { value: '2024-02-29' } });
+    expect(dueDate.value).toBe('2024-02-29');
+    fireEvent.click(within(dialog).getByRole('button', { name: '创建 Task' }));
+
+    expect(createTask).toHaveBeenCalledWith(
+      'Urgent release',
+      null,
+      null,
+      'URGENT',
+      '2024-02-29',
+    );
+    const pendingButton = within(dialog).getByRole('button', {
+      name: '正在创建…',
+    }) as HTMLButtonElement;
+    expect(pendingButton.disabled).toBe(true);
+    expect(priority.disabled).toBe(true);
+    expect(dueDate.disabled).toBe(true);
+    expect(
+      (within(dialog).getByRole('button', { name: '清空日期' }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+
+    await act(async () => {
+      pending.resolve(
+        makeTask({
+          id: 'task-dated',
+          title: 'Urgent release',
+          priority: 'URGENT',
+          dueDate: '2024-02-29',
+        }),
+      );
+    });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    const card = within(columnFor('BACKLOG')).getByRole('article', { name: 'Urgent release' });
+    expect(within(card).getByText('URGENT · 紧急')).toBeTruthy();
+    const due = within(card).getByText('2024-02-29');
+    expect(due.tagName).toBe('TIME');
+    expect(due.getAttribute('dateTime')).toBe('2024-02-29');
+    expect(card.textContent).not.toMatch(/T00:|GMT|UTC|剩余|逾期|临近|提醒|2024-02-28|2024-03-01/);
+  });
+
+  it('sets and clears priority and due date through the edit dialog', async () => {
+    const updateTask = vi
+      .fn()
+      .mockResolvedValueOnce(makeTask({ priority: null, dueDate: null, updatedAt: T0 + 1 }))
+      .mockResolvedValueOnce(
+        makeTask({ priority: 'LOW', dueDate: '2026-01-01', updatedAt: T0 + 2 }),
+      );
+    const api = makeApi({
+      listTasks: vi
+        .fn()
+        .mockResolvedValue([makeTask({ priority: 'HIGH', dueDate: '2025-03-09' })]),
+      updateTask,
+    });
+    await renderLoaded(api);
+    let card = screen.getByRole('article', { name: 'Alpha task' });
+    expect(within(card).getByText('HIGH · 高')).toBeTruthy();
+    expect(within(card).getByText('2025-03-09')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: '编辑 Task「Alpha task」' }));
+    let dialog = screen.getByRole('dialog', { name: '编辑 Task' });
+    const priority = within(dialog).getByLabelText('优先级') as HTMLSelectElement;
+    const dueDate = within(dialog).getByLabelText('截止日期') as HTMLInputElement;
+    expect(priority.value).toBe('HIGH');
+    expect(dueDate.value).toBe('2025-03-09');
+    fireEvent.change(priority, { target: { value: '' } });
+    expect(
+      (within(dialog).getByRole('button', { name: '清空日期' }) as HTMLButtonElement).disabled,
+    ).toBe(false);
+    fireEvent.click(within(dialog).getByRole('button', { name: '清空日期' }));
+    expect(dueDate.value).toBe('');
+    expect(priority.value).toBe('');
+    expect(
+      (within(dialog).getByRole('button', { name: '清空日期' }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    fireEvent.click(within(dialog).getByRole('button', { name: '保存修改' }));
+    expect(updateTask).toHaveBeenCalledWith('task-1', 'Alpha task', null, null, null, null);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    card = screen.getByRole('article', { name: 'Alpha task' });
+    expect(within(card).getAllByText('未设置')).toHaveLength(2);
+
+    // Reopen: the cleared values are persisted in the server response; now set both again.
+    fireEvent.click(screen.getByRole('button', { name: '编辑 Task「Alpha task」' }));
+    dialog = screen.getByRole('dialog', { name: '编辑 Task' });
+    expect((within(dialog).getByLabelText('优先级') as HTMLSelectElement).value).toBe('');
+    expect((within(dialog).getByLabelText('截止日期') as HTMLInputElement).value).toBe('');
+    fireEvent.change(within(dialog).getByLabelText('优先级'), { target: { value: 'LOW' } });
+    fireEvent.change(within(dialog).getByLabelText('截止日期'), {
+      target: { value: '2026-01-01' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: '保存修改' }));
+    expect(updateTask).toHaveBeenLastCalledWith(
+      'task-1',
+      'Alpha task',
+      null,
+      null,
+      'LOW',
+      '2026-01-01',
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    card = screen.getByRole('article', { name: 'Alpha task' });
+    expect(within(card).getByText('LOW · 低')).toBeTruthy();
+    expect(within(card).getByText('2026-01-01')).toBeTruthy();
+  });
+
+  it('surfaces a server invalid-date error, keeps all entered fields for retry, and saves after retry', async () => {
+    const error = {
+      code: 'invalid-due-date',
+      message: '截止日期必须是有效的本机日历日期（YYYY-MM-DD，年份 0001–9999），或留空。',
+    };
+    const updated = makeTask({
+      title: 'Retry date',
+      priority: 'MEDIUM',
+      dueDate: '2024-02-29',
+      updatedAt: T0 + 5,
+    });
+    const updateTask = vi.fn().mockRejectedValueOnce(error).mockResolvedValueOnce(updated);
+    const api = makeApi({ listTasks: vi.fn().mockResolvedValue([makeTask()]), updateTask });
+    await renderLoaded(api);
+
+    fireEvent.click(screen.getByRole('button', { name: '编辑 Task「Alpha task」' }));
+    const dialog = screen.getByRole('dialog', { name: '编辑 Task' });
+    fireEvent.change(within(dialog).getByLabelText('标题'), {
+      target: { value: 'Retry date' },
+    });
+    fireEvent.change(within(dialog).getByLabelText('优先级'), { target: { value: 'MEDIUM' } });
+    fireEvent.change(within(dialog).getByLabelText('截止日期'), {
+      target: { value: '2024-02-29' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: '保存修改' }));
+
+    const alert = await within(dialog).findByRole('alert');
+    expect(alert.textContent).toBe(error.message);
+    expect((within(dialog).getByLabelText('标题') as HTMLInputElement).value).toBe('Retry date');
+    expect((within(dialog).getByLabelText('优先级') as HTMLSelectElement).value).toBe('MEDIUM');
+    expect((within(dialog).getByLabelText('截止日期') as HTMLInputElement).value).toBe(
+      '2024-02-29',
+    );
+    expect(screen.getByRole('article', { name: 'Alpha task' })).toBeTruthy();
+    expect(
+      (within(dialog).getByRole('button', { name: '保存修改' }) as HTMLButtonElement).disabled,
+    ).toBe(false);
+    expect(updateTask).toHaveBeenNthCalledWith(
+      1,
+      'task-1',
+      'Retry date',
+      null,
+      null,
+      'MEDIUM',
+      '2024-02-29',
+    );
+
+    fireEvent.click(within(dialog).getByRole('button', { name: '保存修改' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    const card = screen.getByRole('article', { name: 'Retry date' });
+    expect(within(card).getByText('MEDIUM · 中')).toBeTruthy();
+    expect(within(card).getByText('2024-02-29')).toBeTruthy();
+    expect(updateTask).toHaveBeenCalledTimes(2);
+  });
+
+  it('sorts each status column by priority, due date, created time and id with unset values last', async () => {
+    const backlog = [
+      makeTask({ id: 'n3', title: 'Unset tie B', priority: null, dueDate: null, createdAt: T0 }),
+      makeTask({ id: 'n2', title: 'Unset tie A', priority: null, dueDate: null, createdAt: T0 }),
+      makeTask({
+        id: 'n0',
+        title: 'Unset no due oldest',
+        priority: null,
+        dueDate: null,
+        createdAt: T0 - 1,
+      }),
+      makeTask({
+        id: 'n1',
+        title: 'Unset later due',
+        priority: null,
+        dueDate: '2024-01-01',
+        createdAt: T0 + 1,
+      }),
+      makeTask({
+        id: 'n4',
+        title: 'Unset earliest due',
+        priority: null,
+        dueDate: '2023-01-01',
+        createdAt: T0 + 100,
+      }),
+      makeTask({
+        id: 'l1',
+        title: 'Low early',
+        priority: 'LOW',
+        dueDate: '2020-01-01',
+        createdAt: T0 + 99,
+      }),
+      makeTask({ id: 'l2', title: 'Low no date', priority: 'LOW', dueDate: null, createdAt: T0 }),
+      makeTask({
+        id: 'm1',
+        title: 'Medium late',
+        priority: 'MEDIUM',
+        dueDate: '9999-12-31',
+        createdAt: T0 + 5,
+      }),
+      makeTask({ id: 'm2', title: 'Medium no date', priority: 'MEDIUM', dueDate: null, createdAt: T0 }),
+      makeTask({
+        id: 'm3',
+        title: 'Medium earliest',
+        priority: 'MEDIUM',
+        dueDate: '0001-01-01',
+        createdAt: T0 + 1000,
+      }),
+      makeTask({
+        id: 'h1',
+        title: 'High late',
+        priority: 'HIGH',
+        dueDate: '2030-12-31',
+        createdAt: T0 + 2,
+      }),
+      makeTask({
+        id: 'h2',
+        title: 'High early',
+        priority: 'HIGH',
+        dueDate: '2024-02-29',
+        createdAt: T0 + 9,
+      }),
+      makeTask({
+        id: 'u1',
+        title: 'Urgent no date newer',
+        priority: 'URGENT',
+        dueDate: null,
+        createdAt: T0 + 20,
+      }),
+      makeTask({
+        id: 'u2',
+        title: 'Urgent no date older',
+        priority: 'URGENT',
+        dueDate: null,
+        createdAt: T0 + 10,
+      }),
+      makeTask({
+        id: 'u3',
+        title: 'Urgent due later',
+        priority: 'URGENT',
+        dueDate: '2025-01-02',
+        createdAt: T0,
+      }),
+      makeTask({
+        id: 'u4',
+        title: 'Urgent due earlier',
+        priority: 'URGENT',
+        dueDate: '2025-01-01',
+        createdAt: T0 + 50,
+      }),
+      makeTask({
+        id: 'u5',
+        title: 'Urgent same due A',
+        priority: 'URGENT',
+        dueDate: '2025-01-01',
+        createdAt: T0 + 60,
+      }),
+      makeTask({
+        id: 'u6',
+        title: 'Urgent same due B',
+        priority: 'URGENT',
+        dueDate: '2025-01-01',
+        createdAt: T0 + 60,
+      }),
+    ];
+    const todo = [
+      makeTask({
+        id: 'todo-low',
+        title: 'Todo low',
+        status: 'TODO',
+        priority: 'LOW',
+        dueDate: '2020-01-01',
+        createdAt: T0,
+      }),
+      makeTask({
+        id: 'todo-urgent',
+        title: 'Todo urgent',
+        status: 'TODO',
+        priority: 'URGENT',
+        dueDate: '2030-01-01',
+        createdAt: T0 + 50,
+      }),
+      makeTask({
+        id: 'todo-none',
+        title: 'Todo unset',
+        status: 'TODO',
+        priority: null,
+        dueDate: '0001-01-01',
+        createdAt: T0,
+      }),
+    ];
+    const api = makeApi({ listTasks: vi.fn().mockResolvedValue([...backlog, ...todo]) });
+    const view = render(<TasksPage api={api} />);
+    await screen.findByRole('region', { name: 'Task 看板' });
+
+    const expectedBacklog = [
+      'Urgent due earlier',
+      'Urgent same due A',
+      'Urgent same due B',
+      'Urgent due later',
+      'Urgent no date older',
+      'Urgent no date newer',
+      'High early',
+      'High late',
+      'Medium earliest',
+      'Medium late',
+      'Medium no date',
+      'Low early',
+      'Low no date',
+      'Unset earliest due',
+      'Unset later due',
+      'Unset no due oldest',
+      'Unset tie A',
+      'Unset tie B',
+    ];
+    expect(cardTitlesIn('BACKLOG')).toEqual(expectedBacklog);
+    expect(cardTitlesIn('TODO')).toEqual(['Todo urgent', 'Todo low', 'Todo unset']);
+    for (const status of ['IN_PROGRESS', 'REVIEW', 'DONE', 'CANCELLED'] as TaskStatus[]) {
+      expect(cardTitlesIn(status)).toEqual([]);
+    }
+    // A past-due local date is data only: no overdue, reminder, warning or remaining-days UI.
+    const lowCard = screen.getByRole('article', { name: 'Low early' });
+    expect(within(lowCard).getByText('2020-01-01').getAttribute('dateTime')).toBe('2020-01-01');
+    expect(lowCard.textContent).not.toMatch(/逾期|临近|提醒|剩余|overdue|due soon/i);
+
+    // Reload: the same unsorted server list renders with the same deterministic per-column order.
+    view.unmount();
+    render(<TasksPage api={api} />);
+    await screen.findByRole('region', { name: 'Task 看板' });
+    expect(cardTitlesIn('BACKLOG')).toEqual(expectedBacklog);
+    expect(cardTitlesIn('TODO')).toEqual(['Todo urgent', 'Todo low', 'Todo unset']);
+    expect(api.listTasks).toHaveBeenCalledTimes(2);
+  });
+
+  it('re-sorts live columns after create, edit, and status moves and keeps the order after reload', async () => {
+    const urgentNoDate = makeTask({
+      id: 'task-urgent',
+      title: 'Urgent no date',
+      priority: 'URGENT',
+      dueDate: null,
+      createdAt: T0,
+    });
+    const low = makeTask({
+      id: 'task-low',
+      title: 'Low dated',
+      priority: 'LOW',
+      dueDate: '2024-01-01',
+      createdAt: T0 + 1,
+    });
+    const todoMedium = makeTask({
+      id: 'task-todo-medium',
+      title: 'Todo medium',
+      status: 'TODO',
+      priority: 'MEDIUM',
+      dueDate: '2025-01-01',
+      createdAt: T0,
+    });
+    const todoLow = makeTask({
+      id: 'task-todo-low',
+      title: 'Todo low',
+      status: 'TODO',
+      priority: 'LOW',
+      dueDate: null,
+      createdAt: T0 + 5,
+    });
+    const api = makeStatefulApi([low, urgentNoDate, todoMedium, todoLow]);
+    const view = render(<TasksPage api={api} />);
+    await screen.findByRole('region', { name: 'Task 看板' });
+    expect(cardTitlesIn('BACKLOG')).toEqual(['Urgent no date', 'Low dated']);
+    expect(cardTitlesIn('TODO')).toEqual(['Todo medium', 'Todo low']);
+
+    // Create a URGENT Task with an earlier due date: inserted before the undated URGENT.
+    fireEvent.click(screen.getByRole('button', { name: '新建 Task' }));
+    let dialog = screen.getByRole('dialog', { name: '新建 Task' });
+    fireEvent.change(within(dialog).getByLabelText('标题'), {
+      target: { value: 'Urgent dated' },
+    });
+    fireEvent.change(within(dialog).getByLabelText('优先级'), { target: { value: 'URGENT' } });
+    fireEvent.change(within(dialog).getByLabelText('截止日期'), {
+      target: { value: '2024-01-01' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: '创建 Task' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(cardTitlesIn('BACKLOG')).toEqual(['Urgent dated', 'Urgent no date', 'Low dated']);
+    expect(api.listTasks).toHaveBeenCalledTimes(1);
+
+    // Edit LOW → URGENT with an earlier due date: re-sorts to the top of the same column.
+    fireEvent.click(screen.getByRole('button', { name: '编辑 Task「Low dated」' }));
+    dialog = screen.getByRole('dialog', { name: '编辑 Task' });
+    fireEvent.change(within(dialog).getByLabelText('标题'), {
+      target: { value: 'Promoted urgent' },
+    });
+    fireEvent.change(within(dialog).getByLabelText('优先级'), { target: { value: 'URGENT' } });
+    fireEvent.change(within(dialog).getByLabelText('截止日期'), {
+      target: { value: '2023-01-01' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: '保存修改' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(cardTitlesIn('BACKLOG')).toEqual(['Promoted urgent', 'Urgent dated', 'Urgent no date']);
+
+    // Move a MEDIUM Task into BACKLOG: inserted after URGENT, before any lower priority.
+    fireEvent.change(moveSelect('Todo medium'), { target: { value: 'BACKLOG' } });
+    await waitFor(() =>
+      expect(
+        screen.getByRole('article', { name: 'Todo medium' }).closest('section')?.dataset.status,
+      ).toBe('BACKLOG'),
+    );
+    expect(cardTitlesIn('BACKLOG')).toEqual([
+      'Promoted urgent',
+      'Urgent dated',
+      'Urgent no date',
+      'Todo medium',
+    ]);
+    expect(cardTitlesIn('TODO')).toEqual(['Todo low']);
+
+    // Move an URGENT Task into TODO: it lands before the existing LOW there.
+    fireEvent.change(moveSelect('Urgent dated'), { target: { value: 'TODO' } });
+    await waitFor(() =>
+      expect(
+        screen.getByRole('article', { name: 'Urgent dated' }).closest('section')?.dataset.status,
+      ).toBe('TODO'),
+    );
+    expect(cardTitlesIn('TODO')).toEqual(['Urgent dated', 'Todo low']);
+    expect(cardTitlesIn('BACKLOG')).toEqual(['Promoted urgent', 'Urgent no date', 'Todo medium']);
+    expect(api.listTasks).toHaveBeenCalledTimes(1);
+
+    // Reload: the in-memory backend returns insertion order; the page re-sorts identically.
+    view.unmount();
+    render(<TasksPage api={api} />);
+    await screen.findByRole('region', { name: 'Task 看板' });
+    expect(cardTitlesIn('TODO')).toEqual(['Urgent dated', 'Todo low']);
+    expect(cardTitlesIn('BACKLOG')).toEqual(['Promoted urgent', 'Urgent no date', 'Todo medium']);
+    expect(api.listTasks).toHaveBeenCalledTimes(2);
+  });
+
+  it('renders the due date as the same calendar date under different timezone settings without Date conversion', async () => {
+    // Vitest runs in Node, but the app tsconfig has no Node typings; reach env through globalThis.
+    const env = (
+      globalThis as { process?: { env: Record<string, string | undefined> } }
+    ).process?.env;
+    const originalTz = env?.TZ;
+    try {
+      for (const tz of ['Pacific/Kiritimati', 'America/Los_Angeles', 'UTC']) {
+        if (env) env.TZ = tz;
+        const api = makeApi({
+          listTasks: vi.fn().mockResolvedValue([
+            makeTask({
+              id: `tz-${tz}`,
+              title: 'Calendar date only',
+              priority: 'HIGH',
+              dueDate: '2024-02-29',
+            }),
+          ]),
+        });
+        const view = render(<TasksPage api={api} />);
+        const card = await screen.findByRole('article', { name: 'Calendar date only' });
+        const due = within(card).getByText('2024-02-29');
+        expect(due.tagName).toBe('TIME');
+        expect(due.getAttribute('dateTime')).toBe('2024-02-29');
+        expect(due.textContent).toBe('2024-02-29');
+        expect(card.textContent).not.toMatch(/T00:|GMT|UTC|2024-02-28|2024-03-01|\d{1,2}:\d{2}/);
+        view.unmount();
+      }
+    } finally {
+      if (env) {
+        if (originalTz === undefined) delete env.TZ;
+        else env.TZ = originalTz;
+      }
+    }
   });
 });

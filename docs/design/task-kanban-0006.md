@@ -2,6 +2,8 @@
 
 0006 在唯一 AppShell 内把 `/tasks` 的诚实占位页替换为真实的个人 Task 看板：创建、编辑标题／描述／Project 归属，并在固定六列间自由移动；每次真实创建、流转、完成都在同一个 SQLite 事务里写入对应内部 `TASK_*` ActivityEvent。依据为 [PRD Tasks](../../DevDesk_Documentation/product/PRD.md)、[DATA_MODEL §2.6 / §2.9](../../DevDesk_Documentation/architecture/DATA_MODEL.md)、[ADR-0017](../../DevDesk_Documentation/adr/0017-task-lifecycle-and-atomic-activity.md) 与 [ADR-0020](../../DevDesk_Documentation/adr/0020-task-due-date-is-calendar-date.md)。
 
+> 0007 后记：本文件保留 0006 当时切片的范围、schema 与验收记录。其中「优先级／截止日期恒为 NULL、不可编辑、按 created_at/id 排序、无日期校验」等限制已由 0007 扩展；当前行为、API 签名、严格日期校验与排序 tie-breaker 见 [task-priority-due-date-0007.md](task-priority-due-date-0007.md)。0006 的六状态语义、`completed_at`、原子 `TASK_*` 事件与 Project 归属规则仍然有效。
+
 ## 1. 范围
 
 本切片交付：Task 的 SQLite 持久化、Tauri IPC、`/tasks` 看板、创建与编辑弹窗、六状态任意流转、`completed_at` 语义、内部 `TASK_CREATED` / `TASK_STATUS_CHANGED` / `TASK_COMPLETED` 事件的原子写入，以及真实临时 SQLite 与前端交互测试。不接入任何外部 Agent、GitHub 或网络数据；页面没有 Project 时也可用。

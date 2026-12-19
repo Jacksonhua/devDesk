@@ -1,4 +1,4 @@
-﻿//! SQLite repository for personal Tasks and the `TASK_*` ActivityEvents their operations
+//! SQLite repository for personal Tasks and the `TASK_*` ActivityEvents their operations
 //! produce. Every operation that changes a Task and its matching event runs in one short
 //! `BEGIN IMMEDIATE` transaction: the Task row and the event either both commit or both roll
 //! back (ADR-0017). The repository never derives events by scanning the Tasks table.
@@ -17,12 +17,15 @@ pub const TASK_STATUS_CHANGED_EVENT: &str = "TASK_STATUS_CHANGED";
 pub const TASK_COMPLETED_EVENT: &str = "TASK_COMPLETED";
 
 /// Validated values for creating one Task. The service has already trimmed/validated the
-/// title and normalized empty descriptions/Project ids to `None`.
+/// title, normalized empty descriptions/Project ids to `None`, parsed the priority and
+/// checked/normalized the local calendar due date.
 pub struct NewTaskInput<'a> {
     pub id: &'a str,
     pub title: &'a str,
     pub description: Option<&'a str>,
     pub project_id: Option<&'a str>,
+    pub priority: Option<TaskPriority>,
+    pub due_date: Option<&'a str>,
     pub now: i64,
 }
 
@@ -32,6 +35,8 @@ pub struct UpdateTaskInput<'a> {
     pub title: &'a str,
     pub description: Option<&'a str>,
     pub project_id: Option<&'a str>,
+    pub priority: Option<TaskPriority>,
+    pub due_date: Option<&'a str>,
     pub now: i64,
 }
 
@@ -67,23 +72,35 @@ impl<'a> TaskRepository<'a> {
         Self { pool }
     }
 
-    /// Live Tasks only, in a deterministic order (creation time, then UUID). Reads never
-    /// create or change ActivityEvents.
+    /// Live Tasks only, in a deterministic order: priority weight descending
+    /// (URGENT > HIGH > MEDIUM > LOW > unset), then due date ascending with unset last,
+    /// then creation time, then UUID. Reads never create or change ActivityEvents.
     pub async fn list_tasks(&self) -> Result<Vec<Task>, sqlx::Error> {
         let rows = sqlx::query(
             "SELECT id, title, description, status, priority, due_date, project_id, \
              created_at, updated_at, completed_at \
              FROM tasks WHERE deleted_at IS NULL \
-             ORDER BY created_at ASC, id ASC",
+             ORDER BY \
+               CASE priority \
+                 WHEN 'URGENT' THEN 4 \
+                 WHEN 'HIGH' THEN 3 \
+                 WHEN 'MEDIUM' THEN 2 \
+                 WHEN 'LOW' THEN 1 \
+                 ELSE 0 \
+               END DESC, \
+               CASE WHEN due_date IS NULL THEN 1 ELSE 0 END ASC, \
+               due_date ASC, \
+               created_at ASC, \
+               id ASC",
         )
         .fetch_all(self.pool)
         .await?;
         rows.iter().map(task_from_row).collect()
     }
 
-    /// Inserts a BACKLOG Task with NULL priority/due_date/completed_at and its
-    /// TASK_CREATED event in one transaction. A non-NULL Project must exist in the same
-    /// transaction; otherwise nothing is written.
+    /// Inserts a BACKLOG Task with the supplied (already validated) priority / local
+    /// calendar due date, NULL completed_at, and its TASK_CREATED event in one transaction.
+    /// A non-NULL Project must exist in the same transaction; otherwise nothing is written.
     pub async fn create_task(
         &self,
         input: &NewTaskInput<'_>,
@@ -101,8 +118,8 @@ impl<'a> TaskRepository<'a> {
             title: input.title.to_string(),
             description: input.description.map(str::to_string),
             status: TaskStatus::Backlog,
-            priority: None,
-            due_date: None,
+            priority: input.priority,
+            due_date: input.due_date.map(str::to_string),
             project_id: input.project_id.map(str::to_string),
             created_at: input.now,
             updated_at: input.now,
@@ -112,11 +129,13 @@ impl<'a> TaskRepository<'a> {
             "INSERT INTO tasks \
              (id, title, description, status, priority, due_date, project_id, \
               created_at, updated_at, completed_at, deleted_at) \
-             VALUES (?, ?, ?, 'BACKLOG', NULL, NULL, ?, ?, ?, NULL, NULL)",
+             VALUES (?, ?, ?, 'BACKLOG', ?, ?, ?, ?, ?, NULL, NULL)",
         )
         .bind(&task.id)
         .bind(&task.title)
         .bind(task.description.as_deref())
+        .bind(task.priority.map(TaskPriority::as_str))
+        .bind(task.due_date.as_deref())
         .bind(task.project_id.as_deref())
         .bind(task.created_at)
         .bind(task.updated_at)
@@ -137,9 +156,10 @@ impl<'a> TaskRepository<'a> {
         Ok(CreateTaskResult::Created(task))
     }
 
-    /// Edits title/description/Project only. `status` and `completed_at` are never touched,
-    /// so editing a DONE Task keeps its completion time. No ActivityEvent is emitted: this
-    /// slice only records user-confirmable create/status/completion activity.
+    /// Edits title/description/Project/priority/due date. `status` and `completed_at` are
+    /// never touched, so editing a DONE Task keeps its completion time. No ActivityEvent is
+    /// emitted: this slice only records user-confirmable create/status/completion activity.
+    /// The equality check covers every editable field, so an unchanged save is a real no-op.
     pub async fn update_task(
         &self,
         input: &UpdateTaskInput<'_>,
@@ -158,21 +178,28 @@ impl<'a> TaskRepository<'a> {
 
         let description = input.description.map(str::to_string);
         let project_id = input.project_id.map(str::to_string);
+        let priority = input.priority;
+        let due_date = input.due_date.map(str::to_string);
         if existing.title == input.title
             && existing.description == description
             && existing.project_id == project_id
+            && existing.priority == priority
+            && existing.due_date == due_date
         {
             transaction.rollback().await?;
             return Ok(UpdateTaskResult::Unchanged(existing));
         }
 
         sqlx::query(
-            "UPDATE tasks SET title = ?, description = ?, project_id = ?, updated_at = ? \
+            "UPDATE tasks SET title = ?, description = ?, project_id = ?, priority = ?, \
+             due_date = ?, updated_at = ? \
              WHERE id = ? AND deleted_at IS NULL",
         )
         .bind(input.title)
         .bind(description.as_deref())
         .bind(project_id.as_deref())
+        .bind(priority.map(TaskPriority::as_str))
+        .bind(due_date.as_deref())
         .bind(input.now)
         .bind(input.task_id)
         .execute(&mut *transaction)
@@ -183,8 +210,8 @@ impl<'a> TaskRepository<'a> {
             title: input.title.to_string(),
             description,
             status: existing.status,
-            priority: existing.priority,
-            due_date: existing.due_date,
+            priority,
+            due_date,
             project_id,
             created_at: existing.created_at,
             updated_at: input.now,

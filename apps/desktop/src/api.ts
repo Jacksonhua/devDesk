@@ -228,9 +228,11 @@ export type TaskPriority = 'LOW' | 'MEDIUM' | 'HIGH' | 'URGENT';
 
 /**
  * A DevDesk personal Task (DATA_MODEL §2.6). It belongs directly to at most one Project;
- * `projectId: null` is a valid unassociated Task. `priority` / `dueDate` are carried in the
- * contract but are always null in 0006 (editing and sorting arrive with 0007).
- * `completedAt` is set only while the status is DONE; CANCELLED is never complete.
+ * `projectId: null` is a valid unassociated Task. `priority: null` means unset and is never
+ * LOW; the only non-null values are `LOW | MEDIUM | HIGH | URGENT`. `dueDate` is an optional
+ * local calendar date (`YYYY-MM-DD`) stored and displayed as text verbatim, never a UTC
+ * instant and never converted through a timezone. `completedAt` (UTC Unix milliseconds) is
+ * set only while the status is DONE; CANCELLED is never complete.
  */
 export interface Task {
   id: string;
@@ -238,7 +240,7 @@ export interface Task {
   description: string | null;
   status: TaskStatus;
   priority: TaskPriority | null;
-  /** Local calendar date (`YYYY-MM-DD`) when introduced by 0007; never a UTC instant. */
+  /** Local calendar date (`YYYY-MM-DD`, years 0001–9999); never a UTC instant. */
   dueDate: string | null;
   projectId: string | null;
   createdAt: number;
@@ -502,20 +504,37 @@ export interface DesktopApi {
   getGithubRepo(repositoryId: string): Promise<GitHubRepo>;
   /** Read-only sync of the currently selected GitHub sync scope; never writes to GitHub. */
   syncGithubRepos(): Promise<GitHubRepoSyncOutcome>;
-  /** All live personal Tasks, ordered by creation time then UUID. */
+  /**
+   * All live personal Tasks, ordered by priority weight descending
+   * (URGENT > HIGH > MEDIUM > LOW > unset), due date ascending with unset last,
+   * creation time ascending, then UUID.
+   */
   listTasks(): Promise<Task[]>;
   /**
-   * Creates a BACKLOG Task with priority / due date unset and completed_at NULL, plus its
-   * TASK_CREATED ActivityEvent in the same database transaction. A blank description or
-   * Project id is sent as null (unassociated).
+   * Creates a BACKLOG Task plus its TASK_CREATED ActivityEvent in the same database
+   * transaction. `priority` / `dueDate` are nullable; null (or an empty date) means unset.
+   * A blank description or Project id is sent as null (unassociated). Invalid priority or
+   * due-date values are rejected by the server with a structured TaskError and no write.
    */
-  createTask(title: string, description: string | null, projectId: string | null): Promise<Task>;
-  /** Edits only title, description and Project attribution; status / completed_at stay put. */
+  createTask(
+    title: string,
+    description: string | null,
+    projectId: string | null,
+    priority: TaskPriority | null,
+    dueDate: string | null,
+  ): Promise<Task>;
+  /**
+   * Replaces the editable fields: title, description, Project, priority and due date.
+   * Null priority clears it and null dueDate clears the date. Status / completedAt stay
+   * put and no ActivityEvent is written. Validation is all-or-nothing.
+   */
   updateTask(
     taskId: string,
     title: string,
     description: string | null,
     projectId: string | null,
+    priority: TaskPriority | null,
+    dueDate: string | null,
   ): Promise<Task>;
   /** Moves a Task to any of the six statuses; the Task row and TASK_* event commit together. */
   setTaskStatus(taskId: string, status: TaskStatus): Promise<Task>;
@@ -590,14 +609,29 @@ export const tauriApi: DesktopApi = {
     invoke<GitHubRepo>('get_github_repo', { repositoryId }),
   syncGithubRepos: () => invoke<GitHubRepoSyncOutcome>('sync_github_repos'),
   listTasks: () => invoke<Task[]>('list_tasks'),
-  createTask: (title: string, description: string | null, projectId: string | null) =>
-    invoke<Task>('create_task', { title, description, projectId }),
+  createTask: (
+    title: string,
+    description: string | null,
+    projectId: string | null,
+    priority: TaskPriority | null,
+    dueDate: string | null,
+  ) => invoke<Task>('create_task', { title, description, projectId, priority, dueDate }),
   updateTask: (
     taskId: string,
     title: string,
     description: string | null,
     projectId: string | null,
-  ) => invoke<Task>('update_task', { taskId, title, description, projectId }),
+    priority: TaskPriority | null,
+    dueDate: string | null,
+  ) =>
+    invoke<Task>('update_task', {
+      taskId,
+      title,
+      description,
+      projectId,
+      priority,
+      dueDate,
+    }),
   setTaskStatus: (taskId: string, status: TaskStatus) =>
     invoke<Task>('set_task_status', { taskId, status }),
 };

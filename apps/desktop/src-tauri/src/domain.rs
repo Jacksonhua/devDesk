@@ -428,8 +428,8 @@ impl fmt::Display for TaskStatus {
     }
 }
 
-/// Nullable Task priority. 0006 only carries the field (always `None`); editing and
-/// sorting arrive with 0007. `None` means unset, never LOW (ADR-0020 / DATA_MODEL §2.6).
+/// Nullable Task priority. `None` means unset, never LOW (DATA_MODEL §2.6). The only
+/// custom values are the four variants; `rank` is the documented ordering weight.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "UPPERCASE")]
 pub enum TaskPriority {
@@ -440,6 +440,14 @@ pub enum TaskPriority {
 }
 
 impl TaskPriority {
+    /// Allowed values in ascending weight order.
+    pub const ALL: [TaskPriority; 4] = [
+        TaskPriority::Low,
+        TaskPriority::Medium,
+        TaskPriority::High,
+        TaskPriority::Urgent,
+    ];
+
     pub fn as_str(self) -> &'static str {
         match self {
             TaskPriority::Low => "LOW",
@@ -449,8 +457,18 @@ impl TaskPriority {
         }
     }
 
+    /// Ordering weight used by the deterministic Task sort: URGENT > HIGH > MEDIUM > LOW > unset.
+    pub fn rank(self) -> u8 {
+        match self {
+            TaskPriority::Low => 1,
+            TaskPriority::Medium => 2,
+            TaskPriority::High => 3,
+            TaskPriority::Urgent => 4,
+        }
+    }
+
     pub fn parse(value: &str) -> Option<Self> {
-        [Self::Low, Self::Medium, Self::High, Self::Urgent]
+        Self::ALL
             .into_iter()
             .find(|priority| priority.as_str() == value)
     }
@@ -459,9 +477,10 @@ impl TaskPriority {
 /// DevDesk's own personal Task (DATA_MODEL §2.6). The row is the source of truth for the
 /// current state; `completed_at` is set only while the status is DONE.
 ///
-/// `priority` and `due_date` are carried in the DTO but are always `None` in 0006: this
-/// slice does not edit or sort by them. `deleted_at` is reserved in the schema for 0008
-/// and is deliberately absent from this read model because deleted rows are never returned.
+/// `priority` is `None` when unset (never LOW). `due_date` is an optional local calendar
+/// date (`YYYY-MM-DD` TEXT) and is never a UTC instant (ADR-0020). `deleted_at` is reserved
+/// in the schema for 0008 and is deliberately absent from this read model because deleted
+/// rows are never returned.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Task {
@@ -470,7 +489,7 @@ pub struct Task {
     pub description: Option<String>,
     pub status: TaskStatus,
     pub priority: Option<TaskPriority>,
-    /// Local calendar date TEXT (never a UTC instant), nullable; untouched in 0006.
+    /// Local calendar date TEXT (`YYYY-MM-DD`, never a UTC instant), nullable.
     pub due_date: Option<String>,
     pub project_id: Option<String>,
     pub created_at: i64,

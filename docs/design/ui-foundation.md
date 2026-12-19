@@ -133,3 +133,9 @@
 - 看板六列固定顺序 `BACKLOG / TODO / IN_PROGRESS / REVIEW / DONE / CANCELLED`，列头同时显示原始状态、中文标签与真实计数；卡片 `article` 以标题 `h3` 命名，显示标题、描述、Project 名称或「未关联」、`StatusBadge`（`<raw> · <中文标签>`），DONE 显示完成时间，CANCELLED 不显示。每张卡片的 `SelectField` 标签为 `移动 Task「<标题>」`，含全部六值且可访问名称含 Task 标题；移动不靠拖拽或颜色，任何状态可移动到任意状态。等待期间禁用状态选择／编辑并显示 `aria-busy`／「正在保存状态…」；失败留在原持久化列并显示 `role=alert`，可重试；成功显示 `role=status` 反馈。
 - 创建／编辑弹窗基于共享 `Modal`（既有焦点陷阱、Escape、焦点归还）与字段控件；打开时聚焦标题。标题空白本地提示且不调用 API；Project 选择可选「未关联」或任何已确认 Project（归档项标注「（已归档）」，空列表有提示；读取失败让整页显示诚实错误）；失败保留草稿可重试，pending 中字段与动作禁用且取消／Escape 不关闭；取消／Escape 丢弃草稿、不调用 API。响应式：1280 为 6 列，≤1180px 3 列、≤860px 2 列、≤560px 1 列，500px 无横向文档溢出。
 - 加载／空／错误为共享 `StatePanel` 真实状态；空看板仍渲染六列并显示 `empty` 面板；Task 或 Project 任一读取失败都显示 `error` + 「重试」。持久化／事件语义、schema 与测试见 [task-kanban-0006.md](task-kanban-0006.md)；任务状态与 `completed_at`、ActivityEvent 原子写入的完整说明以该文档和代码为准。
+
+## 12. 0007 补充：Task 优先级、本机日历截止日期与稳定排序
+
+- `/tasks` 的创建／编辑弹窗继续使用共享 `Modal`、`SelectField`、`TextField` 与 `Button`：新增「优先级」原生 select（「未设置」+ `LOW · 低` / `MEDIUM · 中` / `HIGH · 高` / `URGENT · 紧急`）与「截止日期」`type="date"` 输入和可见的「清空日期」按钮；字段有 label、hint、禁用与错误保留草稿行为。日期值按 `YYYY-MM-DD` 字符串传递与显示，不经 `Date`。
+- 每张 Task 卡片显示「优先级」与「截止日期」元数据行，未设置显示「未设置」；日期使用 `<time dateTime="YYYY-MM-DD">` 原样显示，无时刻／时区／剩余天数／逾期提醒。新增样式只做布局，沿用既有 tokens 与共享焦点环。
+- 列内展示顺序与 `list_tasks` 相同：优先级权重降序（URGENT > HIGH > MEDIUM > LOW > 未设置）→ 截止日期升序（未设置最后）→ `createdAt` → `id`；六列状态顺序不变，加载／创建／编辑／状态移动／重挂载后都重排。完整校验、API 与测试见 [task-priority-due-date-0007.md](task-priority-due-date-0007.md)。
