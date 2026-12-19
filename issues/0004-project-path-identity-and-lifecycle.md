@@ -21,7 +21,7 @@ started_at: 2026-12-19T04:37:11.152Z
 - [x] 同一 Project 不得重复添加同一根；用户可显式把已登记目录加入另一个 Project。
 - [x] Git worktree 顶层和主工作树分别登记；创建／登记 linked worktree 不会把两者当作同一 ProjectPath，也不单凭共享 common Git dir 合并 Project。
 - [x] monorepo 子目录不创建新 ProjectPath；用户可通过明确的非 Git 根操作确认独立 ProjectPath，而不是自动猜测。
-- [ ] 外置盘或目录暂时不存在时只显示路径不可访问；下次成功验证可恢复，不改变 ACTIVE／ARCHIVED，不删 Project、Task 或历史。
+- [x] 外置盘或目录暂时不存在时只显示路径不可访问；下次成功验证可恢复，不改变 ACTIVE／ARCHIVED，不删 Project、Task 或历史。
 - [ ] 归档／取消归档只切换用户意图与默认列表可见性，全部数据保留；移除 ProjectPath 关联不删 Session、Task 或 Activity。
 - [ ] V1 不提供 Project 硬删除、级联删除或清空历史入口。
 
