@@ -29,6 +29,11 @@ function makeApi(): DesktopApi {
     confirmProjectCandidate: vi.fn(),
     getProject: vi.fn(),
     refreshProject: vi.fn(),
+    setProjectArchived: vi.fn(),
+    addGitRootToProject: vi.fn(),
+    addNonGitRootToProject: vi.fn(),
+    shareProjectPath: vi.fn(),
+    removeProjectPath: vi.fn(),
   };
 }
 

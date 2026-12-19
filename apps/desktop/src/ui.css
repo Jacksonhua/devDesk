@@ -55,6 +55,12 @@
 .ui-modal-body { padding: 20px; color: var(--ink-muted); font-size: 13px; line-height: 1.7; }
 .ui-icon-button { display: inline-grid; width: 32px; height: 32px; place-items: center; border: 0; border-radius: 7px; background: transparent; color: var(--ink-subtle); }
 .ui-icon-button:hover { background: var(--surface-2); color: var(--ink); }
+.ui-modal-body > p:first-child { margin-top: 0; }
+.ui-modal-body > p { overflow-wrap: anywhere; }
+.ui-modal-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+.ui-modal-actions > * { margin-top: 0; }
+.ui-modal-body .ui-state-panel { max-width: none; margin-top: 14px; }
+.ui-modal-body .form-message { overflow-wrap: anywhere; }
 
 @keyframes devdesk-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) {
@@ -66,4 +72,6 @@
   .ui-page-description { font-size: 14px; }
   .ui-state-panel { padding: 18px 16px; }
   .ui-state-panel h2 { font-size: 20px; }
+  .ui-modal-layer { padding: 12px; }
+  .ui-modal-actions > * { flex: 1 1 auto; }
 }
