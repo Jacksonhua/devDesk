@@ -9,7 +9,7 @@
 - `provider TEXT NOT NULL DEFAULT 'local'`：`'local'` 表示仅本地 locator 确认、没有外部身份；`'github'` 表示用户已显式匹配一个 GitHubRepo。
 - `external_repo_id TEXT`：已确认匹配时等于 `github_repos.repository_id`（GitHub 外部 Repository ID 的十进制 TEXT），不是 URL；应用层要求目标存在于 `github_repos`。不是数据库外键（沿既有列），也没有唯一索引。
 
-0027 不新增表或 migration。一个 ProjectRepo 行同一时刻只有一个 `external_repo_id`（至多匹配一个 GitHubRepo）；同一 GitHubRepo 可被多个 ProjectRepo、多个 Project 匹配，不做独占约束。`project_repos.id` 关联身份不变；`selected_at` 等既有语义不变。
+0027 不新增表或 migration。一个 ProjectRepo 行同一时刻只有一个 `external_repo_id`（至多匹配一个 GitHubRepo）；同一 GitHubRepo 可被多个 ProjectRepo、多个 Project 匹配，不做独占约束。`project_repos.id`、`created_at` 等既有语义不变（`selected_at` 是 `github_sync_repositories` 的字段，与匹配无关）。
 
 既有操作语义调整/确认：
 
@@ -62,7 +62,7 @@
 - **UNLINKED** → 徽章/文案 `未匹配 GitHubRepo`；无确认/解除按钮。
 - **CANDIDATES** → `GitHub 候选待确认`；列候选的 fullName、GitHubRepo ID、最近确认时间；每个候选有显式按钮（aria-label 如 `确认匹配 GitHubRepo <fullName>（ID <repositoryId>）`）。多个候选显示“有 N 个候选，请选择正确的一个；不会自动猜测”的 status 文案；加载时绝不自动调用 link。点击仅以 `(project.id, repo.id, candidate.repositoryId)` 调用一次 link；成功后更新 Project/matches 并提示已匹配；失败显示 alert 且保持候选状态。
 - **CONFIRMED** → `已匹配 GitHubRepo`；显示 linkedRepo 当前 fullName、GitHubRepo ID，链接到 `/github/<repositoryId>`（GitHubRepo 详情）；“解除 GitHub 匹配”调用一次 unlink，成功后应用返回 view 与提示“ProjectRepo 关联与 GitHubRepo 历史保留”；无候选时变 UNLINKED，有 URL 候选时回到 CANDIDATES。若另有 URL 候选（id 不同），显示“其他候选 / 可改配”及改配按钮（同一 link API），成功后 linked 更新、不新建 ProjectRepo 行。link/unlink 失败显示真实 `errorMessage` alert，保留旧显示。
-- 赛态：匹配请求有 generation/mounted 守卫；link/unlink 进行中及 0005 的 ProjectRepo 编辑/确认操作被串行化或共享操作 generation 防护，旧响应不能覆盖新的 ProjectRepo 地址编辑/提示或较新的 link/unlink 状态；如有提交成功但被判定过期的响应，重新读取 Project+matches 以确保已提交变更最终显示。成功后焦点移到更新后的匹配 heading/status，不落回 body。项目切换（含 A→B→A）用捕获的请求 generation 而非仅 id 字符串防护。
+- 竞态：匹配请求有 generation/mounted 守卫；link/unlink 进行中及 0005 的 ProjectRepo 编辑/确认操作被串行化或共享操作 generation 防护，旧响应不能覆盖新的 ProjectRepo 地址编辑/提示或较新的 link/unlink 状态；如有提交成功但被判定过期的响应，重新读取 Project+matches 以确保已提交变更最终显示。成功后焦点移到更新后的匹配 heading/status，不落回 body。项目切换（含 A→B→A）用捕获的请求 generation 而非仅 id 字符串防护。
 - 既有 copy 更新以反映 GitHubRepo 同步/匹配已可用，同时明确匹配动作本身只读写本地 SQLite、不访问网络、不修改 GitHub。其他 0005 界面与按钮保留；无 GitHub 写、Review、远端 Branch、未同步仓库选择或 PAT/token UI；使用共享 `Button`/`StatusBadge`/错误文案与已有样式 tokens，无远程资源/新设计变量。
 
 `api.ts` 类型 `ProjectRepoGithubMatchState`、`GitHubRepoMatchInfo`、`ProjectRepoGithubMatch`、`ProjectRepoGithubMatchesView` 及方法 `listProjectRepoGithubMatches(projectId)`、`linkProjectRepoGithubRepo(projectId, repoId, githubRepositoryId)`、`unlinkProjectRepoGithubRepo(projectId, repoId)` 与 Rust DTO/命令一一对应（camelCase）。Tauri commands 在 `commands.rs` 注册于 `lib.rs`。

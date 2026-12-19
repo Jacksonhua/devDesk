@@ -16,7 +16,7 @@
 | GitHubRepo（未来 0026／0027） | GitHub 只读同步 | 本切片不存在 | 以 GitHub 外部 Repository ID 为稳定身份；本切片没有任何 GitHub 实体、外部 ID 或同步 |
 
 - 观察、刷新、扫描都**不会**创建 ProjectRepo；`Project.repos` 只来自 `project_repos WHERE removed_at IS NULL`。
-- `ProjectRepo.provider` 在本切片恒为 `'local'`（来自本地证据的显式确认，尚无经核实的外部提供商身份）；`external_repo_id` 恒为 `NULL`，预留给未来显式 GitHubRepo 匹配写入。用户显式重新确认（复活）或修正本地 locator 时会把 `external_repo_id` 置 NULL（本切片恒 NULL；未来若已显式匹配外部 ID，本地地址变更后需重新建立匹配）。`provider`／`external_repo_id` 不是同步状态；本切片没有同步表、游标、健康或任务。
+- `ProjectRepo.provider` 在本切片恒为 `'local'`（来自本地证据的显式确认，尚无经核实的外部提供商身份）；`external_repo_id` 恒为 `NULL`，预留给未来显式 GitHubRepo 匹配写入。用户显式重新确认（复活）或修正本地 locator 时会把 `external_repo_id` 置 NULL（本切片恒 NULL）。**0027 后续：** `provider` 可为 `'github'`、`external_repo_id` 可指向已同步 `github_repos.repository_id`；`update_repo` 保留已确认匹配，解除匹配走显式 unlink，详见 [ProjectRepo ↔ GitHubRepo 匹配和确认（0027）](github-repo-matching-0027.md)。`provider`／`external_repo_id` 不是同步状态；本切片没有同步表、游标、健康或任务。
 - URL 不是主键，也不是稳定的外部仓库身份：关联行有独立 UUID；同一 Project 可确认多个 remote 候选（包括规范化字符串相同但 kind 不同的两个候选）；同一规范化地址可由多个 Project 各自确认（各自独立 UUID 行，**没有全局唯一约束**）；没有任何按 URL 合并 Project、移动关联或关联其它 Project 的代码路径。
 - 修正只改一条关联的 `locator_kind`／`repo_url`／`normalized_repo_url`／`updated_at`（及所属 Project 的 `updated_at`），保留同一 `id` 与 `created_at`；不改 Project 名称／状态、ProjectPath、快照或任何 Git 配置。确认（新行／复活）、实际修正、实际解除会更新 `projects.updated_at`（见 §4）。
 
@@ -95,7 +95,7 @@ CREATE UNIQUE INDEX idx_project_repos_active_locator
   - 重复确认同一精确候选身份不产生重复行；并发确认由写事务与部分唯一索引（含 kind）保证恰一行、恰一个 `created=true`。
 - `update_project_repo(database, projectId, repoId, locator, now) -> Project`
   - 用户显式修正一条**有效**关联的 locator；可以是观察到的另一条 URL（UI 提供下拉），也可以手动编辑为任意非空地址（这是用户自己的元数据，**不要求新地址是已观察候选**，也不验证可达性）。
-  - 保存前做 §3.1 的 `sanitize_confirmed_locator` 与规范化；`update_repo` 写入清洗后的 locator、其规范化字符串以及该规范化结果的 `locator_kind`，并清 `external_repo_id=NULL`。同一行 id 与 `created_at` 保留；仅在任一已确认元数据（kind／`repo_url`／`normalized_repo_url`）实际变化时写 `updated_at = now` 并更新 `projects.updated_at`。完全相同的修正是无操作（`updated_at` 不变）。
+  - 保存前做 §3.1 的 `sanitize_confirmed_locator` 与规范化；`update_repo` 写入清洗后的 locator、其规范化字符串以及该规范化结果的 `locator_kind`（本切片清 `external_repo_id=NULL`；**0027 后续改为保留 provider／external_repo_id，解除匹配由显式 unlink 处理**）。同一行 id 与 `created_at` 保留；仅在任一已确认元数据（kind／`repo_url`／`normalized_repo_url`）实际变化时写 `updated_at = now` 并更新 `projects.updated_at`。完全相同的修正是无操作（`updated_at` 不变）。
   - 若新 `(locator_kind, normalized_repo_url)` 与本 Project **另一条有效关联**相同 → `project-repo-exists`，两行均不变（不自动合并）。若与本行自身相同则允许更换 URL 写法（同一行）。
   - 未知／已软移除／属于其他 Project 的 `repoId` → `repo-not-found`（不会泄露或改写其他 Project）；未知 Project → `project-not-found`。
 - `remove_project_repo(database, projectId, repoId, now) -> Project`
