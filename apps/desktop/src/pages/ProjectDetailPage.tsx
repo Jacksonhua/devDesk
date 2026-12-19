@@ -225,10 +225,29 @@ export default function ProjectDetailPage({ api = tauriApi }: ProjectDetailPageP
     void api
       .listProjects()
       .then((loaded) => {
-        if (active) setAliasProjects(loaded);
+        if (!active) return;
+        const resolved = resolveProjectAlias(loaded, project.id);
+        if (resolved.state === 'resolved' && resolved.rootId !== project.id) {
+          setAliasProjects(loaded);
+          return;
+        }
+        // Keep a freshly returned merge outcome visible if a re-read is stale, but still show
+        // a resolvable chain whenever the real Project list has caught up.
+        setAliasProjects((current) => {
+          const currentResolved = resolveProjectAlias(current, project.id);
+          return currentResolved.state === 'resolved' && currentResolved.rootId !== project.id
+            ? current
+            : loaded;
+        });
       })
       .catch(() => {
-        if (active) setAliasProjects([]);
+        if (!active) return;
+        setAliasProjects((current) => {
+          const currentResolved = resolveProjectAlias(current, project.id);
+          return currentResolved.state === 'resolved' && currentResolved.rootId !== project.id
+            ? current
+            : [];
+        });
       });
     return () => {
       active = false;
@@ -310,6 +329,13 @@ export default function ProjectDetailPage({ api = tauriApi }: ProjectDetailPageP
   }
 
   function handleMerged(outcome: ProjectMergeOutcome) {
+    setAliasProjects((current) => [
+      outcome.source,
+      outcome.keeper,
+      ...current.filter(
+        (candidate) => candidate.id !== outcome.source.id && candidate.id !== outcome.keeper.id,
+      ),
+    ]);
     setProject(outcome.source);
     setMergeOpen(false);
     setNotice(
