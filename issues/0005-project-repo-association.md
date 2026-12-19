@@ -21,7 +21,7 @@ started_at: 2026-12-19T05:17:03.471Z
 - [x] 用户可确认多个 remote 候选、修正关联或解除关联；重复同一关联不产生重复记录，同一 Repo 可关联多个 Project。
 - [x] SSH／HTTPS 等 URL 规范化形式可用于提出候选，但提示这是候选证据；不从 URL 相同推导 Project 合并或远程对象身份。
 - [x] 无 remote 或 remote 不可访问时能保持无关联，不报伪造关联；失败不删除现有 ProjectRepo。
-- [ ] 解除关联只删内部关联，不删除 Project、历史 Activity 或其他 Project 的关联。
+- [x] 解除关联只删内部关联，不删除 Project、历史 Activity 或其他 Project 的关联。
 - [ ] 界面明确标注尚未远程同步；不加入 GitHub API 或其他远程读取。
 - [ ] 测试覆盖多 remote、不同 URL 形式、重复确认、解除与复杂子模块场景；不将普通文件夹猜测为远程仓库。
 
