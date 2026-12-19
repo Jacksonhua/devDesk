@@ -2,6 +2,8 @@
 
 0011 为首个纵向切片建立独立的 Source 运行模型：Project Scanner 与 Git 各自恰有一个实例，持有启用配置、最后已知健康、同步历史／覆盖与鲜度输入。Settings 的数据库诊断后新增“来源状态”区域；不新建导航，不接入 Agent／GitHub 来源，不实现自动调度或凭据。
 
+> **0024 后续：** GitHub Source 现在会在首次成功授权后惰性创建（`id='github'`，内部 TTL 暂定 15 分钟；其授权、刷新与清除由 [GitHub device flow 与令牌生命周期（0024）](github-device-flow-0024.md) 管理）。0011 的通用 Source 视图、健康／同步／鲜度三轴和手动刷新规则不变；GitHub Source 不提供这里的通用手动刷新，以免在仓库同步（0026）之前伪造 coverage。
+
 ## 1. 数据与唯一身份
 
 迁移 `apps/desktop/src-tauri/migrations/0005_sources.sql` 新增：
@@ -51,6 +53,7 @@
 |---|---:|---|
 | Project Scanner | 15 分钟（900000 ms） | 上次扫描根的确认计时；未配置或未成功扫描时为 `UNVERIFIED` |
 | Git | 5 分钟（300000 ms） | 每个活跃 Git ProjectPath 的确认计时 |
+| GitHub（0024 起） | 15 分钟（900000 ms，暂定） | 0024 只有凭据健康检查（空 coverage），鲜度保持 `UNVERIFIED`；仓库范围与最终 TTL 分别由 0025／0026／0034 补齐 |
 
 这些是 0011 的内部固定暂定值，独立于任何自动刷新周期或建议轮询间隔，不是 SLA；0034 用真实测量校准并记录理由。UI 只读显示“内部 TTL：…（只读）”，不提供可编辑 TTL／频率输入，命令行也不接收客户端 TTL。当前没有自动刷新调度器。
 
