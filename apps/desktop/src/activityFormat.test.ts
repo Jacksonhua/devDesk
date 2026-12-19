@@ -1,0 +1,205 @@
+import { describe, expect, it } from 'vitest';
+
+import type { ActivityEvent } from './api';
+import { describeActivityEvent, describeTaskStatus } from './pages/activityFormat';
+
+const T0 = 1_797_610_000_000;
+
+function makeEvent(overrides: Partial<ActivityEvent> = {}): ActivityEvent {
+  return {
+    id: 'event-1',
+    projectId: null,
+    sourceType: 'TASK',
+    sourceId: 'task-1',
+    eventType: 'TASK_CREATED',
+    title: '发布说明',
+    description: null,
+    payloadJson: '{"status":"BACKLOG"}',
+    occurredAt: T0,
+    collectedAt: T0,
+    timeSource: 'user_operation',
+    isBackfilled: false,
+    dedupeKey: 'task:task-1:created',
+    ...overrides,
+  };
+}
+
+describe('describeTaskStatus', () => {
+  it('localizes only the six controlled Task statuses', () => {
+    expect(describeTaskStatus('BACKLOG')).toBe('BACKLOG · 待整理');
+    expect(describeTaskStatus('TODO')).toBe('TODO · 待办');
+    expect(describeTaskStatus('IN_PROGRESS')).toBe('IN_PROGRESS · 进行中');
+    expect(describeTaskStatus('REVIEW')).toBe('REVIEW · 待评审');
+    expect(describeTaskStatus('DONE')).toBe('DONE · 已完成');
+    expect(describeTaskStatus('CANCELLED')).toBe('CANCELLED · 已取消');
+    for (const invalid of ['ARCHIVED', 'done', 'TODO ', '', 42, null, undefined, {}, []]) {
+      expect(describeTaskStatus(invalid)).toBeNull();
+    }
+  });
+});
+
+describe('describeActivityEvent — controlled Task event mapping', () => {
+  it('maps TASK_CREATED to a created-task action with the validated initial status', () => {
+    const result = describeActivityEvent(makeEvent({ payloadJson: '{"status":"BACKLOG"}' }));
+    expect(result.headline).toBe('创建 Task「发布说明」');
+    expect(result.detail).toBe('初始状态：BACKLOG · 待整理');
+    expect(result.payloadIncomplete).toBe(false);
+  });
+
+  it('maps TASK_STATUS_CHANGED to localized from → to labels for both sides', () => {
+    const result = describeActivityEvent(
+      makeEvent({
+        eventType: 'TASK_STATUS_CHANGED',
+        payloadJson: '{"fromStatus":"TODO","toStatus":"REVIEW"}',
+      }),
+    );
+    expect(result.headline).toBe('状态变更「发布说明」');
+    expect(result.detail).toContain('TODO · 待办');
+    expect(result.detail).toContain('→');
+    expect(result.detail).toContain('REVIEW · 待评审');
+    expect(result.payloadIncomplete).toBe(false);
+
+    // Leaving DONE / CANCELLED and jumping to CANCELLED are all plain status changes.
+    const leavingDone = describeActivityEvent(
+      makeEvent({
+        eventType: 'TASK_STATUS_CHANGED',
+        payloadJson: '{"fromStatus":"DONE","toStatus":"CANCELLED"}',
+      }),
+    );
+    expect(leavingDone.detail).toBe('DONE · 已完成 → CANCELLED · 已取消');
+  });
+
+  it('maps TASK_COMPLETED to a completed action with from → DONE labels', () => {
+    const result = describeActivityEvent(
+      makeEvent({
+        eventType: 'TASK_COMPLETED',
+        payloadJson: '{"fromStatus":"REVIEW","toStatus":"DONE"}',
+      }),
+    );
+    expect(result.headline).toBe('完成 Task「发布说明」');
+    expect(result.detail).toBe('REVIEW · 待评审 → DONE · 已完成');
+    expect(result.payloadIncomplete).toBe(false);
+  });
+
+  it('maps TASK_DELETED / TASK_RESTORED to reversible lifecycle actions with the current status', () => {
+    const deleted = describeActivityEvent(
+      makeEvent({ eventType: 'TASK_DELETED', payloadJson: '{"status":"IN_PROGRESS"}' }),
+    );
+    expect(deleted.headline).toBe('删除 Task「发布说明」（可恢复）');
+    expect(deleted.detail).toBe('删除时状态：IN_PROGRESS · 进行中');
+    expect(deleted.payloadIncomplete).toBe(false);
+
+    const restored = describeActivityEvent(
+      makeEvent({ eventType: 'TASK_RESTORED', payloadJson: '{"status":"DONE"}' }),
+    );
+    expect(restored.headline).toBe('恢复 Task「发布说明」');
+    expect(restored.detail).toBe('恢复时状态：DONE · 已完成');
+    expect(restored.payloadIncomplete).toBe(false);
+  });
+
+  it('degrades to the title / event type without inventing statuses when Task payloads are malformed', () => {
+    const title = '损坏的事件';
+    const badPayloads: (string | null)[] = [null, '', 'not-json', '[]', '"BACKLOG"', '42', '{}'];
+
+    for (const payloadJson of badPayloads) {
+      const created = describeActivityEvent(
+        makeEvent({ title, payloadJson: payloadJson }),
+      );
+      expect(created.headline).toBe('创建 Task「损坏的事件」');
+      expect(created.payloadIncomplete).toBe(true);
+      expect(created.detail).toContain('初始状态未知');
+      expect(created.detail).not.toContain('BACKLOG');
+      expect(created.detail).not.toContain('待整理');
+    }
+
+    const inventedStatus = describeActivityEvent(
+      makeEvent({ title, eventType: 'TASK_CREATED', payloadJson: '{"status":"ARCHIVED"}' }),
+    );
+    expect(inventedStatus.payloadIncomplete).toBe(true);
+    expect(inventedStatus.detail).toContain('初始状态未知');
+    expect(inventedStatus.detail).not.toContain('ARCHIVED');
+
+    const changedOneSide = describeActivityEvent(
+      makeEvent({
+        title,
+        eventType: 'TASK_STATUS_CHANGED',
+        payloadJson: '{"fromStatus":"TODO"}',
+      }),
+    );
+    expect(changedOneSide.headline).toBe('状态变更「损坏的事件」');
+    expect(changedOneSide.detail).toContain('TODO · 待办');
+    expect(changedOneSide.detail).toContain('变更后状态未知');
+    expect(changedOneSide.payloadIncomplete).toBe(true);
+
+    const changedBogus = describeActivityEvent(
+      makeEvent({
+        title,
+        eventType: 'TASK_STATUS_CHANGED',
+        payloadJson: '{"fromStatus":"BOGUS","toStatus":42}',
+      }),
+    );
+    expect(changedBogus.headline).toBe('状态变更「损坏的事件」');
+    expect(changedBogus.detail).toContain('变更前后的状态未知');
+    expect(changedBogus.detail).not.toContain('BOGUS');
+    expect(changedBogus.detail).not.toContain('42');
+    expect(changedBogus.payloadIncomplete).toBe(true);
+
+    const completedMissing = describeActivityEvent(
+      makeEvent({ title, eventType: 'TASK_COMPLETED', payloadJson: '{"fromStatus":"REVIEW","toStatus":"NOPE"}' }),
+    );
+    expect(completedMissing.headline).toBe('完成 Task「损坏的事件」');
+    expect(completedMissing.detail).toContain('REVIEW · 待评审');
+    expect(completedMissing.detail).toContain('变更后状态未知');
+    expect(completedMissing.detail).not.toContain('NOPE');
+    expect(completedMissing.payloadIncomplete).toBe(true);
+
+    const deletedMissing = describeActivityEvent(
+      makeEvent({ title, eventType: 'TASK_DELETED', payloadJson: '{"status":"DONE-ish"}' }),
+    );
+    expect(deletedMissing.headline).toBe('删除 Task「损坏的事件」（可恢复）');
+    expect(deletedMissing.detail).toBe('删除时状态未知（事件数据不完整）。');
+    expect(deletedMissing.payloadIncomplete).toBe(true);
+
+    const restoredMissing = describeActivityEvent(
+      makeEvent({ title, eventType: 'TASK_RESTORED', payloadJson: null }),
+    );
+    expect(restoredMissing.headline).toBe('恢复 Task「损坏的事件」');
+    expect(restoredMissing.detail).toBe('恢复时状态未知（事件数据不完整）。');
+    expect(restoredMissing.payloadIncomplete).toBe(true);
+  });
+
+  it('never fabricates meaning for unknown/future Task event types, even with controlled-looking payloads', () => {
+    for (const eventType of ['TASK_ARCHIVED', 'TASK_LINKED', 'SOMETHING_NEW', 'task_created']) {
+      const result = describeActivityEvent(
+        makeEvent({ eventType, title: '未来事件', payloadJson: '{"fromStatus":"TODO","toStatus":"DONE"}' }),
+      );
+      expect(result.headline, eventType).toBe('未来事件');
+      expect(result.detail, eventType).toBeNull();
+      expect(result.payloadIncomplete, eventType).toBe(false);
+    }
+  });
+});
+
+describe('describeActivityEvent — generic non-TASK sources', () => {
+  it('renders only the stored title for future sources and never applies Task payload semantics', () => {
+    for (const sourceType of ['GIT', 'GITHUB', 'AGENT', 'SYSTEM', 'FUTURE_SOURCE']) {
+      const result = describeActivityEvent(
+        makeEvent({
+          sourceType,
+          eventType: 'GIT_COMMIT_CREATED',
+          title: 'Fix the parser crash',
+          payloadJson: '{"fromStatus":"TODO","toStatus":"DONE","status":"BACKLOG"}',
+        }),
+      );
+      expect(result.headline, sourceType).toBe('Fix the parser crash');
+      expect(result.detail, sourceType).toBeNull();
+      expect(result.payloadIncomplete, sourceType).toBe(false);
+    }
+  });
+
+  it('uses a safe stand-in title when the stored title is empty and keeps arbitrary text verbatim', () => {
+    expect(describeActivityEvent(makeEvent({ sourceType: 'GIT', title: '' })).headline).toBe('（无标题）');
+    const markup = '<script>alert(1)</script> & "quoted"';
+    expect(describeActivityEvent(makeEvent({ title: markup })).headline).toBe(`创建 Task「${markup}」`);
+  });
+});
