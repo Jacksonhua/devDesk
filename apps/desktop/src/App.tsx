@@ -15,6 +15,8 @@ import GitHubPage from './pages/GitHubPage';
 import GitHubRepoDetailPage from './pages/GitHubRepoDetailPage';
 import GitHubPullRequestsPage from './pages/GitHubPullRequestsPage';
 import GitHubPullRequestDetailPage from './pages/GitHubPullRequestDetailPage';
+import GitHubIssuesPage from './pages/GitHubIssuesPage';
+import GitHubIssueDetailPage from './pages/GitHubIssueDetailPage';
 
 interface AppProps {
   api?: DesktopApi;
@@ -39,6 +41,11 @@ export function ApplicationRoutes({ api = tauriApi }: AppProps) {
         <Route
           path="github/pull-requests/:repositoryId/:pullRequestId"
           element={<GitHubPullRequestDetailPage api={api} />}
+        />
+        <Route path="github/issues" element={<GitHubIssuesPage api={api} />} />
+        <Route
+          path="github/issues/:repositoryId/:issueId"
+          element={<GitHubIssueDetailPage api={api} />}
         />
         <Route path="github/:repositoryId" element={<GitHubRepoDetailPage api={api} />} />
         <Route path="settings" element={<DiagnosticsPage api={api} />} />
