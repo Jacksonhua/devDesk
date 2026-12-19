@@ -4,8 +4,9 @@ title: Task 优先级、本机截止日期与排序
 milestone: M1
 type: AFK
 label: ready-for-agent
-status: open
+status: in_progress
 blocked_by: [6]
+started_at: 2026-12-19T08:57:54.910Z
 ---
 
 # 0007 — Task 优先级、本机截止日期与排序
