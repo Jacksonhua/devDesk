@@ -55,6 +55,15 @@ struct GitOutput {
     stderr: String,
 }
 
+/// Raw stdout is needed by the commit-history collector so its record delimiter (NUL) and
+/// subject bytes survive unchanged. Existing observers keep using the lossy UTF-8 wrapper.
+pub(crate) struct RawGitOutput {
+    pub success: bool,
+    pub code: Option<i32>,
+    pub stdout: Vec<u8>,
+    pub stderr: Vec<u8>,
+}
+
 struct ParsedStatus {
     head: ObservedHead,
     working_tree: WorkingTreeStatus,
@@ -94,7 +103,7 @@ pub fn issue_from_error(error: &ProjectError) -> PathIssue {
     PathIssue::new(error.code.clone(), error.message.clone())
 }
 
-async fn run_git(cwd: &Path, args: &[&str]) -> Result<GitOutput, GitExecError> {
+fn build_git_command(cwd: &Path, args: &[&str]) -> Command {
     let mut command = Command::new("git");
     command
         .arg("--no-optional-locks")
@@ -121,7 +130,11 @@ async fn run_git(cwd: &Path, args: &[&str]) -> Result<GitOutput, GitExecError> {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
+    command
+}
 
+async fn run_git_bytes(cwd: &Path, args: &[&str]) -> Result<RawGitOutput, GitExecError> {
+    let mut command = build_git_command(cwd, args);
     let output = match tokio::time::timeout(GIT_TIMEOUT, command.output()).await {
         Err(_) => return Err(GitExecError::Timeout),
         Ok(Err(error)) => return Err(GitExecError::Spawn(error.to_string())),
@@ -130,12 +143,28 @@ async fn run_git(cwd: &Path, args: &[&str]) -> Result<GitOutput, GitExecError> {
     if output.stdout.len() > MAX_GIT_OUTPUT_BYTES || output.stderr.len() > MAX_GIT_OUTPUT_BYTES {
         return Err(GitExecError::TooLarge);
     }
-    Ok(GitOutput {
+    Ok(RawGitOutput {
         success: output.status.success(),
         code: output.status.code(),
-        stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
-        stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+        stdout: output.stdout,
+        stderr: output.stderr,
     })
+}
+
+async fn run_git(cwd: &Path, args: &[&str]) -> Result<GitOutput, GitExecError> {
+    let raw = run_git_bytes(cwd, args).await?;
+    Ok(GitOutput {
+        success: raw.success,
+        code: raw.code,
+        stdout: String::from_utf8_lossy(&raw.stdout).into_owned(),
+        stderr: String::from_utf8_lossy(&raw.stderr).into_owned(),
+    })
+}
+
+/// Read-only raw Git command for the commit-history collector. It uses the exact same safe
+/// flags, environment, timeout and output ceiling as every other observation in this module.
+pub(crate) async fn run_git_safe(cwd: &Path, args: &[&str]) -> Result<RawGitOutput, ProjectError> {
+    run_git_bytes(cwd, args).await.map_err(map_exec_error)
 }
 
 fn map_exec_error(error: GitExecError) -> ProjectError {
@@ -162,8 +191,8 @@ fn map_exec_error(error: GitExecError) -> ProjectError {
 
 /// Converts a failed Git command into a fixed, path-free reason. Raw stderr is deliberately
 /// never surfaced: it can contain local paths or credentials from remote configuration.
-fn map_failed_output(output: &GitOutput) -> ProjectError {
-    let stderr = output.stderr.to_lowercase();
+fn failed_output_reason(stderr: &str, code: Option<i32>) -> ProjectError {
+    let stderr = stderr.to_lowercase();
     if stderr.contains("dubious ownership") {
         ProjectError::new(
             "git-unsafe-repository",
@@ -176,13 +205,19 @@ fn map_failed_output(output: &GitOutput) -> ProjectError {
             "git-command-failed",
             format!(
                 "Git 无法读取此工作副本（退出码 {}）。",
-                output
-                    .code
-                    .map(|code| code.to_string())
+                code.map(|code| code.to_string())
                     .unwrap_or_else(|| "未知".to_string())
             ),
         )
     }
+}
+
+fn map_failed_output(output: &GitOutput) -> ProjectError {
+    failed_output_reason(&output.stderr, output.code)
+}
+
+pub(crate) fn map_failed_raw_output(output: &RawGitOutput) -> ProjectError {
+    failed_output_reason(&String::from_utf8_lossy(&output.stderr), output.code)
 }
 
 fn unreadable_output() -> ProjectError {

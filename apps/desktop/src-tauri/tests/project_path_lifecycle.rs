@@ -1414,15 +1414,15 @@ async fn version_2_database_upgrades_to_lifecycle_schema_and_preserves_projects_
         .expect("a version-2 database upgrades in place");
     let health = inspect_health(&upgraded).await.unwrap();
     assert_eq!(health.state, devdesk_lib::domain::HealthState::Ready);
-    assert_eq!(health.migration_version, 10);
-    assert_eq!(health.migrations.len(), 10);
+    assert_eq!(health.migration_version, 11);
+    assert_eq!(health.migrations.len(), 11);
     assert_eq!(
         health
             .migrations
             .iter()
             .map(|migration| migration.version)
             .collect::<Vec<_>>(),
-        vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+        vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
     );
     assert!(health.migrations.iter().all(|migration| migration.success));
 
@@ -1503,8 +1503,8 @@ async fn version_2_database_upgrades_to_lifecycle_schema_and_preserves_projects_
     upgraded.close().await;
     let reopened = initialize_database(app_data.path()).await.unwrap();
     let health = inspect_health(&reopened).await.unwrap();
-    assert_eq!(health.migration_version, 10);
-    assert_eq!(health.migrations.len(), 10);
+    assert_eq!(health.migration_version, 11);
+    assert_eq!(health.migrations.len(), 11);
     assert_eq!(list_persistence_checks(&reopened).await.unwrap().len(), 1);
     assert_eq!(table_count(&reopened, "projects").await, 1);
 }
@@ -1531,6 +1531,8 @@ async fn schema_contains_no_out_of_scope_future_entities() {
             "github_repos",
             "github_sync_repositories",
             "persistence_checks",
+            "project_path_git_commit_baseline_anchors",
+            "project_path_git_commit_cursors",
             "project_path_git_snapshots",
             "project_paths",
             "project_repos",

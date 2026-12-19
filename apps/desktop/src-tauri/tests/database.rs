@@ -28,8 +28,8 @@ async fn fresh_app_data_creates_migrated_wal_database_with_enabled_foreign_keys(
     assert_eq!(health.journal_mode.to_lowercase(), "wal");
     assert!(health.foreign_keys);
     assert!(!health.sqlite_version.is_empty());
-    assert_eq!(health.migration_version, 10);
-    assert_eq!(health.migrations.len(), 10);
+    assert_eq!(health.migration_version, 11);
+    assert_eq!(health.migrations.len(), 11);
     assert_eq!(health.migrations[0].version, 1);
     assert!(health.migrations[0].success);
     assert_eq!(health.migrations[1].version, 2);
@@ -50,6 +50,8 @@ async fn fresh_app_data_creates_migrated_wal_database_with_enabled_foreign_keys(
     assert!(health.migrations[8].success);
     assert_eq!(health.migrations[9].version, 10);
     assert!(health.migrations[9].success);
+    assert_eq!(health.migrations[10].version, 11);
+    assert!(health.migrations[10].success);
     assert!(health.checked_at > 0);
 }
 
@@ -71,15 +73,15 @@ async fn saved_probe_survives_closing_and_reopening_database() {
     assert_eq!(checks[0].note, "survives restart");
     assert_eq!(checks[0].created_at, 1_797_610_000_000);
     let health = inspect_health(&reopened).await.unwrap();
-    assert_eq!(health.migration_version, 10);
-    assert_eq!(health.migrations.len(), 10);
+    assert_eq!(health.migration_version, 11);
+    assert_eq!(health.migrations.len(), 11);
     assert_eq!(
         health
             .migrations
             .iter()
             .map(|migration| migration.version)
             .collect::<Vec<_>>(),
-        vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+        vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
     );
 }
 
@@ -110,7 +112,7 @@ async fn health_report_serializes_stable_camel_case_contract() {
     assert!(value.get("databasePath").is_some());
     assert_eq!(value["journalMode"], "wal");
     assert_eq!(value["foreignKeys"], true);
-    assert_eq!(value["migrationVersion"], 10);
+    assert_eq!(value["migrationVersion"], 11);
     assert!(value["migrations"].is_array());
     assert!(value.get("checkedAt").is_some());
 }
