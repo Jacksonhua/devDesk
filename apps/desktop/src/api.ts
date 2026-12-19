@@ -159,6 +159,8 @@ export interface Project {
   name: string;
   description: string | null;
   status: ProjectStatus;
+  /** Direct merge pointer; kept raw so callers can resolve chains with a cycle guard. */
+  mergedIntoProjectId: string | null;
   createdAt: number;
   updatedAt: number;
   paths: ProjectPath[];
@@ -166,6 +168,26 @@ export interface Project {
   repos: ProjectRepo[];
   /** Candidate suggestions derived on read from local Git snapshot remotes. */
   repoCandidates: ProjectRepoCandidate[];
+}
+
+/** Result of a non-destructive Project merge; counts describe the source's active data. */
+export interface ProjectMergeOutcome {
+  source: Project;
+  keeper: Project;
+  movedPaths: number;
+  deduplicatedPaths: number;
+  movedRepos: number;
+  deduplicatedRepos: number;
+  movedTasks: number;
+}
+
+/** Result of explicitly moving selected associations and Tasks between Projects. */
+export interface ProjectSplitOutcome {
+  source: Project;
+  target: Project;
+  movedPaths: number;
+  movedRepos: number;
+  movedTasks: number;
 }
 
 /** How a normalized remote locator was classified for candidate grouping only. */
@@ -627,6 +649,14 @@ export interface DesktopApi {
   refreshProject(projectId: string): Promise<Project>;
   /** Flips only the user's ACTIVE/ARCHIVED intent; retains every path and snapshot. */
   setProjectArchived(projectId: string, archived: boolean): Promise<Project>;
+  /** Non-destructively merges one active Project into another and keeps an archived alias. */
+  mergeProjects(sourceProjectId: string, keeperProjectId: string): Promise<ProjectMergeOutcome>;
+  /** Moves only the explicitly selected paths, repos and Tasks to the target Project. */
+  splitProject(
+    sourceProjectId: string,
+    targetProjectId: string,
+    selection: { pathIds: string[]; repoIds: string[]; taskIds: string[] },
+  ): Promise<ProjectSplitOutcome>;
   /** Explicitly adds a Git worktree top-level (never a subdirectory) to an existing Project. */
   addGitRootToProject(projectId: string, rootPath: string): Promise<AddProjectPathResult>;
   /** Explicitly confirms a non-Git directory itself as a root on an existing Project. */
@@ -792,6 +822,20 @@ export const tauriApi: DesktopApi = {
   refreshProject: (projectId: string) => invoke<Project>('refresh_project', { projectId }),
   setProjectArchived: (projectId: string, archived: boolean) =>
     invoke<Project>('set_project_archived', { projectId, archived }),
+  mergeProjects: (sourceProjectId: string, keeperProjectId: string) =>
+    invoke<ProjectMergeOutcome>('merge_projects', { sourceProjectId, keeperProjectId }),
+  splitProject: (
+    sourceProjectId: string,
+    targetProjectId: string,
+    selection: { pathIds: string[]; repoIds: string[]; taskIds: string[] },
+  ) =>
+    invoke<ProjectSplitOutcome>('split_project', {
+      sourceProjectId,
+      targetProjectId,
+      pathIds: selection.pathIds,
+      repoIds: selection.repoIds,
+      taskIds: selection.taskIds,
+    }),
   addGitRootToProject: (projectId: string, rootPath: string) =>
     invoke<AddProjectPathResult>('add_git_project_root', { projectId, rootPath }),
   addNonGitRootToProject: (projectId: string, rootPath: string) =>

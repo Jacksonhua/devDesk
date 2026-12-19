@@ -8,6 +8,7 @@ import type {
   TaskStatus,
 } from '../api';
 import { TASK_STATUS_LABELS } from './activityFormat';
+import { resolveProjectAlias } from './projectAlias';
 import {
   compareKnownActivityEvents,
   compareUnknownActivityEvents,
@@ -129,10 +130,25 @@ function latestObservationFromAvailablePaths(project: Project): number | null {
   return maxTimestamp(times);
 }
 
-function latestKnownActivityForProject(projectId: string, events: ActivityEvent[]): ActivityEvent | null {
+/**
+ * 0014: a Project's activity evidence includes events whose original attribution is any
+ * archived alias whose resolved root is this Project. The event rows themselves are never
+ * rewritten; only the aggregation treats the alias tree as the keeper's access scope.
+ */
+function latestKnownActivityForProject(
+  projects: Project[],
+  projectId: string,
+  events: ActivityEvent[],
+): ActivityEvent | null {
   let best: ActivityEvent | null = null;
   for (const event of events) {
-    if (event.projectId !== projectId) continue;
+    if (event.projectId === null) continue;
+    let belongsToProject = event.projectId === projectId;
+    if (!belongsToProject) {
+      const resolved = resolveProjectAlias(projects, event.projectId);
+      belongsToProject = resolved.state === 'resolved' && resolved.rootId === projectId;
+    }
+    if (!belongsToProject) continue;
     if (!isKnownOccurrenceTime(event.occurredAt)) continue;
     if (best === null || compareKnownActivityEvents(event, best) < 0) best = event;
   }
@@ -166,7 +182,7 @@ export function buildRecentProjects(
   let withoutEvidenceCount = 0;
 
   for (const project of projects) {
-    if (project.status === 'archived') {
+    if (project.status === 'archived' || project.mergedIntoProjectId !== null) {
       archivedCount += 1;
       continue;
     }
@@ -177,7 +193,7 @@ export function buildRecentProjects(
     }
 
     const commit = latestCommitFromAvailablePaths(project);
-    const activity = latestKnownActivityForProject(project.id, events);
+    const activity = latestKnownActivityForProject(projects, project.id, events);
     const observationAt = latestObservationFromAvailablePaths(project);
 
     let evidenceKind: ProjectEvidenceKind | null = null;

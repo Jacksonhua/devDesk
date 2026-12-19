@@ -89,3 +89,7 @@
 - `listTasks()` 与 `listActivityEvents()` 没有分页／范围参数，Overview 不申请新 API；因此“最近”只按已有排序取前 N。
 - GitHub 区域只显示真实连接状态与入口，不汇总 PR／Issue 数量；这些仍在 GitHub 页面查看。
 - Agent 采集、Needs Attention 规则、通知、AI 摘要不在本切片；分别由后续任务接入。
+
+## 10. 0014 别名／归档适配
+
+0014 合入后，Overview 的最近项目仍只显示 `status='active'` 且未合并的 Project（归档别名不进入活跃列表、计入 `archivedCount`）。`buildRecentProjects` 通过 `resolveProjectAlias` 沿 `mergedIntoProjectId` 链解析：event 原始 `projectId` 属于当前 Project 的归档别名（含链）时，该事件可作为保留者的最近活动证据；事件的原始归因字段不被改写，Overview 的全局最近活动列表仍直接使用 `listActivityEvents()` 的原始事件。合并／拆分不产生新的 Overview 数据或事件；别名／归档行为由 0014 的 Project 页面完整呈现。

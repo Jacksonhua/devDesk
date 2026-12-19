@@ -24,6 +24,7 @@ use crate::github_repo_api::HttpGitHubRepoApi;
 use crate::github_repository_api::HttpGitHubRepositoryApi;
 use crate::github_sync::{self, GitHubRepositoryCatalog, GitHubRepositorySelectionResult};
 use crate::github_sync_repository::GitHubSyncRepository;
+use crate::project_grouping::{self, ProjectMergeOutcome, ProjectSplitOutcome};
 use crate::projects::{self, AddProjectPathOutcome};
 use crate::sources::{self, SourceView};
 use crate::startup::StartupStatus;
@@ -194,6 +195,44 @@ pub async fn add_git_project_root(
         &database,
         &project_id,
         &root_path,
+        application::unix_time_ms(),
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn merge_projects(
+    source_project_id: String,
+    keeper_project_id: String,
+    state: tauri::State<'_, AppState>,
+) -> Result<ProjectMergeOutcome, ProjectError> {
+    let database = state.database().map_err(|_| database_unavailable())?;
+    project_grouping::merge_projects(
+        &database,
+        &source_project_id,
+        &keeper_project_id,
+        application::unix_time_ms(),
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn split_project(
+    source_project_id: String,
+    target_project_id: String,
+    path_ids: Vec<String>,
+    repo_ids: Vec<String>,
+    task_ids: Vec<String>,
+    state: tauri::State<'_, AppState>,
+) -> Result<ProjectSplitOutcome, ProjectError> {
+    let database = state.database().map_err(|_| database_unavailable())?;
+    project_grouping::split_project(
+        &database,
+        &source_project_id,
+        &target_project_id,
+        &path_ids,
+        &repo_ids,
+        &task_ids,
         application::unix_time_ms(),
     )
     .await

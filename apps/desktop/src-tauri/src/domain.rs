@@ -278,6 +278,9 @@ pub struct Project {
     pub name: String,
     pub description: Option<String>,
     pub status: ProjectStatus,
+    /// Direct merge pointer (`None` for a root Project). An archived Project with this set is
+    /// an alias; the chain is resolved to its root by `project_grouping::resolve_project_root_id`.
+    pub merged_into_project_id: Option<String>,
     pub created_at: i64,
     pub updated_at: i64,
     pub paths: Vec<ProjectPath>,

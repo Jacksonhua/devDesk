@@ -17,7 +17,7 @@ use std::path::Path;
 use crate::database::Database;
 use crate::domain::{
     AlreadyConfirmedPath, ObservedHead, PathAvailability, PathIssue, Project, ProjectCandidate,
-    ProjectError, ProjectPath, ProjectPathKind, ProjectRepo, ProjectRepoCandidate, ProjectStatus,
+    ProjectError, ProjectPath, ProjectPathKind, ProjectRepo, ProjectRepoCandidate,
     RemoteLocatorKind, RepoEvidence, ScanResult, ScanWarning,
 };
 use crate::git::{
@@ -27,7 +27,8 @@ use crate::git::{
 };
 use crate::logging::Logger;
 use crate::project_repository::{
-    AddProjectPathInput, NewProjectInput, ProjectRepository, RemoveRepoResult, UpdateRepoResult,
+    AddProjectPathInput, NewProjectInput, ProjectRepository, RemoveRepoResult,
+    SetProjectArchivedOutcome, UpdateRepoResult,
 };
 
 #[derive(Debug)]
@@ -970,16 +971,20 @@ pub async fn set_project_archived(
     now: i64,
 ) -> Result<Project, ProjectError> {
     let repository = ProjectRepository::new(database.pool());
-    let status = if archived {
-        ProjectStatus::Archived
-    } else {
-        ProjectStatus::Active
-    };
-    let found = repository
-        .set_project_status(project_id, status, now)
-        .await?;
-    if !found {
-        return Err(not_found());
+    // The alias guard and the status write share one repository transaction so a concurrent
+    // merge cannot interleave between them.
+    match repository
+        .set_project_archived_state(project_id, archived, now)
+        .await?
+    {
+        SetProjectArchivedOutcome::Completed => {}
+        SetProjectArchivedOutcome::NotFound => return Err(not_found()),
+        SetProjectArchivedOutcome::AliasRestoreRejected => {
+            return Err(ProjectError::new(
+                "project-merged-alias",
+                "这个 Project 是已合并的归档别名，不能直接恢复为活跃 Project。请从保留的 Project 中拆分需要移回的关联。",
+            ))
+        }
     }
     let project = repository
         .get_project(project_id)
