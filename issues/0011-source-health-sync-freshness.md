@@ -19,7 +19,7 @@ started_at: 2026-12-19T05:42:57.531Z
 
 - [x] 每个独立采集身份恰有一个唯一 Source 实例；启用配置、Source Health、Sync Result、同步历史与 Data Freshness 都由它持有。Provider 静态注册信息不重复保存运行状态。
 - [x] 启用／停用是独立配置标记：可叠加在最后已知健康上，允许停用来源保留诊断，不把 `DISABLED` 写入健康枚举；停用不删除历史。
-- [ ] Source Health 仅取 `AVAILABLE`、`UNAVAILABLE`、`PERMISSION_DENIED`、`UNSUPPORTED`、`ERROR`、`UNKNOWN`；瞬时检测 `DETECTED` 不持久化成健康值，未安装／不可达显示 `UNAVAILABLE` 并附原因。
+- [x] Source Health 仅取 `AVAILABLE`、`UNAVAILABLE`、`PERMISSION_DENIED`、`UNSUPPORTED`、`ERROR`、`UNKNOWN`；瞬时检测 `DETECTED` 不持久化成健康值，未安装／不可达显示 `UNAVAILABLE` 并附原因。
 - [ ] 同步可记录完整成功、部分完成、失败／取消及实际覆盖范围；部分完成只刷新成功覆盖对象，未刷新对象保留旧确认时间并指出缺口。请求／限流失败属于 Sync Result，不自动改写健康；只有健康检查也确认不可访问才改变健康。
 - [ ] Data Freshness 仅取 `UNVERIFIED`／`FRESH`／`STALE`，由“当前时间－最近一次成功确认时间”与来源声明的内部 TTL 比较；无确认、边界内、超界均有用可注入时钟的测试。
 - [ ] 成功但未变化的扫描重置确认时间与覆盖信息，不推进内容变化时间，不生成 ActivityEvent；同步失败本身不会立即让仍在 TTL 内的数据变 `STALE`。
