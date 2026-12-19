@@ -486,3 +486,61 @@ textarea:focus { border-color: var(--primary); }
   .project-repo-actions > * { flex: 1 1 auto; }
   .project-repo-item-head, .project-repo-candidate-head { align-items: stretch; }
 }
+
+/* 0006 — Personal Task kanban. Layout only: colors, surfaces, buttons, badges and state
+   panels reuse the shared tokens and ui.tsx components above. */
+.tasks-page .ui-page-header h1 { font-size: clamp(36px, 4.4vw, 56px); }
+.tasks-page > .ui-state-panel { margin-bottom: 16px; }
+.task-notice { margin: 0 0 14px; }
+.task-board-toolbar { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 16px; margin: 0 0 12px; }
+.task-board-count { margin: 0; color: var(--ink-muted); font-family: var(--mono); font-size: 10px; line-height: 1.5; }
+.task-board-order { margin: 0; max-width: 640px; color: var(--ink-tertiary); font-size: 11px; line-height: 1.6; }
+/* Six real columns at the 1280 desktop width; the grid collapses to 3 / 2 / 1 columns on
+   narrower layouts rather than creating horizontal document overflow. */
+.task-board { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; align-items: start; }
+.task-column { display: flex; flex-direction: column; gap: 10px; min-width: 0; border: 1px solid var(--hairline); border-radius: 12px; background: var(--surface-1); padding: 12px 10px; }
+.task-column[data-status="DONE"] { border-color: #27462c; }
+.task-column-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 5px 6px; min-width: 0; }
+.task-column-head h2 { margin: 0; min-width: 0; color: var(--ink); font-family: var(--mono); font-size: 11px; font-weight: 600; line-height: 1.5; letter-spacing: -.01em; overflow-wrap: anywhere; }
+.task-column-count { flex: none; border: 1px solid var(--hairline); border-radius: 99px; padding: 1px 7px; color: var(--ink-subtle); font-family: var(--mono); font-size: 10px; line-height: 1.5; }
+.task-column-empty { margin: 0; border: 1px dashed var(--hairline-strong); border-radius: 8px; padding: 10px 8px; color: var(--ink-tertiary); font-size: 10px; line-height: 1.5; text-align: center; }
+.task-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.task-list > li { min-width: 0; }
+.task-card { display: flex; flex-direction: column; gap: 8px; min-width: 0; border: 1px solid var(--hairline); border-radius: 10px; background: var(--surface-2); padding: 10px; }
+.task-card.is-done { border-color: #27462c; }
+.task-card.is-cancelled h3 { color: var(--ink-muted); }
+.task-card-top { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; }
+.task-card .ui-badge { max-width: 100%; flex-wrap: wrap; white-space: normal; }
+.task-card .ui-badge i { flex: none; }
+.task-card h3 { margin: 0; color: var(--ink); font-size: 13px; font-weight: 500; line-height: 1.4; letter-spacing: -.01em; overflow-wrap: anywhere; }
+.task-card-description { display: -webkit-box; margin: 0; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 4; color: var(--ink-subtle); font-size: 11px; line-height: 1.55; overflow-wrap: anywhere; white-space: pre-wrap; }
+.task-card-project { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 6px; margin: 0; min-width: 0; color: var(--ink-subtle); font-size: 10px; line-height: 1.5; }
+.task-meta-label { color: var(--ink-tertiary); font-family: var(--mono); font-size: 9px; letter-spacing: .08em; text-transform: uppercase; }
+.task-card-project-value { min-width: 0; color: var(--ink-muted); overflow-wrap: anywhere; }
+.task-card-completed { margin: 0; color: #9ce0a6; font-size: 10px; line-height: 1.5; overflow-wrap: anywhere; }
+.task-card-completed time { color: inherit; font-family: var(--mono); font-size: 9px; }
+.task-card-pending { margin: 0; color: var(--ink-subtle); font-size: 10px; line-height: 1.5; }
+.task-card .ui-field { gap: 4px; min-width: 0; }
+.task-card .ui-field label { color: var(--ink-subtle); font-size: 10px; line-height: 1.4; overflow-wrap: anywhere; }
+.task-card .ui-input { min-height: 32px; padding: 6px 8px; font-size: 11px; }
+.task-card .ui-select { padding-right: 24px; }
+.task-card-actions { display: flex; gap: 6px; }
+.task-card-actions .ghost-button { width: 100%; min-height: 30px; padding: 5px 8px; font-size: 11px; }
+.task-card .form-message { margin: 0; }
+.task-form { display: flex; flex-direction: column; gap: 12px; }
+.task-form .ui-modal-actions { margin-top: 4px; }
+.task-form-note { margin: 0; color: var(--ink-tertiary); font-size: 11px; line-height: 1.65; }
+@media (max-width: 1180px) {
+  .task-board { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 860px) {
+  .task-board { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 760px) {
+  .task-board-toolbar { flex-direction: column; }
+  .task-card .ui-select { min-height: 38px; font-size: 12px; }
+  .task-card-actions .ghost-button { min-height: 36px; font-size: 12px; }
+}
+@media (max-width: 560px) {
+  .task-board { grid-template-columns: minmax(0, 1fr); }
+}

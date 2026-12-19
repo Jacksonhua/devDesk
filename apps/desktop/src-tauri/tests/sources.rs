@@ -81,7 +81,7 @@ fn freshness_boundaries_follow_injected_clock() {
         evaluate_freshness(confirmed - 1, Some(confirmed), ttl),
         DataFreshness::Fresh
     );
-    assert!(GIT_TTL_MS > 0);
+    const { assert!(GIT_TTL_MS > 0) };
 }
 
 #[tokio::test]
@@ -527,13 +527,11 @@ async fn repeated_unchanged_scanner_scan_advances_only_confirmation() {
     assert_eq!(stale.freshness, DataFreshness::Stale);
     assert_eq!(stale.last_success_at, Some(t1));
 
-    // The first slice persists no snapshot/ActivityEvent for scanner discovery.
-    let activity_tables: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' \
-         AND lower(name) LIKE '%activity%'",
-    )
-    .fetch_one(database.pool())
-    .await
-    .unwrap();
-    assert_eq!(activity_tables, 0);
+    // 0006 adds the internal ActivityEvent table, but scanner discovery still persists no
+    // snapshot/ActivityEvent: no event is fabricated for a successful unchanged scan.
+    let activity_rows: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM activity_events")
+        .fetch_one(database.pool())
+        .await
+        .unwrap();
+    assert_eq!(activity_rows, 0);
 }

@@ -680,9 +680,9 @@ async fn copies_with_the_same_remote_stay_separate_candidates_with_a_shared_remo
 
     for absent_table in [
         "project_repo_associations",
-        "activity_events",
-        "tasks",
         "agent_sessions",
+        "task_links",
+        "notifications",
     ] {
         let count: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?",
@@ -693,6 +693,10 @@ async fn copies_with_the_same_remote_stay_separate_candidates_with_a_shared_remo
         .unwrap();
         assert_eq!(count, 0, "{absent_table} is outside this slice");
     }
+    // 0006 introduces Task and ActivityEvent tables, but observing or confirming Projects
+    // must never create a Task or fabricate an ActivityEvent row.
+    assert_eq!(table_count(&database, "tasks").await, 0);
+    assert_eq!(table_count(&database, "activity_events").await, 0);
 }
 
 #[tokio::test]
@@ -1146,15 +1150,15 @@ async fn version_1_database_upgrades_to_projects_schema_and_keeps_saved_probes()
         .await
         .expect("a version-1 database upgrades in place");
     let health = inspect_health(&upgraded).await.unwrap();
-    assert_eq!(health.migration_version, 6);
-    assert_eq!(health.migrations.len(), 6);
+    assert_eq!(health.migration_version, 7);
+    assert_eq!(health.migrations.len(), 7);
     assert_eq!(
         health
             .migrations
             .iter()
             .map(|migration| migration.version)
             .collect::<Vec<_>>(),
-        vec![1, 2, 3, 4, 5, 6]
+        vec![1, 2, 3, 4, 5, 6, 7]
     );
     assert!(health.migrations.iter().all(|migration| migration.success));
     assert_eq!(health.state, devdesk_lib::domain::HealthState::Ready);
@@ -1170,6 +1174,8 @@ async fn version_1_database_upgrades_to_projects_schema_and_keeps_saved_probes()
         "project_paths",
         "project_path_git_snapshots",
         "project_repos",
+        "tasks",
+        "activity_events",
     ] {
         let count: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?",
@@ -1184,8 +1190,8 @@ async fn version_1_database_upgrades_to_projects_schema_and_keeps_saved_probes()
     upgraded.close().await;
     let reopened = initialize_database(app_data.path()).await.unwrap();
     let health = inspect_health(&reopened).await.unwrap();
-    assert_eq!(health.migration_version, 6);
-    assert_eq!(health.migrations.len(), 6);
+    assert_eq!(health.migration_version, 7);
+    assert_eq!(health.migrations.len(), 7);
     assert_eq!(list_persistence_checks(&reopened).await.unwrap().len(), 1);
 }
 

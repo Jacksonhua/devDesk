@@ -6,8 +6,8 @@
 
 - **唯一应用壳：** `apps/desktop/src/AppShell.tsx`。左侧是持久导航，右侧是 `Outlet`；不在业务页面内再造第二套侧栏、全局头部或独立主题。
 - **路由：** `apps/desktop/src/App.tsx` 用 `HashRouter` 承载，打包后的 Tauri 本地页面也稳定。`navigation.ts` 是路径、标签、图标、描述的单一注册表。
-- **真实数据边界：** Settings 诊断页调用 0001/0002 的真实 IPC；`/projects` 与 `/projects/:projectId` 已由 0003 接入真实 Projects 数据。其余五路由诚实显示“尚未接入”，不调用数据库、不展示假统计、不从 mock 初始化 UI。
-- **不是业务实现：** 这里不实现 Overview 聚合（0012）、Tasks（0006 起）等；0003 的 Projects 内容渲染进这个壳并复用控件（见第 8 节）；后续任务同样把自己的真实内容渲染进这个壳。
+- **真实数据边界：** Settings 诊断页调用 0001/0002 的真实 IPC；`/projects` 与 `/projects/:projectId` 已由 0003 接入真实 Projects 数据；`/tasks` 已由 0006 接入真实 Task 看板数据（另见第 11 节）。其余四路由诚实显示“尚未接入”，不调用数据库、不展示假统计、不从 mock 初始化 UI。
+- **不是业务实现：** 这里不实现 Overview 聚合（0012）等；0003 的 Projects 内容渲染进这个壳并复用控件（见第 8 节），0006 的 Tasks 内容同样渲染进这个壳（第 11 节）。
 
 ## 2. 导航与窗口
 
@@ -15,7 +15,7 @@
 |---|---|---|---|---|
 | 工作台 | `#/overview` | Overview | `LayoutDashboard` | 未接入 |
 | 工作台 | `#/projects` | Projects | `FolderKanban` | 0003 真实页面：扫描本地 Git 工作副本、候选、显式确认、列表与详情 |
-| 工作台 | `#/tasks` | Tasks | `SquareCheckBig` | 未接入 |
+| 工作台 | `#/tasks` | Tasks | `SquareCheckBig` | 0006 真实页面：个人 Task 看板、六状态自由流转、创建／编辑与原子 `TASK_*` 活动 |
 | 工作台 | `#/activity` | Activity | `Activity` | 未接入 |
 | 连接 | `#/agents` | Agents | `Bot` | 未接入 |
 | 连接 | `#/github` | GitHub | `GitPullRequest` | 未接入 |
@@ -96,7 +96,7 @@
 
 ## 6. 验证与相关文件
 
-- `apps/desktop/src/App.navigation.test.tsx`：七个导航项顺序／href、根重定向、五条真实未接入路由、Projects 真实路由（`/projects` 不再显示占位页）、导航切换、占位页不调用 IPC。
+- `apps/desktop/src/App.navigation.test.tsx`：七个导航项顺序／href、根重定向、四条真实未接入路由、Projects 与 Tasks 真实路由（`/projects`、`/tasks` 不再显示占位页）、导航切换、占位页不调用 IPC。
 - `apps/desktop/src/ui.test.tsx`：五类状态，aria role，按钮禁用，字段标签与交互，模态打开／Escape 关闭。
 - `apps/desktop/src/App.test.tsx`：0001 原健康页的 loading／error／attention／持久化探针测试保持通过。
 - 走查：1440px Projects 占位、1024px Settings 真实错误、500px 导航换行、1280×860 Tauri 真窗口 Settings 真实数据库与持久化探针。
@@ -126,3 +126,10 @@
 ## 10. 0005 补充：ProjectRepo 关联区块
 
 - `ProjectDetailPage` 新增 `ProjectRepoSection`（`pages/ProjectRepoSection.tsx`）：在唯一 AppShell 内用既有 `panel`、`StatusBadge`、`Button` 与 tokens 分区显示「已确认的 ProjectRepo 关联」与「remote 候选证据」，常驻 `远程同步未实现` 徽标；未确认候选的 `确认关联…`、已确认行的 `修正关联…`／`解除关联…` 分别打开 `pages/ProjectRepoModals.tsx` 中的确认／修正／解除弹窗（`Modal`、`SelectField`、`TextField`、`Button`、`StatusBadge`）。未新增导航、设计系统、远程资源或新色值；样式 `.project-repo-*` 仅布局，窄屏下卡片与操作按钮收敛／伸展。完整行为与测试见 [project-repo-association-0005.md](project-repo-association-0005.md)。
+
+## 11. 0006 补充：Tasks 真实页面
+
+- `/tasks` 由 `src/pages/TasksPage.tsx` 渲染，仍在唯一 AppShell 与既有导航项内；`App.tsx` 的 `PLACEHOLDER_KEYS` 缩减为 `overview / activity / agents / github`，`navigation.ts` 未增删入口。页面复用 `PageHeader`、`StatePanel`、`Modal`、`TextField`、`TextAreaField`、`SelectField`、`Button`、`StatusBadge` 与既有 `styles.css` tokens；只新增 `.tasks-page`／`.task-*` 布局规则，无第二套设计系统、无新色值体系、无远程资源。
+- 看板六列固定顺序 `BACKLOG / TODO / IN_PROGRESS / REVIEW / DONE / CANCELLED`，列头同时显示原始状态、中文标签与真实计数；卡片 `article` 以标题 `h3` 命名，显示标题、描述、Project 名称或「未关联」、`StatusBadge`（`<raw> · <中文标签>`），DONE 显示完成时间，CANCELLED 不显示。每张卡片的 `SelectField` 标签为 `移动 Task「<标题>」`，含全部六值且可访问名称含 Task 标题；移动不靠拖拽或颜色，任何状态可移动到任意状态。等待期间禁用状态选择／编辑并显示 `aria-busy`／「正在保存状态…」；失败留在原持久化列并显示 `role=alert`，可重试；成功显示 `role=status` 反馈。
+- 创建／编辑弹窗基于共享 `Modal`（既有焦点陷阱、Escape、焦点归还）与字段控件；打开时聚焦标题。标题空白本地提示且不调用 API；Project 选择可选「未关联」或任何已确认 Project（归档项标注「（已归档）」，空列表有提示；读取失败让整页显示诚实错误）；失败保留草稿可重试，pending 中字段与动作禁用且取消／Escape 不关闭；取消／Escape 丢弃草稿、不调用 API。响应式：1280 为 6 列，≤1180px 3 列、≤860px 2 列、≤560px 1 列，500px 无横向文档溢出。
+- 加载／空／错误为共享 `StatePanel` 真实状态；空看板仍渲染六列并显示 `empty` 面板；Task 或 Project 任一读取失败都显示 `error` + 「重试」。持久化／事件语义、schema 与测试见 [task-kanban-0006.md](task-kanban-0006.md)；任务状态与 `completed_at`、ActivityEvent 原子写入的完整说明以该文档和代码为准。

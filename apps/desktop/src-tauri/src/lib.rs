@@ -13,6 +13,8 @@ pub mod repositories;
 pub mod source_repository;
 pub mod sources;
 pub mod startup;
+pub mod task_repository;
+pub mod tasks;
 
 use std::sync::{RwLock, RwLockReadGuard};
 
@@ -155,7 +157,11 @@ pub fn run() {
             commands::poll_github_device_flow,
             commands::cancel_github_device_flow,
             commands::refresh_github_credentials,
-            commands::clear_github_credentials
+            commands::clear_github_credentials,
+            commands::list_tasks,
+            commands::create_task,
+            commands::update_task,
+            commands::set_task_status
         ])
         .run(tauri::generate_context!())
         .expect("error while running DevDesk");

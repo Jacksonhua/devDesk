@@ -170,6 +170,10 @@ function makeApi(overrides: Partial<DesktopApi> = {}): DesktopApi {
     confirmProjectRepo: vi.fn(),
     updateProjectRepo: vi.fn(),
     removeProjectRepo: vi.fn(),
+    listTasks: vi.fn().mockResolvedValue([]),
+    createTask: vi.fn(),
+    updateTask: vi.fn(),
+    setTaskStatus: vi.fn(),
     ...overrides,
   };
 }

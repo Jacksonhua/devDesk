@@ -1,7 +1,8 @@
 use crate::application;
 use crate::credential_store::OsCredentialStore;
 use crate::domain::{
-    HealthReport, PersistenceCheck, Project, ProjectError, RemoteLocatorKind, ScanResult,
+    HealthReport, PersistenceCheck, Project, ProjectError, RemoteLocatorKind, ScanResult, Task,
+    TaskError, TaskStatus,
 };
 use crate::github_auth::{
     cancel_device_flow, GitHubAuthService, GitHubConnectionView, GitHubDeviceFlowPoll,
@@ -10,6 +11,7 @@ use crate::github_auth::{
 use crate::projects::{self, AddProjectPathOutcome};
 use crate::sources::{self, SourceView};
 use crate::startup::StartupStatus;
+use crate::tasks;
 use crate::AppState;
 
 #[tauri::command]
@@ -402,4 +404,65 @@ pub async fn remove_project_repo(
         application::unix_time_ms(),
     )
     .await
+}
+
+fn tasks_database_unavailable() -> TaskError {
+    TaskError::new(
+        "database-unavailable",
+        "本地数据库尚未就绪，无法读取 Task。",
+    )
+}
+
+#[tauri::command]
+pub async fn list_tasks(state: tauri::State<'_, AppState>) -> Result<Vec<Task>, TaskError> {
+    let database = state.database().map_err(|_| tasks_database_unavailable())?;
+    tasks::list_tasks(&database).await
+}
+
+#[tauri::command]
+pub async fn create_task(
+    title: String,
+    description: Option<String>,
+    project_id: Option<String>,
+    state: tauri::State<'_, AppState>,
+) -> Result<Task, TaskError> {
+    let database = state.database().map_err(|_| tasks_database_unavailable())?;
+    tasks::create_task(
+        &database,
+        &title,
+        description.as_deref(),
+        project_id.as_deref(),
+        application::unix_time_ms(),
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn update_task(
+    task_id: String,
+    title: String,
+    description: Option<String>,
+    project_id: Option<String>,
+    state: tauri::State<'_, AppState>,
+) -> Result<Task, TaskError> {
+    let database = state.database().map_err(|_| tasks_database_unavailable())?;
+    tasks::update_task(
+        &database,
+        &task_id,
+        &title,
+        description.as_deref(),
+        project_id.as_deref(),
+        application::unix_time_ms(),
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn set_task_status(
+    task_id: String,
+    status: TaskStatus,
+    state: tauri::State<'_, AppState>,
+) -> Result<Task, TaskError> {
+    let database = state.database().map_err(|_| tasks_database_unavailable())?;
+    tasks::set_task_status(&database, &task_id, status, application::unix_time_ms()).await
 }
