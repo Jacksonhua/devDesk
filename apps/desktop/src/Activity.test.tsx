@@ -916,7 +916,7 @@ describe('Activity timeline page', () => {
       makeEvent({
         id: 'git-commit',
         sourceType: 'GIT',
-        sourceId: 'abc123',
+        sourceId: 'a'.repeat(40),
         eventType: 'GIT_COMMIT_CREATED',
         title: 'Fix parser crash',
         description: '2 files changed',
@@ -977,7 +977,8 @@ describe('Activity timeline page', () => {
     expect(timeline.textContent).not.toContain('TODO · 待办');
 
     const git = cardIn(timeline, 'git-commit');
-    expect(git.querySelector('h3')?.textContent).toBe('Fix parser crash');
+    expect(git.querySelector('h3')?.textContent).toBe('提交「Fix parser crash」');
+    expect(git.textContent).toContain('提交哈希 aaaaaaaa');
     expect(git.textContent).toContain('Git');
     expect(git.textContent).toContain('GIT');
     expect(git.textContent).toContain('GIT_COMMIT_CREATED');
@@ -1009,6 +1010,126 @@ describe('Activity timeline page', () => {
     expect(none.textContent).toContain('未关联 Project');
     expect(none.textContent).toContain('sys-1');
     expect(timeline.textContent).not.toContain('GIT_COMMIT_CREATED'.repeat(2));
+  });
+
+  it('renders Git commit creation events by committer occurredAt local date and distinguishes backfilled history from live commits', async () => {
+    const liveOccurredAt = at(2026, 11, 16, 8, 30);
+    const liveCollectedAt = at(2026, 11, 16, 8, 45);
+    const backfilledOccurredAt = at(2026, 11, 15, 9, 0);
+    const backfilledCollectedAt = at(2026, 11, 16, 9, 30);
+    const olderOccurredAt = at(2026, 11, 14, 12, 0);
+    const events = [
+      makeEvent({
+        id: 'git-live',
+        sourceType: 'GIT',
+        sourceId: 'b'.repeat(40),
+        eventType: 'GIT_COMMIT_CREATED',
+        title: 'Live commit subject',
+        description: null,
+        payloadJson: null,
+        occurredAt: liveOccurredAt,
+        collectedAt: liveCollectedAt,
+        projectId: 'project-a',
+        timeSource: 'git_committer',
+        isBackfilled: false,
+      }),
+      makeEvent({
+        id: 'git-backfilled',
+        sourceType: 'GIT',
+        sourceId: 'a'.repeat(40),
+        eventType: 'GIT_COMMIT_CREATED',
+        title: 'Backfill parser fix',
+        description: null,
+        payloadJson: null,
+        occurredAt: backfilledOccurredAt,
+        collectedAt: backfilledCollectedAt,
+        projectId: 'project-a',
+        timeSource: 'git_committer',
+        isBackfilled: true,
+      }),
+      makeEvent({
+        id: 'git-older-sha256',
+        sourceType: 'GIT',
+        sourceId: 'c'.repeat(64),
+        eventType: 'GIT_COMMIT_CREATED',
+        title: 'SHA256 history commit',
+        description: null,
+        payloadJson: null,
+        occurredAt: olderOccurredAt,
+        collectedAt: at(2026, 11, 16, 9, 40),
+        projectId: 'project-missing',
+        timeSource: 'git_committer',
+        isBackfilled: true,
+      }),
+    ];
+    const api = makeApi({
+      listActivityEvents: vi.fn().mockResolvedValue(events),
+      listProjects: vi.fn().mockResolvedValue([makeProject({ id: 'project-a', name: 'Alpha Project' })]),
+    });
+    renderPage(api);
+    const timeline = await screen.findByRole('region', { name: 'Activity 时间线' });
+
+    // Default Today contains the live commit only; the two backfilled historical commits
+    // stay in their committer-local dates and do not appear as "today" events.
+    expect(idsIn(timeline)).toEqual(['git-live']);
+    expect(timeline.querySelectorAll('section.activity-day')[0]?.getAttribute('data-date')).toBe(
+      '2026-12-16',
+    );
+    const live = cardIn(timeline, 'git-live');
+    expect(within(live).getByRole('heading', { level: 3, name: '提交「Live commit subject」' })).toBeTruthy();
+    expect(live.textContent).toContain('提交哈希 bbbbbbbb');
+    expect(live.textContent).not.toContain('历史回填');
+    expect(live.textContent).not.toContain('发生时间来自来源提供的历史记录');
+    expect(live.textContent).toContain('Alpha Project');
+    expect(live.textContent).toContain('git_committer');
+    expect(live.textContent).toContain('GIT_COMMIT_CREATED');
+    expect(live.querySelector('[data-time-field="occurred"] time')?.getAttribute('dateTime')).toBe(
+      new Date(liveOccurredAt).toISOString(),
+    );
+    expect(live.querySelector('[data-time-field="collected"] time')?.getAttribute('dateTime')).toBe(
+      new Date(liveCollectedAt).toISOString(),
+    );
+    expect(live.querySelector('[data-time-field="occurred"] time')?.textContent).toBe(
+      localTimestamp(liveOccurredAt),
+    );
+    expect(live.querySelector('[data-time-field="collected"] time')?.textContent).toBe(
+      localTimestamp(liveCollectedAt),
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '本周' }));
+    expect(idsIn(timeline)).toEqual(['git-live', 'git-backfilled', 'git-older-sha256']);
+    expect(
+      Array.from(timeline.querySelectorAll('section.activity-day')).map((section) =>
+        section.getAttribute('data-date'),
+      ),
+    ).toEqual(['2026-12-16', '2026-12-15', '2026-12-14']);
+    expect(within(timeline).getByRole('heading', { level: 2, name: '今天 · 2026-12-16' })).toBeTruthy();
+    expect(within(timeline).getByRole('heading', { level: 2, name: '昨天 · 2026-12-15' })).toBeTruthy();
+    expect(within(timeline).getByRole('heading', { level: 2, name: '2026-12-14 · 周一' })).toBeTruthy();
+
+    const backfilled = cardIn(timeline, 'git-backfilled');
+    expect(within(backfilled).getByRole('heading', { level: 3, name: '提交「Backfill parser fix」' })).toBeTruthy();
+    expect(backfilled.textContent).toContain('提交哈希 aaaaaaaa');
+    expect(backfilled.textContent).toContain('历史回填');
+    expect(backfilled.textContent).toContain('发生时间来自来源提供的历史记录');
+    expect(backfilled.textContent).toContain('git_committer');
+    expect(backfilled.querySelector('[data-time-field="occurred"] time')?.getAttribute('dateTime')).toBe(
+      new Date(backfilledOccurredAt).toISOString(),
+    );
+    expect(backfilled.querySelector('[data-time-field="collected"] time')?.getAttribute('dateTime')).toBe(
+      new Date(backfilledCollectedAt).toISOString(),
+    );
+    expect(backfilled.querySelector('[data-time-field="occurred"] time')?.textContent).not.toBe(
+      backfilled.querySelector('[data-time-field="collected"] time')?.textContent,
+    );
+
+    const older = cardIn(timeline, 'git-older-sha256');
+    expect(within(older).getByRole('heading', { level: 3, name: '提交「SHA256 history commit」' })).toBeTruthy();
+    expect(older.textContent).toContain('提交哈希 cccccccc');
+    expect(older.textContent).toContain('历史回填');
+    expect(older.textContent).toContain('未知 Project（未在 Project 列表中找到）');
+    expect(older.textContent).toContain('c'.repeat(64));
+    expect(calledApiNames(api)).toEqual(['listActivityEvents', 'listProjects']);
   });
 
   it('never duplicates rows and never calls a write API across range switches and repeated refreshes', async () => {

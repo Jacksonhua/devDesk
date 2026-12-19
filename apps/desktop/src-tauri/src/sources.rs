@@ -19,9 +19,13 @@ use tokio::process::Command;
 use crate::database::Database;
 use crate::domain::{ProjectError, ProjectPathKind, ScanResult};
 use crate::git::canonical_fs_path;
+use crate::git_commit_history::collect_commit_history;
+use crate::git_commit_repository::{
+    ApplyGitCommitPlanOutcome, GitCommitRepository, PlannedGitPathCommit,
+};
 use crate::project_repository::ProjectRepository;
 use crate::source_repository::{
-    ActiveGitScope, NewCoverage, NewSyncRecord, SourceRepository, SourceRow,
+    insert_sync_in, ActiveGitScope, NewCoverage, NewSyncRecord, SourceRepository, SourceRow,
 };
 
 pub const PROJECT_SCANNER_SOURCE_ID: &str = "project_scanner";
@@ -228,6 +232,8 @@ pub struct GitPathRefreshRecord {
     pub root_path: String,
     pub success: bool,
     pub issue: Option<crate::domain::PathIssue>,
+    /// HEAD captured by the validated snapshot (`None` = unborn or failed validation).
+    pub observed_head_oid: Option<String>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -690,6 +696,7 @@ async fn refresh_git_source(database: &Database, now: i64) -> Result<(), Project
                 root_path: path.root_path.clone(),
                 success: outcome.success,
                 issue: outcome.issue,
+                observed_head_oid: outcome.observed_head_oid,
             });
         }
     }
@@ -748,8 +755,20 @@ async fn record_unavailable_sync(
     Ok(())
 }
 
-/// Record the outcome of validating a set of Git ProjectPaths as one Git
-/// Source sync. Empty batches do not create a misleading success record.
+/// Record the outcome of validating a set of Git ProjectPaths as one Git Source sync.
+///
+/// After the existing read-only snapshot validation, each successful path's validated HEAD
+/// is collected read-only for Git commit history. Event insertion, per-ProjectPath cursor
+/// advancement (plus its fixed baseline anchors), the SyncRecord and every coverage row are
+/// then written in one short `BEGIN IMMEDIATE` transaction. A path whose commit collection
+/// fails, or whose cursor changed during the read (concurrent refresh), is reported as
+/// unrefreshed coverage with a fixed reason; it generates no events and advances no cursor.
+/// A database error rolls the whole commit/sync transaction back and is returned as an error,
+/// never as a successful sync. Existing snapshot observation writes happen before this
+/// transaction and are not rolled back by its failure (the same pre-existing boundary as
+/// validation/coverage); no claim of snapshot+commit atomicity is made.
+///
+/// Empty batches do not create a misleading success record.
 pub async fn record_git_path_refresh(
     database: &Database,
     records: &[GitPathRefreshRecord],
@@ -759,19 +778,44 @@ pub async fn record_git_path_refresh(
         return Ok(());
     }
 
+    let commit_repository = GitCommitRepository::new(database.pool());
+    let mut planned: Vec<Option<PlannedGitPathCommit>> = (0..records.len()).map(|_| None).collect();
+    let mut collection_failures: Vec<Option<SourceReason>> =
+        (0..records.len()).map(|_| None).collect();
+    for (index, record) in records.iter().enumerate() {
+        if !record.success {
+            continue;
+        }
+        let cursor = commit_repository.get_cursor(&record.path_id).await?;
+        let expected_generation = cursor.as_ref().map(|state| state.generation);
+        match collect_commit_history(
+            Path::new(&record.root_path),
+            record.observed_head_oid.as_deref(),
+            cursor.as_ref(),
+            now,
+        )
+        .await
+        {
+            Ok(plan) => {
+                planned[index] = Some(PlannedGitPathCommit {
+                    project_path_id: record.path_id.clone(),
+                    project_id: record.project_id.clone(),
+                    expected_generation,
+                    plan,
+                });
+            }
+            Err(error) => {
+                collection_failures[index] = Some(reason_from_project_error(&error));
+            }
+        }
+    }
+
+    let mut transaction = database.pool().begin_with("BEGIN IMMEDIATE").await?;
     let mut coverage = Vec::with_capacity(records.len());
-    for record in records {
+    for (index, record) in records.iter().enumerate() {
         let scope_key = git_scope_key(&record.path_id);
         let scope_label = format!("{} · {}", record.project_name, record.root_path);
-        if record.success {
-            coverage.push(NewCoverage {
-                scope_key,
-                scope_label,
-                refreshed: true,
-                confirmed_at: Some(now),
-                reason: None,
-            });
-        } else {
+        if !record.success {
             coverage.push(NewCoverage {
                 scope_key,
                 scope_label,
@@ -779,6 +823,42 @@ pub async fn record_git_path_refresh(
                 confirmed_at: None,
                 reason: record.issue.as_ref().map(reason_from_path_issue),
             });
+            continue;
+        }
+        let failure_reason = collection_failures[index].clone().or_else(|| {
+            Some(SourceReason::new(
+                "git-commit-history-unavailable",
+                "未能读取此 ProjectPath 的 Git 提交历史。",
+            ))
+        });
+        let Some(commit_plan) = planned[index].as_ref() else {
+            coverage.push(NewCoverage {
+                scope_key,
+                scope_label,
+                refreshed: false,
+                confirmed_at: None,
+                reason: failure_reason,
+            });
+            continue;
+        };
+        match GitCommitRepository::apply_plan_in(&mut transaction, commit_plan, now).await? {
+            ApplyGitCommitPlanOutcome::Applied => coverage.push(NewCoverage {
+                scope_key,
+                scope_label,
+                refreshed: true,
+                confirmed_at: Some(now),
+                reason: None,
+            }),
+            ApplyGitCommitPlanOutcome::StaleCursor => coverage.push(NewCoverage {
+                scope_key,
+                scope_label,
+                refreshed: false,
+                confirmed_at: None,
+                reason: Some(SourceReason::new(
+                    "git-history-conflict",
+                    "Git 提交历史在本次读取期间已由另一次刷新更新，请重试。",
+                )),
+            }),
         }
     }
 
@@ -812,9 +892,8 @@ pub async fn record_git_path_refresh(
         error,
         coverage,
     };
-    SourceRepository::new(database.pool())
-        .insert_sync(&sync)
-        .await?;
+    insert_sync_in(&mut transaction, &sync).await?;
+    transaction.commit().await?;
     Ok(())
 }
 

@@ -2,7 +2,7 @@
 
 0030 将 0028／0029 已同步的 PR／Issue 快照变化接入统一 Activity 时间线。事件只由本地已观察到的新旧快照差异推导，不新增任何 GitHub 请求或写操作；只生成来源证据足以证明的最终变化，绝不编造发生时间或未经证实的中间事件。
 
-## 1. 数据模型：迁移 `0012_github_activity_baselines.sql`
+## 1. 数据模型：迁移 `0013_github_activity_baselines.sql`
 
 只新增一张表，不改 `activity_events` 结构（沿用 0006 的 `dedupe_key` 唯一索引与既有来源／时间字段）：
 

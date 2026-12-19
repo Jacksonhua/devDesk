@@ -1,5 +1,5 @@
 use std::borrow::Cow;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -598,6 +598,11 @@ async fn copies_with_the_same_remote_stay_separate_candidates_with_a_shared_remo
     let scan = scan_directory(&database, root_arg, 1000).await.unwrap();
     assert_eq!(scan.candidates.len(), 2);
     assert!(list_projects(&database).await.unwrap().is_empty());
+    assert_eq!(
+        table_count(&database, "activity_events").await,
+        0,
+        "scanning unconfirmed candidates never fabricates history"
+    );
 
     for candidate in &scan.candidates {
         assert_eq!(candidate.shared_remote_hints.len(), 1, "{candidate:?}");
@@ -693,10 +698,27 @@ async fn copies_with_the_same_remote_stay_separate_candidates_with_a_shared_remo
         .unwrap();
         assert_eq!(count, 0, "{absent_table} is outside this slice");
     }
-    // 0006 introduces Task and ActivityEvent tables, but observing or confirming Projects
-    // must never create a Task or fabricate an ActivityEvent row.
+    // 0010 makes Git history collection part of a successful confirmed-path Git source
+    // refresh. The only Activity rows here are the two actual commits of the two explicitly
+    // confirmed Projects (one per Project); no Task, confirmation or scan-only event exists.
     assert_eq!(table_count(&database, "tasks").await, 0);
-    assert_eq!(table_count(&database, "activity_events").await, 0);
+    let history_events = devdesk_lib::activity::list_visible_activity_events(&database)
+        .await
+        .unwrap();
+    assert_eq!(history_events.len(), 2);
+    assert!(history_events.iter().all(|event| {
+        event.source_type == "GIT"
+            && event.event_type == "GIT_COMMIT_CREATED"
+            && event.is_backfilled
+            && event.time_source.as_deref() == Some("git_committer")
+    }));
+    assert_eq!(
+        history_events
+            .iter()
+            .map(|event| event.project_id.clone().unwrap())
+            .collect::<BTreeSet<_>>(),
+        BTreeSet::from([first.project.id.clone(), second.project.id.clone()])
+    );
 }
 
 #[tokio::test]
@@ -1150,15 +1172,15 @@ async fn version_1_database_upgrades_to_projects_schema_and_keeps_saved_probes()
         .await
         .expect("a version-1 database upgrades in place");
     let health = inspect_health(&upgraded).await.unwrap();
-    assert_eq!(health.migration_version, 12);
-    assert_eq!(health.migrations.len(), 12);
+    assert_eq!(health.migration_version, 13);
+    assert_eq!(health.migrations.len(), 13);
     assert_eq!(
         health
             .migrations
             .iter()
             .map(|migration| migration.version)
             .collect::<Vec<_>>(),
-        vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+        vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
     );
     assert!(health.migrations.iter().all(|migration| migration.success));
     assert_eq!(health.state, devdesk_lib::domain::HealthState::Ready);
@@ -1173,6 +1195,8 @@ async fn version_1_database_upgrades_to_projects_schema_and_keeps_saved_probes()
         "projects",
         "project_paths",
         "project_path_git_snapshots",
+        "project_path_git_commit_baseline_anchors",
+        "project_path_git_commit_cursors",
         "project_repos",
         "tasks",
         "activity_events",
@@ -1190,8 +1214,8 @@ async fn version_1_database_upgrades_to_projects_schema_and_keeps_saved_probes()
     upgraded.close().await;
     let reopened = initialize_database(app_data.path()).await.unwrap();
     let health = inspect_health(&reopened).await.unwrap();
-    assert_eq!(health.migration_version, 12);
-    assert_eq!(health.migrations.len(), 12);
+    assert_eq!(health.migration_version, 13);
+    assert_eq!(health.migrations.len(), 13);
     assert_eq!(list_persistence_checks(&reopened).await.unwrap().len(), 1);
 }
 

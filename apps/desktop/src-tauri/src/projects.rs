@@ -16,8 +16,8 @@ use std::path::Path;
 
 use crate::database::Database;
 use crate::domain::{
-    AlreadyConfirmedPath, PathAvailability, PathIssue, Project, ProjectCandidate, ProjectError,
-    ProjectPath, ProjectPathKind, ProjectRepo, ProjectRepoCandidate, ProjectStatus,
+    AlreadyConfirmedPath, ObservedHead, PathAvailability, PathIssue, Project, ProjectCandidate,
+    ProjectError, ProjectPath, ProjectPathKind, ProjectRepo, ProjectRepoCandidate, ProjectStatus,
     RemoteLocatorKind, RepoEvidence, ScanResult, ScanWarning,
 };
 use crate::git::{
@@ -202,12 +202,16 @@ fn extend_already_confirmed(
 pub(crate) struct PathValidationOutcome {
     pub success: bool,
     pub issue: Option<PathIssue>,
+    /// HEAD commit captured by the successful Git observation; `None` for an unborn HEAD
+    /// or a failed/non-Git validation. Commit history collection uses this exact revision.
+    pub observed_head_oid: Option<String>,
 }
 
-fn validation_success() -> PathValidationOutcome {
+fn validation_success(observed_head_oid: Option<String>) -> PathValidationOutcome {
     PathValidationOutcome {
         success: true,
         issue: None,
+        observed_head_oid,
     }
 }
 
@@ -215,6 +219,7 @@ fn validation_failure(issue: PathIssue) -> PathValidationOutcome {
     PathValidationOutcome {
         success: false,
         issue: Some(issue),
+        observed_head_oid: None,
     }
 }
 
@@ -349,10 +354,14 @@ pub(crate) async fn validate_confirmed_path(
                         .await?;
                     Ok(validation_failure(issue))
                 } else {
+                    let observed_head_oid = match &observation.snapshot.head {
+                        ObservedHead::Branch { oid, .. } => oid.clone(),
+                        ObservedHead::Detached { oid } => Some(oid.clone()),
+                    };
                     repository
                         .record_observation_success(&path.id, now, &observation.snapshot)
                         .await?;
-                    Ok(validation_success())
+                    Ok(validation_success(observed_head_oid))
                 }
             }
             Err(error) => {
@@ -379,7 +388,7 @@ pub(crate) async fn validate_confirmed_path(
                             repository
                                 .record_path_validation_success(&path.id, now)
                                 .await?;
-                            Ok(validation_success())
+                            Ok(validation_success(None))
                         }
                         Ok(_) => {
                             let issue = non_git_not_directory_issue();
@@ -548,6 +557,7 @@ async fn scan_directory_inner(
                     root_path: confirmed.path.root_path.clone(),
                     success: outcome.success,
                     issue: outcome.issue,
+                    observed_head_oid: outcome.observed_head_oid,
                 });
             }
         }
@@ -703,6 +713,7 @@ pub async fn refresh_project(
                 root_path: path.root_path.clone(),
                 success: outcome.success,
                 issue: outcome.issue,
+                observed_head_oid: outcome.observed_head_oid,
             });
         }
     }

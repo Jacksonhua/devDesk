@@ -19,6 +19,15 @@ export interface ActivityEventDescription {
   payloadIncomplete: boolean;
 }
 
+/** Number of leading full-OID hex characters shown as the display short hash. */
+export const COMMIT_SHORT_OID_CHARS = 8;
+
+function shortCommitOid(sourceId: string): string | null {
+  if (sourceId.length !== 40 && sourceId.length !== 64) return null;
+  if (!/^[0-9a-fA-F]+$/.test(sourceId)) return null;
+  return sourceId.slice(0, COMMIT_SHORT_OID_CHARS).toLowerCase();
+}
+
 /**
  * Describes one controlled Task status (`RAW · 中文`), or null when the value is not one of
  * the six known statuses. Unknown payload values are never displayed as a status.
@@ -56,9 +65,11 @@ function transitionDetail(fromValue: unknown, toValue: unknown): { detail: strin
 /**
  * Maps one ActivityEvent to readable user-facing text.
  *
+ * - `GIT` + `GIT_COMMIT_CREATED` gets one focused, evidence-only presentation: the stored
+ *   subject title and a short prefix of the validated full commit OID from `sourceId`.
  * - Only `source_type = 'TASK'` events with a known controlled `TASK_*` event type receive
- *   Task-specific meaning. Every other source (current or future GIT / GITHUB / AGENT /
- *   SYSTEM rows) keeps exactly its stored title; the UI shows source, raw event type and
+ *   Task-specific meaning. Every other source/event pair (GITHUB / AGENT / SYSTEM and other
+ *   GIT types) keeps exactly its stored title; the UI shows source, raw event type and
  *   description alongside it and never invents an interpretation.
  * - `payload_json` is parsed defensively and never shown raw. Only the controlled status
  *   fields are read, and only the six known Task statuses are accepted. Missing / malformed
@@ -69,6 +80,15 @@ function transitionDetail(fromValue: unknown, toValue: unknown): { detail: strin
 export function describeActivityEvent(event: ActivityEvent): ActivityEventDescription {
   const title = event.title.trim() === '' ? '（无标题）' : event.title;
   const quoted = `「${title}」`;
+
+  if (event.sourceType === 'GIT' && event.eventType === 'GIT_COMMIT_CREATED') {
+    const shortOid = shortCommitOid(event.sourceId);
+    return {
+      headline: `提交${quoted}`,
+      detail: shortOid !== null ? `提交哈希 ${shortOid}` : null,
+      payloadIncomplete: false,
+    };
+  }
 
   if (event.sourceType !== 'TASK') {
     return { headline: title, detail: null, payloadIncomplete: false };

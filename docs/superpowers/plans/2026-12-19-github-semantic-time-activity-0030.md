@@ -2,7 +2,7 @@
 
 **Goal:** 把已同步 GitHub PR／Issue 的**有证据的观察变化**接入统一 Activity 时间线：可为证实的 PR 开启／合并、PR 其他可见更新、Issue 状态／标题更新生成 `activity_events`；`occurred_at` 只取与事件严格对应的来源语义时间（PR `created_at`／`merged_at`／纯关闭的 `closed_at`、Issue 纯关闭的 `closed_at`），其余快照差异 `occurred_at=NULL`（仅检测到，`collected_at` 展示）；首次导入、无变化同步、仅 `updated_at` 变化、消失/不可访问、失败批次不产生伪事件；事件与 PR／Issue 快照、覆盖、游标同事务原子提交且幂等去重；Activity 时间线现有排序＋发生／检测分区直接复用并展示。
 
-**Architecture:** 新迁移 `0012_github_activity_baselines.sql` 只加一张 `github_pull_request_baselines` 表（记录每仓库最近一次**完整成功** PR 枚举时间，用来判定“基线后新出现的 PR 确实新开启”，防止首次导入历史 PR 伪造 OPENED）。新模块 `github_activity.rs` 持有纯事件推导规则、基线读写与事务内事件插入 helper；`github_pull_request.rs` 与 `github_issue.rs` 同步协调器在只读预取阶段读取旧快照并推导事件计划，在原有唯一事务中写入 `activity_events`（PR 完整成功时更新基线）。不新增 Tauri 命令／IPC 类型；Activity 页面已能读所有来源并按 `occurredAt` 分桶/把 `occurredAt=null` 放“仅检测到”区，只需少量 time_source 显示完善与测试。
+**Architecture:** 新迁移 `0013_github_activity_baselines.sql` 只加一张 `github_pull_request_baselines` 表（记录每仓库最近一次**完整成功** PR 枚举时间，用来判定“基线后新出现的 PR 确实新开启”，防止首次导入历史 PR 伪造 OPENED）。新模块 `github_activity.rs` 持有纯事件推导规则、基线读写与事务内事件插入 helper；`github_pull_request.rs` 与 `github_issue.rs` 同步协调器在只读预取阶段读取旧快照并推导事件计划，在原有唯一事务中写入 `activity_events`（PR 完整成功时更新基线）。不新增 Tauri 命令／IPC 类型；Activity 页面已能读所有来源并按 `occurredAt` 分桶/把 `occurredAt=null` 放“仅检测到”区，只需少量 time_source 显示完善与测试。
 
 **Tech Stack:** Rust 2021、SQLx SQLite、serde_json、uuid、sha2（如需）；Tauri 2；React 19 + TypeScript + Vitest，无新依赖。
 
@@ -25,7 +25,7 @@
 - **不修改** 0001–0011 已发布 migration；新迁移为 0012。现有 Rust 测试全部迁移版本/数量/列表/schema 表清单断言更新到 12，并添加 `github_pull_request_baselines`（字母序）。不删除有意义断言。不要修改 ActivityRepository 的可见性/排序规则（GITHUB 已始终可见）；不改变 ActivityPage 的日期/未知时间语义。
 - 不推送 main；实现提交到 `feature/M3/0030-github-semantic-time-activity`；不提交 `.sdd/` 报告或临时文件；不提交真实凭据。
 
-## 迁移 `0012_github_activity_baselines.sql`
+## 迁移 `0013_github_activity_baselines.sql`
 
 ```sql
 -- 0030: last completely successful PR enumeration per repository. Used only to prove
@@ -172,7 +172,7 @@ pub fn derive_issue_events(
 
 ## Task 1（后端）— 文件与测试
 
-**Files：** Create `migrations/0012_github_activity_baselines.sql`、`src/github_activity.rs`；Modify `src/github_pull_request.rs`、`src/github_issue.rs`、`src/lib.rs`；Modify `tests/github_pull_requests.rs`、`tests/github_issues.rs`（新增 0030 场景 + 调整受新事件影响的既有断言）；Modify 全部既有 Rust 测试迁移 12 断言（`tests/database.rs`、`diagnostics.rs`、`projects.rs`、`project_path_lifecycle.rs`、`project_repo_associations.rs`、`tasks.rs`、`github_repos.rs`、`github_matching.rs`、`github_pull_requests.rs`、`github_issues.rs`：grep `migration_version, 11`、`migrations.len(), 11`、`vec![1..11]`、`"11"` context、schema 表清单含 `github_issue_pages`/`github_issues`，更新到 12 并加 `github_pull_request_baselines`；`database.rs` 逐条迁移断言加 12；message 文案更新）。不改前端/README/docs/tracker/.sdd 提交。
+**Files：** Create `migrations/0013_github_activity_baselines.sql`、`src/github_activity.rs`；Modify `src/github_pull_request.rs`、`src/github_issue.rs`、`src/lib.rs`；Modify `tests/github_pull_requests.rs`、`tests/github_issues.rs`（新增 0030 场景 + 调整受新事件影响的既有断言）；Modify 全部既有 Rust 测试迁移 12 断言（`tests/database.rs`、`diagnostics.rs`、`projects.rs`、`project_path_lifecycle.rs`、`project_repo_associations.rs`、`tasks.rs`、`github_repos.rs`、`github_matching.rs`、`github_pull_requests.rs`、`github_issues.rs`：grep `migration_version, 11`、`migrations.len(), 11`、`vec![1..11]`、`"11"` context、schema 表清单含 `github_issue_pages`/`github_issues`，更新到 12 并加 `github_pull_request_baselines`；`database.rs` 逐条迁移断言加 12；message 文案更新）。不改前端/README/docs/tracker/.sdd 提交。
 
 **新测试（尽量复用现有 `tests/github_pull_requests.rs`、`tests/github_issues.rs` 里的 Harness/queue/ok_page 等 helper，不要复制整套 4000 行 harness 到新文件；可在 `github_activity.rs` 里加 `#[cfg(test)]` 纯函数矩阵单测）**：
 1. **PR 首次基线/重复：** 首次完整同步已有 OPEN PR（created_at 早于任何基线）→ activity_events 0；`github_pull_request_baselines` 行 = (repo, now)；重复 304/200 相同快照 → 仍 0；仅 `source_updated_at`／html_url 变化 → 0；不产生 OPENED/UPDATED。

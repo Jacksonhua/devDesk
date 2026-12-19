@@ -49,6 +49,10 @@ DevDesk 的任务进度来自 main 上的 Markdown 工单。HTML 只是从工单
 - main 不干净、分支／worktree 冲突、依赖未完成、验收未全选、worktree 有未提交或未跟踪改动、未合入 main 等都会拒绝或禁用相应操作并给出原因。
 - 工具是本地个人助手：看板按单进程队列处理操作；不替代 Git 代码审查和冲突处理。
 
+## 并行实现注意事项
+
+多个会话/任务 worktree 并行时，还必须遵守 [并行任务、迁移与子 agent 协作](parallel-tasks-and-subagents.md)：migration 版本是全仓全局序列，创建/合并前要检查所有活跃分支；子 agent 要限时、小步提交、失败后立即从 WIP 恢复；实现者只跑聚焦测试，controller 在最终树跑一次全量；并发实现不要共用可变 Cargo target，共享测试 mock 要收敛。
+
 ## 静态快照与重建
 
 - 根目录 `board.html` 是最近一次生成的只读快照；可直接用浏览器打开，不会发 API 请求或修改文件。

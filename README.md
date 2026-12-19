@@ -22,6 +22,7 @@
 | [AGENTS.md](AGENTS.md) | AI Coding 工具的项目级执行约束 |
 | [DESIGN.md](DESIGN.md) | UI 风格路由：Awesome Design MD 的 `linear.app` 与项目约束 |
 | [docs/workflows/task-board.md](docs/workflows/task-board.md) | 本地 HTML 看板、工单状态与 Git worktree 开发流程 |
+| [docs/workflows/parallel-tasks-and-subagents.md](docs/workflows/parallel-tasks-and-subagents.md) | 并行任务、migration 版本、子 agent 时间盒/恢复与测试预算的事故复盘和防再发清单 |
 | [apps/desktop/README.md](apps/desktop/README.md) | 桌面应用：依赖、开发／测试／安装包构建、脱敏诊断日志、启动失败恢复、本地数据库与数据保留 |
 | [docs/design/ui-foundation.md](docs/design/ui-foundation.md) | 0037 应用导航壳、共享布局、设计 tokens、UI 控件与状态规范 |
 | [docs/design/projects-folder-picker-0038.md](docs/design/projects-folder-picker-0038.md) | 0038 Projects 原生目录选择器、最小 dialog 权限与扫描表单对齐 |

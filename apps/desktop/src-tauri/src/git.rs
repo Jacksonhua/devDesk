@@ -16,6 +16,7 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use sha2::{Digest, Sha256};
+use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::process::Command;
 
 use crate::domain::{
@@ -48,11 +49,26 @@ enum GitExecError {
     TooLarge,
 }
 
+#[derive(Debug)]
+enum BoundedReadError {
+    Io(std::io::Error),
+    TooLarge,
+}
+
 struct GitOutput {
     success: bool,
     code: Option<i32>,
     stdout: String,
     stderr: String,
+}
+
+/// Raw stdout is needed by the commit-history collector so its record delimiter (NUL) and
+/// subject bytes survive unchanged. Existing observers keep using the lossy UTF-8 wrapper.
+pub(crate) struct RawGitOutput {
+    pub success: bool,
+    pub code: Option<i32>,
+    pub stdout: Vec<u8>,
+    pub stderr: Vec<u8>,
 }
 
 struct ParsedStatus {
@@ -94,7 +110,7 @@ pub fn issue_from_error(error: &ProjectError) -> PathIssue {
     PathIssue::new(error.code.clone(), error.message.clone())
 }
 
-async fn run_git(cwd: &Path, args: &[&str]) -> Result<GitOutput, GitExecError> {
+fn build_git_command(cwd: &Path, args: &[&str]) -> Command {
     let mut command = Command::new("git");
     command
         .arg("--no-optional-locks")
@@ -121,21 +137,142 @@ async fn run_git(cwd: &Path, args: &[&str]) -> Result<GitOutput, GitExecError> {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
+    command
+}
 
-    let output = match tokio::time::timeout(GIT_TIMEOUT, command.output()).await {
-        Err(_) => return Err(GitExecError::Timeout),
-        Ok(Err(error)) => return Err(GitExecError::Spawn(error.to_string())),
-        Ok(Ok(output)) => output,
-    };
-    if output.stdout.len() > MAX_GIT_OUTPUT_BYTES || output.stderr.len() > MAX_GIT_OUTPUT_BYTES {
-        return Err(GitExecError::TooLarge);
+/// Reads one pipe incrementally and never retains more than `limit` bytes. The check happens
+/// before copying a chunk, so the +1 byte that crosses a cap is not appended. A fixed 8 KiB
+/// chunk is the only transient allocation; the output buffer grows only up to `limit`.
+async fn read_bounded<R>(mut reader: R, limit: usize) -> Result<Vec<u8>, BoundedReadError>
+where
+    R: AsyncRead + Unpin,
+{
+    let mut output = Vec::new();
+    let mut chunk = [0_u8; 8 * 1024];
+    loop {
+        let read = reader
+            .read(&mut chunk)
+            .await
+            .map_err(BoundedReadError::Io)?;
+        if read == 0 {
+            return Ok(output);
+        }
+        let next_len = output.len().saturating_add(read);
+        if next_len > limit {
+            return Err(BoundedReadError::TooLarge);
+        }
+        if output.capacity() < next_len {
+            let target = output.capacity().saturating_mul(2).max(next_len).min(limit);
+            output.reserve_exact(target.saturating_sub(output.len()));
+        }
+        output.extend_from_slice(&chunk[..read]);
     }
-    Ok(GitOutput {
-        success: output.status.success(),
-        code: output.status.code(),
-        stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
-        stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+}
+
+/// Runs one Git command with genuinely streaming stdout/stderr caps. Both pipes are read
+/// concurrently to avoid a pipe-buffer deadlock. As soon as either reader would exceed
+/// `max_output_bytes`, or the overall deadline expires, the child is killed and awaited
+/// (reaped) before returning. The two retained output buffers are each at most
+/// `max_output_bytes`; no completed process output is buffered before the check.
+async fn run_git_bytes_with_limit(
+    cwd: &Path,
+    args: &[&str],
+    max_output_bytes: usize,
+) -> Result<RawGitOutput, GitExecError> {
+    let mut command = build_git_command(cwd, args);
+    let mut child = command
+        .spawn()
+        .map_err(|error| GitExecError::Spawn(error.to_string()))?;
+    let stdout = child.stdout.take().ok_or_else(|| {
+        GitExecError::Spawn("Git stdout pipe was not created for the child".to_string())
+    })?;
+    let stderr = child.stderr.take().ok_or_else(|| {
+        GitExecError::Spawn("Git stderr pipe was not created for the child".to_string())
+    })?;
+    let mut stdout_reader = Box::pin(read_bounded(stdout, max_output_bytes));
+    let mut stderr_reader = Box::pin(read_bounded(stderr, max_output_bytes));
+    let mut stdout_bytes: Option<Vec<u8>> = None;
+    let mut stderr_bytes: Option<Vec<u8>> = None;
+    let mut status: Option<std::process::ExitStatus> = None;
+    let deadline = tokio::time::sleep(GIT_TIMEOUT);
+    tokio::pin!(deadline);
+
+    let result: Result<(), GitExecError> = loop {
+        if stdout_bytes.is_some() && stderr_bytes.is_some() && status.is_some() {
+            break Ok(());
+        }
+        tokio::select! {
+            completed = &mut stdout_reader, if stdout_bytes.is_none() => {
+                match completed {
+                    Ok(bytes) => stdout_bytes = Some(bytes),
+                    Err(BoundedReadError::TooLarge) => break Err(GitExecError::TooLarge),
+                    Err(BoundedReadError::Io(error)) => {
+                        break Err(GitExecError::Spawn(error.to_string()));
+                    }
+                }
+            }
+            completed = &mut stderr_reader, if stderr_bytes.is_none() => {
+                match completed {
+                    Ok(bytes) => stderr_bytes = Some(bytes),
+                    Err(BoundedReadError::TooLarge) => break Err(GitExecError::TooLarge),
+                    Err(BoundedReadError::Io(error)) => {
+                        break Err(GitExecError::Spawn(error.to_string()));
+                    }
+                }
+            }
+            waited = child.wait(), if status.is_none() => {
+                match waited {
+                    Ok(exit_status) => status = Some(exit_status),
+                    Err(error) => break Err(GitExecError::Spawn(error.to_string())),
+                }
+            }
+            _ = &mut deadline => break Err(GitExecError::Timeout),
+        }
+    };
+
+    if let Err(error) = result {
+        // Close the reader ends first so a killed child cannot stay blocked on a full pipe,
+        // then explicitly terminate and await the child so it is reaped before we return.
+        drop(stdout_reader);
+        drop(stderr_reader);
+        let _ = child.start_kill();
+        let _ = child.wait().await;
+        return Err(error);
+    }
+
+    let status = status.ok_or_else(|| {
+        GitExecError::Spawn("Git process ended without an exit status".to_string())
+    })?;
+    let stdout = stdout_bytes
+        .ok_or_else(|| GitExecError::Spawn("Git stdout reader did not finish".to_string()))?;
+    let stderr = stderr_bytes
+        .ok_or_else(|| GitExecError::Spawn("Git stderr reader did not finish".to_string()))?;
+    Ok(RawGitOutput {
+        success: status.success(),
+        code: status.code(),
+        stdout,
+        stderr,
     })
+}
+
+async fn run_git_bytes(cwd: &Path, args: &[&str]) -> Result<RawGitOutput, GitExecError> {
+    run_git_bytes_with_limit(cwd, args, MAX_GIT_OUTPUT_BYTES).await
+}
+
+async fn run_git(cwd: &Path, args: &[&str]) -> Result<GitOutput, GitExecError> {
+    let raw = run_git_bytes(cwd, args).await?;
+    Ok(GitOutput {
+        success: raw.success,
+        code: raw.code,
+        stdout: String::from_utf8_lossy(&raw.stdout).into_owned(),
+        stderr: String::from_utf8_lossy(&raw.stderr).into_owned(),
+    })
+}
+
+/// Read-only raw Git command for the commit-history collector. It uses the exact same safe
+/// flags, environment, timeout and output ceiling as every other observation in this module.
+pub(crate) async fn run_git_safe(cwd: &Path, args: &[&str]) -> Result<RawGitOutput, ProjectError> {
+    run_git_bytes(cwd, args).await.map_err(map_exec_error)
 }
 
 fn map_exec_error(error: GitExecError) -> ProjectError {
@@ -162,8 +299,8 @@ fn map_exec_error(error: GitExecError) -> ProjectError {
 
 /// Converts a failed Git command into a fixed, path-free reason. Raw stderr is deliberately
 /// never surfaced: it can contain local paths or credentials from remote configuration.
-fn map_failed_output(output: &GitOutput) -> ProjectError {
-    let stderr = output.stderr.to_lowercase();
+fn failed_output_reason(stderr: &str, code: Option<i32>) -> ProjectError {
+    let stderr = stderr.to_lowercase();
     if stderr.contains("dubious ownership") {
         ProjectError::new(
             "git-unsafe-repository",
@@ -176,13 +313,19 @@ fn map_failed_output(output: &GitOutput) -> ProjectError {
             "git-command-failed",
             format!(
                 "Git 无法读取此工作副本（退出码 {}）。",
-                output
-                    .code
-                    .map(|code| code.to_string())
+                code.map(|code| code.to_string())
                     .unwrap_or_else(|| "未知".to_string())
             ),
         )
     }
+}
+
+fn map_failed_output(output: &GitOutput) -> ProjectError {
+    failed_output_reason(&output.stderr, output.code)
+}
+
+pub(crate) fn map_failed_raw_output(output: &RawGitOutput) -> ProjectError {
+    failed_output_reason(&String::from_utf8_lossy(&output.stderr), output.code)
 }
 
 fn unreadable_output() -> ProjectError {
@@ -1352,5 +1495,102 @@ mod tests {
         assert_eq!(canonical_path_hash(&canonical), canonical_path_hash(&again));
         assert_eq!(canonical_path_hash(&canonical).len(), 64);
         assert!(!canonical_path_hash(&canonical).is_empty());
+    }
+
+    struct CountingReader {
+        data: Vec<u8>,
+        position: usize,
+    }
+
+    impl AsyncRead for CountingReader {
+        fn poll_read(
+            self: std::pin::Pin<&mut Self>,
+            _context: &mut std::task::Context<'_>,
+            buffer: &mut tokio::io::ReadBuf<'_>,
+        ) -> std::task::Poll<std::io::Result<()>> {
+            let this = self.get_mut();
+            let remaining = &this.data[this.position..];
+            let take = remaining.len().min(buffer.remaining());
+            buffer.put_slice(&remaining[..take]);
+            this.position += take;
+            std::task::Poll::Ready(Ok(()))
+        }
+    }
+
+    #[tokio::test]
+    async fn bounded_reader_rejects_at_the_cap_without_consuming_the_whole_stream() {
+        let mut reader = CountingReader {
+            data: vec![b'x'; 256 * 1024],
+            position: 0,
+        };
+        let error = read_bounded(&mut reader, 1024).await.unwrap_err();
+        assert!(matches!(error, BoundedReadError::TooLarge));
+        assert_eq!(
+            reader.position,
+            8 * 1024,
+            "only one fixed 8 KiB chunk may be pulled before the 1 KiB cap is rejected"
+        );
+        assert!(reader.position < reader.data.len());
+
+        let mut small = CountingReader {
+            data: b"ok".to_vec(),
+            position: 0,
+        };
+        assert_eq!(read_bounded(&mut small, 1024).await.unwrap(), b"ok");
+        let mut exact = CountingReader {
+            data: vec![b'y'; 1024],
+            position: 0,
+        };
+        assert_eq!(read_bounded(&mut exact, 1024).await.unwrap().len(), 1024);
+    }
+
+    #[tokio::test]
+    async fn oversized_git_output_is_killed_at_a_small_limit_instead_of_buffering_to_eof() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path();
+        let run_fixture = |args: &[&str]| {
+            std::process::Command::new("git")
+                .args(args)
+                .current_dir(repo)
+                .env("LC_ALL", "C")
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status()
+                .expect("git fixture command must start")
+        };
+        assert!(run_fixture(&["init", "-q", "-b", "main"]).success());
+        let message = "s".repeat(128 * 1024);
+        fs::write(repo.join("message.txt"), format!("{message}\n")).unwrap();
+        assert!(run_fixture(&[
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "user.name=Bounded Test",
+            "-c",
+            "user.email=bounded@example.invalid",
+            "commit",
+            "--allow-empty",
+            "--no-gpg-sign",
+            "--cleanup=verbatim",
+            "-F",
+            "message.txt",
+        ])
+        .success());
+
+        let result = run_git_bytes_with_limit(
+            repo,
+            &[
+                "log",
+                "-z",
+                "--no-show-signature",
+                "--no-color",
+                "--format=%H%x09%ct%x09%s",
+                "HEAD",
+                "--",
+            ],
+            4096,
+        )
+        .await;
+        assert!(matches!(result, Err(GitExecError::TooLarge)));
     }
 }
