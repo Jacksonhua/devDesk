@@ -12,10 +12,10 @@
 use uuid::Uuid;
 
 use crate::database::Database;
-use crate::domain::{Task, TaskError, TaskPriority, TaskStatus};
+use crate::domain::{Task, TaskError, TaskLifecycleResult, TaskPriority, TaskStatus};
 use crate::task_repository::{
-    CreateTaskResult, NewTaskInput, SetTaskStatusResult, TaskRepository, UpdateTaskInput,
-    UpdateTaskResult,
+    CreateTaskResult, DeleteTaskResult, NewTaskInput, RestoreTaskResult, SetTaskStatusResult,
+    TaskRepository, UpdateTaskInput, UpdateTaskResult,
 };
 
 pub const MAX_TASK_TITLE_CHARS: usize = 200;
@@ -148,6 +148,14 @@ pub async fn list_tasks(database: &Database) -> Result<Vec<Task>, TaskError> {
     Ok(TaskRepository::new(database.pool()).list_tasks().await?)
 }
 
+/// All logically deleted Tasks, ordered `deleted_at DESC` then UUID ASC, for the explicit
+/// restore entry. Separate from `list_tasks` (which only returns live Tasks). Pure read.
+pub async fn list_deleted_tasks(database: &Database) -> Result<Vec<Task>, TaskError> {
+    Ok(TaskRepository::new(database.pool())
+        .list_deleted_tasks()
+        .await?)
+}
+
 /// Creates a BACKLOG Task with the optional priority / local calendar due date (both NULL
 /// when omitted), `completed_at` NULL, and its single TASK_CREATED ActivityEvent atomically.
 /// A non-blank Project id is validated against the Projects table inside the same
@@ -243,6 +251,68 @@ pub async fn set_task_status(
     match outcome {
         SetTaskStatusResult::Changed(task) | SetTaskStatusResult::Unchanged(task) => Ok(task),
         SetTaskStatusResult::NotFound => Err(task_not_found()),
+    }
+}
+
+/// Logically deletes a Task. An actual deletion writes `deleted_at = now` and
+/// `updated_at = now`, keeps every other field (status, completed_at, priority, due date,
+/// Project, content, created_at) unchanged, and atomically appends one `TASK_DELETED`
+/// event in the same transaction. Deleting an already-deleted Task succeeds with
+/// `changed: false` and writes nothing (no timestamp change, no event). An unknown or
+/// blank id returns structured `task-not-found`.
+pub async fn delete_task(
+    database: &Database,
+    task_id: &str,
+    now: i64,
+) -> Result<TaskLifecycleResult, TaskError> {
+    let task_id = task_id.trim();
+    if task_id.is_empty() {
+        return Err(task_not_found());
+    }
+    let outcome = TaskRepository::new(database.pool())
+        .delete_task(task_id, now)
+        .await?;
+    match outcome {
+        DeleteTaskResult::Deleted(task) => Ok(TaskLifecycleResult {
+            task,
+            changed: true,
+        }),
+        DeleteTaskResult::Unchanged(task) => Ok(TaskLifecycleResult {
+            task,
+            changed: false,
+        }),
+        DeleteTaskResult::NotFound => Err(task_not_found()),
+    }
+}
+
+/// Restores a logically deleted Task. An actual restore clears `deleted_at`, writes
+/// `updated_at = now`, keeps every other field (same UUID, status, completed_at,
+/// priority, due date, Project, content, created_at) unchanged, and atomically appends
+/// one `TASK_RESTORED` event in the same transaction. Restoring an already-live Task
+/// succeeds with `changed: false` and writes nothing (no timestamp change, no event).
+/// An unknown or blank id returns structured `task-not-found`.
+pub async fn restore_task(
+    database: &Database,
+    task_id: &str,
+    now: i64,
+) -> Result<TaskLifecycleResult, TaskError> {
+    let task_id = task_id.trim();
+    if task_id.is_empty() {
+        return Err(task_not_found());
+    }
+    let outcome = TaskRepository::new(database.pool())
+        .restore_task(task_id, now)
+        .await?;
+    match outcome {
+        RestoreTaskResult::Restored(task) => Ok(TaskLifecycleResult {
+            task,
+            changed: true,
+        }),
+        RestoreTaskResult::Unchanged(task) => Ok(TaskLifecycleResult {
+            task,
+            changed: false,
+        }),
+        RestoreTaskResult::NotFound => Err(task_not_found()),
     }
 }
 

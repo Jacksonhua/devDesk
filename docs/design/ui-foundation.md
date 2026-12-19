@@ -139,3 +139,9 @@
 - `/tasks` 的创建／编辑弹窗继续使用共享 `Modal`、`SelectField`、`TextField` 与 `Button`：新增「优先级」原生 select（「未设置」+ `LOW · 低` / `MEDIUM · 中` / `HIGH · 高` / `URGENT · 紧急`）与「截止日期」`type="date"` 输入和可见的「清空日期」按钮；字段有 label、hint、禁用与错误保留草稿行为。日期值按 `YYYY-MM-DD` 字符串传递与显示，不经 `Date`。
 - 每张 Task 卡片显示「优先级」与「截止日期」元数据行，未设置显示「未设置」；日期使用 `<time dateTime="YYYY-MM-DD">` 原样显示，无时刻／时区／剩余天数／逾期提醒。新增样式只做布局，沿用既有 tokens 与共享焦点环。
 - 列内展示顺序与 `list_tasks` 相同：优先级权重降序（URGENT > HIGH > MEDIUM > LOW > 未设置）→ 截止日期升序（未设置最后）→ `createdAt` → `id`；六列状态顺序不变，加载／创建／编辑／状态移动／重挂载后都重排。完整校验、API 与测试见 [task-priority-due-date-0007.md](task-priority-due-date-0007.md)。
+
+## 13. 0008 补充：Task 逻辑删除与恢复
+
+- `/tasks` 不新增导航或路由：卡片操作区在「编辑」旁新增 ghost 按钮「删除」（可访问名称 `删除 Task「<标题>」`），点击打开共享 `Modal`（「删除 Task？」）说明可恢复、Activity 历史保留，仅「取消」／「删除 Task」；pending 禁用并阻止 Escape／遮罩关闭，失败保留弹窗与卡片可重试，成功后卡片与 live 计数同步移除。
+- 页头操作区新增 quiet 按钮「已删除 Task…」，打开共享 `Modal`（wide，标题「已删除 Task」）按需调用 `listDeletedTasks()`：loading／error+重试／empty 都使用共享 `StatePanel`；非空行显示标题、原状态 `StatusBadge`、优先级／截止日期／Project、`删除于` 时间与可访问名称 `恢复 Task「<标题>」` 的恢复按钮。pending 中按钮名称变 `正在恢复 Task「<标题>」` 并阻止关闭；失败保留条目与 `role="alert"` 错误可重试；成功后条目离开已删除列表，同一 Task 回到原状态列与排序位置，live 计数更新。面板没有任何物理删除／清理入口。
+- 复用 `Modal` 的焦点陷阱／Escape／焦点归还、共享 `Button`、`StatePanel`、`StatusBadge` 与既有 tokens；新增 `.task-lifecycle-*`／`.task-deleted-*` 仅做布局，`ui-page-actions` 可换行、≤560px 头部按钮与恢复按钮纵向铺满。完整语义、Activity 可见性契约、schema 决策与测试见 [task-soft-delete-0008.md](task-soft-delete-0008.md)。

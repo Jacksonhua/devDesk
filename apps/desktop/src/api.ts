@@ -233,6 +233,9 @@ export type TaskPriority = 'LOW' | 'MEDIUM' | 'HIGH' | 'URGENT';
  * local calendar date (`YYYY-MM-DD`) stored and displayed as text verbatim, never a UTC
  * instant and never converted through a timezone. `completedAt` (UTC Unix milliseconds) is
  * set only while the status is DONE; CANCELLED is never complete.
+ * `deletedAt` (UTC Unix milliseconds) is null for live Tasks. A non-null value marks a
+ * soft-deleted Task: it is absent from `listTasks()` and only appears in
+ * `listDeletedTasks()`, with all other fields and its Activity history preserved.
  */
 export interface Task {
   id: string;
@@ -246,6 +249,18 @@ export interface Task {
   createdAt: number;
   updatedAt: number;
   completedAt: number | null;
+  deletedAt: number | null;
+}
+
+/**
+ * Result of the idempotent Task lifecycle commands. `changed: true` means this call
+ * actually wrote the deleted marker and one lifecycle ActivityEvent; `changed: false` means
+ * the requested state already held and nothing (including timestamps) changed. `task` is
+ * always the persisted Task in the requested state.
+ */
+export interface TaskLifecycleResult {
+  task: Task;
+  changed: boolean;
 }
 
 export type SourceType = 'PROJECT_SCANNER' | 'GIT' | 'AGENT' | 'GITHUB';
@@ -538,6 +553,23 @@ export interface DesktopApi {
   ): Promise<Task>;
   /** Moves a Task to any of the six statuses; the Task row and TASK_* event commit together. */
   setTaskStatus(taskId: string, status: TaskStatus): Promise<Task>;
+  /**
+   * Soft-deleted Tasks only, for the explicit restore entry. Ordered by `deletedAt`
+   * descending, then id ascending. Disjoint from `listTasks()`; pure read.
+   */
+  listDeletedTasks(): Promise<Task[]>;
+  /**
+   * Logically deletes a Task: writes `deletedAt` / `updatedAt` and one TASK_DELETED event
+   * atomically, preserving the row, every other field and all history. Deleting an already
+   * deleted Task is an idempotent success with `changed: false` and no new event.
+   */
+  deleteTask(taskId: string): Promise<TaskLifecycleResult>;
+  /**
+   * Restores a soft-deleted Task with the same identity, fields, status, completion time
+   * and sort position. Restoring an already live Task is an idempotent success with
+   * `changed: false` and no new event.
+   */
+  restoreTask(taskId: string): Promise<TaskLifecycleResult>;
 }
 
 export const tauriApi: DesktopApi = {
@@ -634,6 +666,9 @@ export const tauriApi: DesktopApi = {
     }),
   setTaskStatus: (taskId: string, status: TaskStatus) =>
     invoke<Task>('set_task_status', { taskId, status }),
+  listDeletedTasks: () => invoke<Task[]>('list_deleted_tasks'),
+  deleteTask: (taskId: string) => invoke<TaskLifecycleResult>('delete_task', { taskId }),
+  restoreTask: (taskId: string) => invoke<TaskLifecycleResult>('restore_task', { taskId }),
 };
 
 export function isApiError(error: unknown): error is ApiError {
