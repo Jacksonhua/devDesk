@@ -6,7 +6,7 @@
 
 - **唯一应用壳：** `apps/desktop/src/AppShell.tsx`。左侧是持久导航，右侧是 `Outlet`；不在业务页面内再造第二套侧栏、全局头部或独立主题。
 - **路由：** `apps/desktop/src/App.tsx` 用 `HashRouter` 承载，打包后的 Tauri 本地页面也稳定。`navigation.ts` 是路径、标签、图标、描述的单一注册表。
-- **真实数据边界：** Settings 诊断页调用 0001/0002 的真实 IPC；`/projects` 与 `/projects/:projectId` 已由 0003 接入真实 Projects 数据；`/tasks` 已由 0006 接入真实 Task 看板数据（另见第 11 节）。其余四路由诚实显示“尚未接入”，不调用数据库、不展示假统计、不从 mock 初始化 UI。
+- **真实数据边界：** Settings 诊断页调用 0001/0002 的真实 IPC；`/projects` 与 `/projects/:projectId` 已由 0003 接入真实 Projects 数据；`/tasks` 已由 0006 接入真实 Task 看板数据（另见第 11–13 节）；`/activity` 已由 0009 接入只读 Activity 时间线（第 14 节）；`/github` 已由 0024–0026 接入真实的 GitHub 连接、同步范围选择与仓库快照。仅 Overview、Agents 仍诚实显示“尚未接入”，不调用数据库、不展示假统计、不从 mock 初始化 UI。
 - **不是业务实现：** 这里不实现 Overview 聚合（0012）等；0003 的 Projects 内容渲染进这个壳并复用控件（见第 8 节），0006 的 Tasks 内容同样渲染进这个壳（第 11 节）。
 
 ## 2. 导航与窗口
@@ -16,9 +16,9 @@
 | 工作台 | `#/overview` | Overview | `LayoutDashboard` | 未接入 |
 | 工作台 | `#/projects` | Projects | `FolderKanban` | 0003 真实页面：扫描本地 Git 工作副本、候选、显式确认、列表与详情 |
 | 工作台 | `#/tasks` | Tasks | `SquareCheckBig` | 0006 真实页面：个人 Task 看板、六状态自由流转、创建／编辑与原子 `TASK_*` 活动 |
-| 工作台 | `#/activity` | Activity | `Activity` | 未接入 |
+| 工作台 | `#/activity` | Activity | `Activity` | 0009 真实页面：只读证据时间线、本地日期范围、发生／确认时间与未知发生时间分区 |
 | 连接 | `#/agents` | Agents | `Bot` | 未接入 |
-| 连接 | `#/github` | GitHub | `GitPullRequest` | 未接入 |
+| 连接 | `#/github` | GitHub | `GitPullRequest` | 0024–0026 真实页面：只读 GitHub 连接、同步范围与仓库快照 |
 | 系统 | `#/settings` | Settings | `Settings2` | 0001 数据库健康与持久化探针 |
 
 根路径与未知路径重定向到 `#/settings`，保证用户进入时不落在一个只有占位内容的页，且不伪装成 Overview 已有真实数据。当前激活导航用 `aria-current="page"` 与淡紫蓝左边线 / 底部线同时提示。
@@ -96,7 +96,7 @@
 
 ## 6. 验证与相关文件
 
-- `apps/desktop/src/App.navigation.test.tsx`：七个导航项顺序／href、根重定向、四条真实未接入路由、Projects 与 Tasks 真实路由（`/projects`、`/tasks` 不再显示占位页）、导航切换、占位页不调用 IPC。
+- `apps/desktop/src/App.navigation.test.tsx`：七个导航项顺序／href、根重定向、Overview 与 Agents 两条真实未接入路由、Projects／Tasks／Activity／GitHub 真实路由（不再显示占位页）、导航切换、占位页不调用 IPC。
 - `apps/desktop/src/ui.test.tsx`：五类状态，aria role，按钮禁用，字段标签与交互，模态打开／Escape 关闭。
 - `apps/desktop/src/App.test.tsx`：0001 原健康页的 loading／error／attention／持久化探针测试保持通过。
 - 走查：1440px Projects 占位、1024px Settings 真实错误、500px 导航换行、1280×860 Tauri 真窗口 Settings 真实数据库与持久化探针。
@@ -145,3 +145,12 @@
 - `/tasks` 不新增导航或路由：卡片操作区在「编辑」旁新增 ghost 按钮「删除」（可访问名称 `删除 Task「<标题>」`），点击打开共享 `Modal`（「删除 Task？」）说明可恢复、Activity 历史保留，仅「取消」／「删除 Task」；pending 禁用并阻止 Escape／遮罩关闭，失败保留弹窗与卡片可重试，成功后卡片与 live 计数同步移除。
 - 页头操作区新增 quiet 按钮「已删除 Task…」，打开共享 `Modal`（wide，标题「已删除 Task」）按需调用 `listDeletedTasks()`：loading／error+重试／empty 都使用共享 `StatePanel`；非空行显示标题、原状态 `StatusBadge`、优先级／截止日期／Project、`删除于` 时间与可访问名称 `恢复 Task「<标题>」` 的恢复按钮。pending 中按钮名称变 `正在恢复 Task「<标题>」` 并阻止关闭；失败保留条目与 `role="alert"` 错误可重试；成功后条目离开已删除列表，同一 Task 回到原状态列与排序位置，live 计数更新。面板没有任何物理删除／清理入口。
 - 复用 `Modal` 的焦点陷阱／Escape／焦点归还、共享 `Button`、`StatePanel`、`StatusBadge` 与既有 tokens；新增 `.task-lifecycle-*`／`.task-deleted-*` 仅做布局，`ui-page-actions` 可换行、≤560px 头部按钮与恢复按钮纵向铺满。完整语义、Activity 可见性契约、schema 决策与测试见 [task-soft-delete-0008.md](task-soft-delete-0008.md)。
+
+## 14. 0009 补充：只读 Activity 时间线
+
+- `/activity` 由 `src/pages/ActivityPage.tsx` 渲染真实只读时间线；`App.tsx` 的 `PLACEHOLDER_KEYS` 与 `navigation.ts` 的 `PlaceholderKey` 只剩 `overview / agents`。仍使用唯一 AppShell／既有导航项，不新增入口、第二套壳、设计系统或远程资源；页面只调用 `api.listActivityEvents()`（新 typed IPC，后端复用 0008 可见性查询）与 `api.listProjects()`（Project 上下文），没有写入 API、没有事件生产者、没有 SQLite 直访。
+- 范围控件是 `role="group"` 内的原生 `Button`（今天／昨天／本周／自定义范围，`aria-pressed` 标示当前范围），自定义日期复用 `TextField type="date"`。Today／Yesterday 是本地日历日 00:00 至次日 00:00；This Week 是本地周一 00:00 至下周一 00:00（周一为起点、整周包含本周未来日期）；Custom 起止日期均包含，空值／畸形／反向范围用 `role="alert"` 报错且不显示结果。所有边界用本地 `Date` 字段与本地日历加减（DST 安全），不用 UTC 日期键；当前范围、本地时区与范围语义在可见摘要中说明。
+- 已知 `occurredAt` 的事件按本地日期分组，日期组新→旧，组内 `occurredAt DESC → collectedAt DESC → id ASC`；未知 `occurredAt` 的事件**不进入任何日期桶、不填充 occurredAt**，在所有有效范围内显示于独立的「发生时间未知 · 仅检测到」分区，按 `collectedAt DESC → id ASC` 排序；其卡片 `发生时间` 只有“发生时间未知”文本（无 `<time>`），`检测到（DevDesk 确认时间）` 才显示 `collectedAt`。确认计数只统计范围内已知事件；无已知记录时共享 `StatePanel kind="empty"` 明确“所选范围内没有已确认发生时间的记录／这不代表没有发生”，有未知观察时说明其数量且不计入范围。
+- 卡片复用 `StatusBadge`／共享 tokens（回填与未知均是文字徽标）；显示来源标签＋raw sourceType、Project（归档追加「（已归档）」、null 为「未关联 Project」、找不到为「未知 Project」且事件不消失）、raw eventType、`发生时间`、`DevDesk 确认时间`（未知时「检测到（DevDesk 确认时间）」）、可选 `timeSource`、来源对象 ID；`isBackfilled` 显示「历史回填」并说明不是刚观察到。Task 事件五种受控类型显示创建初始状态／状态变更双方本地化／完成 from→DONE／删除（可恢复）时状态／恢复时状态；畸形 payload、未知 `TASK_*` 与非 TASK 未来来源只降级到标题＋原始类型（非 TASK 只用存储标题／来源／类型／描述），不显示原始 JSON、不编造状态或含义。`listActivityEvents()` 或 `listProjects()` 任一失败显示真实错误＋重试（`StatePanel kind="error"`），不会渲染缺 Project 归因的事件。
+- 加载／错误／空使用共享 `StatePanel`；页头 quiet/ghost「刷新 Activity」只重读；卡片与列表内没有任何按钮。范围按钮、日期输入是原生可聚焦控件；`h1` 唯一，日期组 `h2`、卡片 `h3`；事件卡 `article` 的 `aria-label` 含动作、标题、来源与发生时间，同一 Task 标题的多条事件仍可区分；列表 key 为事件 UUID。新增 `.activity-*` 规则只做布局，沿用 `styles.css` tokens 与既有 attention 文字色，且状态均有文字；≤760px／≤560px 下标题、元数据、时间 `flex-wrap`，长值 `overflow-wrap:anywhere`，自定义日期单列，无固定宽度横向溢出（CSS 规则＋jsdom 结构测试；真实 500px 窗口走查由控制器合并后执行）。
+- 完整范围语义、未知时间处理、事件映射、API／查询复用、测试与限制见 [task-activity-timeline-0009.md](task-activity-timeline-0009.md)。

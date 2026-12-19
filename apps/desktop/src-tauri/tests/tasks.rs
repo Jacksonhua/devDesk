@@ -4117,3 +4117,107 @@ async fn concurrent_duplicate_deletes_and_restores_emit_exactly_one_event_each()
         3
     );
 }
+
+/// 0009 read boundary: the typed Activity read behind `list_activity_events` is repeatable
+/// and pure (it never appends events), and it keeps the 0008 visibility, ordering and
+/// unknown-occurrence rules for real TASK_* history plus a raw non-TASK observation.
+#[tokio::test]
+async fn visible_activity_read_is_repeatable_pure_and_hides_then_restores_original_history() {
+    // The typed IPC command is a thin wrapper around this service; referencing it here fails
+    // to compile if the 0009 entry point is removed or renamed.
+    let _command = devdesk_lib::commands::list_activity_events;
+    let tmp = tempdir().unwrap();
+    let database = open_db(tmp.path()).await;
+    let task = create_task(
+        &database,
+        "Timeline read boundary",
+        None,
+        None,
+        None,
+        None,
+        T0,
+    )
+    .await
+    .unwrap();
+    set_task_status(&database, &task.id, TaskStatus::InProgress, T0 + 1)
+        .await
+        .unwrap();
+    set_task_status(&database, &task.id, TaskStatus::Done, T0 + 2)
+        .await
+        .unwrap();
+    insert_raw_activity(
+        &database,
+        "timeline-unknown",
+        None,
+        "SYSTEM",
+        "detector-1",
+        "SYSTEM_OBSERVED_CHANGE",
+        "Observed without an occurrence time",
+        None,
+        T0 + 50,
+    )
+    .await;
+
+    let count_before = count(&database, "activity_events").await;
+    assert_eq!(count_before, 4);
+    let first = list_visible_activity_events(&database).await.unwrap();
+    let second = list_visible_activity_events(&database).await.unwrap();
+    let third = list_visible_activity_events(&database).await.unwrap();
+    assert_eq!(first, second, "repeated reads return identical rows");
+    assert_eq!(second, third, "repeated reads return identical rows");
+    assert_eq!(
+        count(&database, "activity_events").await,
+        count_before,
+        "reading the timeline never appends ActivityEvents"
+    );
+    assert_eq!(count(&database, "tasks").await, 1);
+
+    let types: Vec<&str> = first
+        .iter()
+        .map(|event| event.event_type.as_str())
+        .collect();
+    assert_eq!(
+        types,
+        vec![
+            "TASK_COMPLETED",
+            "TASK_STATUS_CHANGED",
+            "TASK_CREATED",
+            "SYSTEM_OBSERVED_CHANGE"
+        ],
+        "known occurred_at descending; unknown occurrence last"
+    );
+    let unknown = first.last().unwrap();
+    assert_eq!(unknown.id, "timeline-unknown");
+    assert_eq!(unknown.occurred_at, None);
+    assert_eq!(unknown.collected_at, T0 + 50);
+    assert_eq!(unknown.source_type, "SYSTEM");
+    assert_eq!(first[0].source_type, "TASK");
+    assert_eq!(first[0].title, "Timeline read boundary");
+    let original_rows = first;
+
+    delete_task(&database, &task.id, T0 + 100).await.unwrap();
+    let during_delete = list_visible_activity_events(&database).await.unwrap();
+    assert_eq!(during_delete.len(), 1);
+    assert_eq!(during_delete[0].id, "timeline-unknown");
+    assert_eq!(count(&database, "activity_events").await, 5);
+
+    restore_task(&database, &task.id, T0 + 200).await.unwrap();
+    let after_restore = list_visible_activity_events(&database).await.unwrap();
+    let after_restore_again = list_visible_activity_events(&database).await.unwrap();
+    assert_eq!(after_restore, after_restore_again);
+    assert_eq!(count(&database, "activity_events").await, 6);
+    assert_eq!(after_restore.len(), 6);
+    for original in &original_rows {
+        assert!(
+            after_restore.contains(original),
+            "original row {} must survive unchanged",
+            original.id
+        );
+    }
+    let new_types: Vec<&str> = after_restore
+        .iter()
+        .filter(|event| !original_rows.contains(event))
+        .map(|event| event.event_type.as_str())
+        .collect();
+    assert_eq!(new_types, vec!["TASK_RESTORED", "TASK_DELETED"]);
+}

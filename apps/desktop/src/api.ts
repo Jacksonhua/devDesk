@@ -293,6 +293,33 @@ export interface TaskLifecycleResult {
   changed: boolean;
 }
 
+/**
+ * Generic read model for one ActivityEvent row (ADR-0008 / ADR-0017). `sourceType` and
+ * `eventType` stay raw strings so future sources render honestly without a client-side
+ * allow-list. `occurredAt` is the evidence-backed occurrence time (UTC Unix ms) and is
+ * `null` when unknown — `collectedAt` is only when DevDesk observed / confirmed the event
+ * and is never a substitute for a missing occurrence time. `payloadJson` is the controlled
+ * JSON text exactly as stored (0009 parses only known TASK_* status fields and never shows
+ * it raw). `isBackfilled` marks explicit historical backfill rows (for example future Git
+ * commit history) and must not be presented as a live observation.
+ */
+export interface ActivityEvent {
+  id: string;
+  projectId: string | null;
+  sourceType: string;
+  sourceId: string;
+  eventType: string;
+  /** Task title snapshot for TASK events; stored source title for every other source. */
+  title: string;
+  description: string | null;
+  payloadJson: string | null;
+  occurredAt: number | null;
+  collectedAt: number;
+  timeSource: string | null;
+  isBackfilled: boolean;
+  dedupeKey: string | null;
+}
+
 export type SourceType = 'PROJECT_SCANNER' | 'GIT' | 'AGENT' | 'GITHUB';
 export type SourceHealthStatus =
   | 'AVAILABLE'
@@ -675,6 +702,15 @@ export interface DesktopApi {
    * `changed: false` and no new event.
    */
   restoreTask(taskId: string): Promise<TaskLifecycleResult>;
+  /**
+   * Read-only timeline source: default-visible ActivityEvents for every source, ordered by
+   * known `occurredAt` descending (then `collectedAt` descending, then id ascending) with
+   * unknown occurrence times last. Reuses the 0008 visibility boundary: all TASK_* events
+   * of logically deleted Tasks (and orphan TASK rows) are hidden, every non-TASK source
+   * stays visible. Pure read: never writes, rewrites or synthesizes an event. Range and
+   * local-date bucketing happen in the page from this single snapshot.
+   */
+  listActivityEvents(): Promise<ActivityEvent[]>;
 }
 
 export const tauriApi: DesktopApi = {
@@ -794,6 +830,7 @@ export const tauriApi: DesktopApi = {
   listDeletedTasks: () => invoke<Task[]>('list_deleted_tasks'),
   deleteTask: (taskId: string) => invoke<TaskLifecycleResult>('delete_task', { taskId }),
   restoreTask: (taskId: string) => invoke<TaskLifecycleResult>('restore_task', { taskId }),
+  listActivityEvents: () => invoke<ActivityEvent[]>('list_activity_events'),
 };
 
 export function isApiError(error: unknown): error is ApiError {

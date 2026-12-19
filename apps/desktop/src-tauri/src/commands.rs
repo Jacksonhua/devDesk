@@ -1,8 +1,9 @@
+use crate::activity;
 use crate::application;
 use crate::credential_store::OsCredentialStore;
 use crate::domain::{
-    HealthReport, PersistenceCheck, Project, ProjectError, RemoteLocatorKind, ScanResult, Task,
-    TaskError, TaskLifecycleResult, TaskStatus,
+    ActivityEvent, HealthReport, PersistenceCheck, Project, ProjectError, RemoteLocatorKind,
+    ScanResult, Task, TaskError, TaskLifecycleResult, TaskStatus,
 };
 use crate::github_auth::{
     cancel_device_flow, GitHubAuthService, GitHubConnectionView, GitHubDeviceFlowPoll,
@@ -713,4 +714,26 @@ pub async fn restore_task(
 ) -> Result<TaskLifecycleResult, TaskError> {
     let database = state.database().map_err(|_| tasks_database_unavailable())?;
     tasks::restore_task(&database, &task_id, application::unix_time_ms()).await
+}
+
+fn activity_database_unavailable() -> TaskError {
+    TaskError::new(
+        "database-unavailable",
+        "本地数据库尚未就绪，无法读取 Activity。",
+    )
+}
+
+/// Default-visible ActivityEvents for the read-only 0009 timeline. Reuses the single 0008
+/// visibility boundary (`activity::list_visible_activity_events`) and returns one ordered
+/// snapshot (known occurredAt descending, unknown occurrence last). Range selection and
+/// local-date bucketing stay in the frontend so the user's local calendar timezone is
+/// respected. Pure read: no ActivityEvent is written, rewritten or synthesized.
+#[tauri::command]
+pub async fn list_activity_events(
+    state: tauri::State<'_, AppState>,
+) -> Result<Vec<ActivityEvent>, TaskError> {
+    let database = state
+        .database()
+        .map_err(|_| activity_database_unavailable())?;
+    activity::list_visible_activity_events(&database).await
 }

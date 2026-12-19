@@ -66,6 +66,7 @@ function makeApi(): DesktopApi {
     listDeletedTasks: vi.fn().mockResolvedValue([]),
     deleteTask: vi.fn(),
     restoreTask: vi.fn(),
+    listActivityEvents: vi.fn().mockResolvedValue([]),
   };
 }
 
@@ -115,7 +116,6 @@ describe('application navigation shell', () => {
 
   it.each([
     ['/overview', 'Overview'],
-    ['/activity', 'Activity'],
     ['/agents', 'Agents'],
   ])('%s is an honest, non-fake unavailable module', (path, label) => {
     const api = renderAt(path);
@@ -126,6 +126,7 @@ describe('application navigation shell', () => {
     expect(screen.queryByText('基础链路就绪')).toBeNull();
     expect(api.getHealth).not.toHaveBeenCalled();
     expect(api.listPersistenceChecks).not.toHaveBeenCalled();
+    expect(api.listActivityEvents).not.toHaveBeenCalled();
   });
 
   it('renders the real GitHub page at /github and marks GitHub current', async () => {
@@ -164,6 +165,24 @@ describe('application navigation shell', () => {
     expect(api.listProjects).toHaveBeenCalledOnce();
     expect(api.getHealth).not.toHaveBeenCalled();
     expect(api.listPersistenceChecks).not.toHaveBeenCalled();
+  });
+
+  it('renders the real read-only Activity timeline at /activity and marks Activity current', async () => {
+    const api = renderAt('/activity');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Activity' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Activity' }).getAttribute('aria-current')).toBe('page');
+    expect(screen.queryByRole('heading', { level: 1, name: 'Activity 尚未接入' })).toBeNull();
+    expect(screen.queryByText('这里不会显示占位统计或虚构数据。')).toBeNull();
+    expect(await screen.findByText('所选范围内没有已确认发生时间的记录')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '今天' }).getAttribute('aria-pressed')).toBe('true');
+    expect(api.listActivityEvents).toHaveBeenCalledOnce();
+    expect(api.listProjects).toHaveBeenCalledOnce();
+    expect(api.getHealth).not.toHaveBeenCalled();
+    expect(api.listPersistenceChecks).not.toHaveBeenCalled();
+    // The timeline never renders any Task/database write control.
+    expect(api.createTask).not.toHaveBeenCalled();
+    expect(api.setTaskStatus).not.toHaveBeenCalled();
+    expect(api.deleteTask).not.toHaveBeenCalled();
   });
 
   it('navigates from a placeholder to diagnostics with keyboard-activatable links', async () => {
