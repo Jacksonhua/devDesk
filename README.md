@@ -25,6 +25,7 @@
 | [apps/desktop/README.md](apps/desktop/README.md) | 桌面应用：依赖、开发／测试／安装包构建、脱敏诊断日志、启动失败恢复、本地数据库与数据保留 |
 | [docs/design/ui-foundation.md](docs/design/ui-foundation.md) | 0037 应用导航壳、共享布局、设计 tokens、UI 控件与状态规范 |
 | [docs/design/projects-folder-picker-0038.md](docs/design/projects-folder-picker-0038.md) | 0038 Projects 原生目录选择器、最小 dialog 权限与扫描表单对齐 |
+| [docs/design/sources-0011.md](docs/design/sources-0011.md) | 0011 Source 健康、同步结果、覆盖、鲜度与内部 TTL 实现说明 |
 | [adr/ADR.md](DevDesk_Documentation/adr/ADR.md) | 重要架构决策记录索引；各编号文件为正文 |
 | [GLOSSARY.md](GLOSSARY.md) | 已确认的 DevDesk 领域术语；只定义概念，不记录实现 |
 
