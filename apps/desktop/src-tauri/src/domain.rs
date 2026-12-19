@@ -378,3 +378,134 @@ pub struct ProjectRepoCandidate {
     /// locator. Matching by normalized URL is a hint, never an external identity.
     pub confirmed: bool,
 }
+
+/// The six fixed Task statuses. Arrows on the board only suggest reading order; every
+/// status can move to every other status (ADR-0017). Raw values are the stable IPC / DB
+/// representation; localized labels belong to the UI.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum TaskStatus {
+    Backlog,
+    Todo,
+    InProgress,
+    Review,
+    Done,
+    Cancelled,
+}
+
+impl TaskStatus {
+    /// Fixed display / board order. This is not a transition restriction.
+    pub const ALL: [TaskStatus; 6] = [
+        TaskStatus::Backlog,
+        TaskStatus::Todo,
+        TaskStatus::InProgress,
+        TaskStatus::Review,
+        TaskStatus::Done,
+        TaskStatus::Cancelled,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            TaskStatus::Backlog => "BACKLOG",
+            TaskStatus::Todo => "TODO",
+            TaskStatus::InProgress => "IN_PROGRESS",
+            TaskStatus::Review => "REVIEW",
+            TaskStatus::Done => "DONE",
+            TaskStatus::Cancelled => "CANCELLED",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|status| status.as_str() == value)
+    }
+}
+
+impl fmt::Display for TaskStatus {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.as_str())
+    }
+}
+
+/// Nullable Task priority. 0006 only carries the field (always `None`); editing and
+/// sorting arrive with 0007. `None` means unset, never LOW (ADR-0020 / DATA_MODEL §2.6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "UPPERCASE")]
+pub enum TaskPriority {
+    Low,
+    Medium,
+    High,
+    Urgent,
+}
+
+impl TaskPriority {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            TaskPriority::Low => "LOW",
+            TaskPriority::Medium => "MEDIUM",
+            TaskPriority::High => "HIGH",
+            TaskPriority::Urgent => "URGENT",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        [Self::Low, Self::Medium, Self::High, Self::Urgent]
+            .into_iter()
+            .find(|priority| priority.as_str() == value)
+    }
+}
+
+/// DevDesk's own personal Task (DATA_MODEL §2.6). The row is the source of truth for the
+/// current state; `completed_at` is set only while the status is DONE.
+///
+/// `priority` and `due_date` are carried in the DTO but are always `None` in 0006: this
+/// slice does not edit or sort by them. `deleted_at` is reserved in the schema for 0008
+/// and is deliberately absent from this read model because deleted rows are never returned.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Task {
+    pub id: String,
+    pub title: String,
+    pub description: Option<String>,
+    pub status: TaskStatus,
+    pub priority: Option<TaskPriority>,
+    /// Local calendar date TEXT (never a UTC instant), nullable; untouched in 0006.
+    pub due_date: Option<String>,
+    pub project_id: Option<String>,
+    pub created_at: i64,
+    pub updated_at: i64,
+    pub completed_at: Option<i64>,
+}
+
+/// Structured error returned by Task IPC commands. Messages are fixed, user-facing
+/// descriptions and never include Task title / description content or raw SQL errors.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskError {
+    pub code: String,
+    pub message: String,
+}
+
+impl TaskError {
+    pub fn new(code: &str, message: impl Into<String>) -> Self {
+        Self {
+            code: code.to_string(),
+            message: message.into(),
+        }
+    }
+}
+
+impl fmt::Display for TaskError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "{}: {}", self.code, self.message)
+    }
+}
+
+impl std::error::Error for TaskError {}
+
+impl From<sqlx::Error> for TaskError {
+    fn from(_error: sqlx::Error) -> Self {
+        Self::new("database-error", "本地 Task 数据读取或保存失败，请重试。")
+    }
+}

@@ -10,6 +10,8 @@ pub mod repositories;
 pub mod source_repository;
 pub mod sources;
 pub mod startup;
+pub mod task_repository;
+pub mod tasks;
 
 use std::sync::{RwLock, RwLockReadGuard};
 
@@ -137,7 +139,11 @@ pub fn run() {
             commands::refresh_source,
             commands::confirm_project_repo,
             commands::update_project_repo,
-            commands::remove_project_repo
+            commands::remove_project_repo,
+            commands::list_tasks,
+            commands::create_task,
+            commands::update_task,
+            commands::set_task_status
         ])
         .run(tauri::generate_context!())
         .expect("error while running DevDesk");
