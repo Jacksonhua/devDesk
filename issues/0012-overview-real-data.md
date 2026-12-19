@@ -23,7 +23,7 @@ Dashboard／Overview 作为信息入口，从真实本地数据汇总：需要�
 - [x] 未接入 Agent／GitHub 时显示诚实的未连接／空状态，不创建假 Session、假 PR、假 Needs Attention 或占位指标。
 - [x] 后续 Task／活动变更和手动同步会反映到 Overview；界面 Loading／Error 不覆盖已有真实数据成误导性默认值。
 - [x] 信息密度克制，优先待关注与最近变化，不堆砌无意义统计卡；Needs Attention 容器留给 0013 接入。
-- [ ] 查询经 Application Service／Repository，不让 React 直读 SQLite；对排序和聚合有测试。
+- [x] 查询经 Application Service／Repository，不让 React 直读 SQLite；对排序和聚合有测试。
 
 ## Blocked by
 
