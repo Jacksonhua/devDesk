@@ -17,7 +17,7 @@ started_at: 2026-12-19T05:27:47.228Z
 
 ## Acceptance criteria
 
-- [ ] GitHub App 已在 `github.com` 注册并启用 device flow；V1 不准备 OAuth App 宽泛 scope 路径、手填 PAT 或 GitHub Enterprise Server。
+- [x] GitHub App 已在 `github.com` 注册并启用 device flow；V1 不准备 OAuth App 宽泛 scope 路径、手填 PAT 或 GitHub Enterprise Server。
 - [ ] 权限严格限定为读取所选仓库 Repo、PR、Issue 所需的只读集合；逐项记录权限名称、读取对象和 API 验证依据，不授予写权限或多余账户范围。
 - [ ] 准备的授权／安装仅覆盖用于验证的测试仓库，不用生产敏感仓库作默认测试对象。
 - [ ] 向实现交付非秘密的 App 标识与配置位置；client secret、私钥、令牌不经工单、文档或普通数据库传递。
