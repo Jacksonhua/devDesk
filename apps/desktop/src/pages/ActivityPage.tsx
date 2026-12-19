@@ -59,8 +59,19 @@ function localTimeZoneLabel(): string {
   }
 }
 
+/** Chinese suffixes for known time sources; raw values stay displayed and unknown values get none. */
+const TIME_SOURCE_SUFFIXES: Record<string, string> = {
+  user_operation: '（用户操作）',
+  github_pr_created_at: '（PR 创建时间）',
+  github_pr_merged_at: '（PR 合并时间）',
+  github_pr_closed_at: '（PR 关闭时间）',
+  github_issue_closed_at: '（Issue 关闭时间）',
+};
+
 function timeSourceSuffix(timeSource: string): string {
-  return timeSource === 'user_operation' ? '（用户操作）' : '';
+  return Object.prototype.hasOwnProperty.call(TIME_SOURCE_SUFFIXES, timeSource)
+    ? TIME_SOURCE_SUFFIXES[timeSource]
+    : '';
 }
 
 function ActivityCard({ event, projects }: { event: ActivityEvent; projects: Project[] }) {
