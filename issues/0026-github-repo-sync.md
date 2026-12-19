@@ -18,7 +18,7 @@ started_at: 2026-12-19T08:58:24.817Z
 ## Acceptance criteria
 
 - [x] GitHubRepo 以 GitHub 外部 Repository ID 为稳定身份，保留当前 owner/name、URL、可见性等所需只读元数据；number／短名不充当全局身份。
-- [ ] 仓库改名或转移后，同一外部 ID 更新当前展示与 URL，不创建重复 GitHubRepo；SSH 与 HTTPS URL 差异不产生新对象。
+- [x] 仓库改名或转移后，同一外部 ID 更新当前展示与 URL，不创建重复 GitHubRepo；SSH 与 HTTPS URL 差异不产生新对象。
 - [ ] 只采集 0025 选中的仓库，并遵守只读 API 和最小权限；不存在建库、改设置、Issue／PR／Review 写入或触发 Workflow 的入口。
 - [ ] 单次同步支持分页、ETag／条件请求或等价增量，遵守限流与重试上限；显式记录成功／部分失败与覆盖范围，游标只在成功批次后前进。
 - [ ] 失败或部分分页不覆盖上次成功快照，不刷新未覆盖范围的确认时间；重试幂等，不重复快照或活动。
