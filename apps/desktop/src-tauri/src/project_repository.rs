@@ -83,6 +83,18 @@ pub enum RepoGithubLinkOutcome {
     NotFound,
 }
 
+/// Outcome of one atomic archive/restore attempt. See
+/// [`ProjectRepository::set_project_archived_state`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SetProjectArchivedOutcome {
+    /// The requested intent is in effect (status changed, or it already matched).
+    Completed,
+    /// No Project with this id exists.
+    NotFound,
+    /// The Project is a merged archived alias; restoring it directly is refused, no writes.
+    AliasRestoreRejected,
+}
+
 pub struct ProjectRepository<'a> {
     pool: &'a SqlitePool,
 }
@@ -522,37 +534,62 @@ impl<'a> ProjectRepository<'a> {
         Ok(true)
     }
 
-    /// Flips only the user's archive intent and `updated_at`. A no-op (including for an
-    /// already matching status) leaves `updated_at` untouched. No path, snapshot,
-    /// availability or external state is read or rewritten.
+    /// Atomically applies the user's archive intent, including the merge-alias guard.
     ///
-    /// Returns `Ok(false)` when the Project does not exist.
-    pub async fn set_project_status(
+    /// The guard read (`merged_into_project_id`) and the status write happen in the SAME
+    /// `BEGIN IMMEDIATE` transaction, so a concurrent merge cannot turn the Project into an
+    /// alias between the check and the write (which would leave an inconsistent ACTIVE
+    /// alias). Outcomes:
+    ///
+    /// * no such Project → [`SetProjectArchivedOutcome::NotFound`];
+    /// * merged alias + restore (`archived == false`) → [`SetProjectArchivedOutcome::AliasRestoreRejected`]
+    ///   with no writes;
+    /// * merged alias + archive (`archived == true`) → no-op, [`SetProjectArchivedOutcome::Completed`];
+    /// * otherwise flips only `status`/`updated_at` when the status differs. A no-op
+    ///   (including an already matching status) leaves `updated_at` untouched.
+    ///
+    /// No path, snapshot, availability or external state is read or rewritten.
+    pub async fn set_project_archived_state(
         &self,
         project_id: &str,
-        status: ProjectStatus,
+        archived: bool,
         now: i64,
-    ) -> Result<bool, sqlx::Error> {
-        let mut transaction = self.pool.begin_with("BEGIN IMMEDIATE").await?;
-        let current: Option<String> =
-            sqlx::query_scalar("SELECT status FROM projects WHERE id = ?")
-                .bind(project_id)
-                .fetch_optional(&mut *transaction)
-                .await?;
-        let Some(current) = current else {
-            transaction.rollback().await?;
-            return Ok(false);
+    ) -> Result<SetProjectArchivedOutcome, sqlx::Error> {
+        let target = if archived {
+            ProjectStatus::Archived
+        } else {
+            ProjectStatus::Active
         };
-        if current != status.as_db_str() {
+        let mut transaction = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let row = sqlx::query("SELECT status, merged_into_project_id FROM projects WHERE id = ?")
+            .bind(project_id)
+            .fetch_optional(&mut *transaction)
+            .await?;
+        let Some(row) = row else {
+            transaction.rollback().await?;
+            return Ok(SetProjectArchivedOutcome::NotFound);
+        };
+        let current: String = row.try_get("status")?;
+        let merged_into: Option<String> = row.try_get("merged_into_project_id")?;
+        if merged_into.is_some() {
+            transaction.rollback().await?;
+            return Ok(if archived {
+                // Archiving a merged alias is already its steady state: a silent no-op.
+                SetProjectArchivedOutcome::Completed
+            } else {
+                SetProjectArchivedOutcome::AliasRestoreRejected
+            });
+        }
+        if current != target.as_db_str() {
             sqlx::query("UPDATE projects SET status = ?, updated_at = ? WHERE id = ?")
-                .bind(status.as_db_str())
+                .bind(target.as_db_str())
                 .bind(now)
                 .bind(project_id)
                 .execute(&mut *transaction)
                 .await?;
         }
         transaction.commit().await?;
-        Ok(true)
+        Ok(SetProjectArchivedOutcome::Completed)
     }
 
     /// Explicitly confirms one ProjectRepo association for a Project.

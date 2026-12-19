@@ -434,6 +434,19 @@ async fn dump_state(db: &Database) -> Value {
         "project_repos",
         "tasks",
         "activity_events",
+        // Everything else merge/split must never touch, including source and GitHub tables.
+        "persistence_checks",
+        "sources",
+        "source_sync_records",
+        "source_sync_coverage",
+        "github_connection",
+        "github_repos",
+        "github_sync_repositories",
+        "github_pull_requests",
+        "github_pull_request_pages",
+        "github_issues",
+        "github_issue_pages",
+        "github_pull_request_baselines",
     ] {
         map.insert(table.to_string(), Value::Array(dump_table(db, table).await));
     }
@@ -1103,6 +1116,95 @@ async fn merge_alias_chain_resolves_and_guards_archived_state() {
         set_project_archived(db, "ghost", false, NOW + 6).await,
         "project-not-found",
     );
+}
+
+// ---------------------------------------------------------------------------
+// 3b. The alias guard and the status write share one BEGIN IMMEDIATE transaction
+// ---------------------------------------------------------------------------
+
+/// Regression test for the guard/write race: a merge is simulated by holding an IMMEDIATE
+/// write lock on a second connection while `set_project_archived(X, false)` is called. The
+/// old implementation read the guard outside its transaction, so after the merge commit it
+/// would flip the alias back to ACTIVE. With the guard inside the same transaction the
+/// restore must observe the committed alias state and be rejected with no writes.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn archive_guard_is_atomic_against_a_concurrent_merge() {
+    let harness = test_db().await;
+    let db = &harness.database;
+    seed_project(db, "cx").await;
+    seed_project(db, "cy").await;
+    let before_cy = project_row(db, "cy").await;
+
+    // Simulate an in-flight merge: another connection holds the write lock and has already
+    // changed X to an archived alias of Y, not yet committed.
+    let mut blocker = db.pool().acquire().await.unwrap();
+    sqlx::query("BEGIN IMMEDIATE")
+        .execute(&mut *blocker)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE projects SET status = 'ARCHIVED', merged_into_project_id = 'cy', updated_at = ? \
+         WHERE id = 'cx'",
+    )
+    .bind(NOW)
+    .execute(&mut *blocker)
+    .await
+    .unwrap();
+
+    let db_for_task = db.clone();
+    let restore =
+        tokio::spawn(async move { set_project_archived(&db_for_task, "cx", false, NOW + 1).await });
+    // Let the restore call perform any pre-lock read (the old code's guard read) and block
+    // on the write lock before the simulated merge commits.
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    sqlx::query("COMMIT").execute(&mut *blocker).await.unwrap();
+    drop(blocker);
+
+    let error = restore
+        .await
+        .unwrap()
+        .expect_err("restoring an alias after a concurrent merge commit must be refused");
+    assert_eq!(error.code, "project-merged-alias");
+    assert_eq!(
+        error.message,
+        "这个 Project 是已合并的归档别名，不能直接恢复为活跃 Project。请从保留的 Project 中拆分需要移回的关联。"
+    );
+
+    // Only the simulated merge's own change is present; the refused restore wrote nothing.
+    let row = project_row(db, "cx").await;
+    assert_eq!(row.status, "ARCHIVED");
+    assert_eq!(row.merged_into_project_id.as_deref(), Some("cy"));
+    assert_eq!(row.updated_at, NOW);
+    assert_eq!(project_row(db, "cy").await, before_cy);
+
+    // A failing status update (trigger) also rolls back cleanly; ordinary archive/restore
+    // still works once the trigger is gone.
+    seed_project(db, "cz").await;
+    let before_trigger = dump_state(db).await;
+    sqlx::query(
+        "CREATE TRIGGER fail_archive_update BEFORE UPDATE ON projects \
+         WHEN NEW.id = 'cz' BEGIN SELECT RAISE(ABORT, 'injected archive failure'); END",
+    )
+    .execute(db.pool())
+    .await
+    .unwrap();
+    assert_code(
+        set_project_archived(db, "cz", true, NOW + 2).await,
+        "database-error",
+    );
+    assert_eq!(dump_state(db).await, before_trigger);
+    sqlx::query("DROP TRIGGER fail_archive_update")
+        .execute(db.pool())
+        .await
+        .unwrap();
+    let archived = set_project_archived(db, "cz", true, NOW + 2).await.unwrap();
+    assert_eq!(archived.status.as_db_str(), "ARCHIVED");
+    assert_eq!(archived.updated_at, NOW + 2);
+    let restored = set_project_archived(db, "cz", false, NOW + 3)
+        .await
+        .unwrap();
+    assert_eq!(restored.status.as_db_str(), "ACTIVE");
+    assert_eq!(restored.updated_at, NOW + 3);
 }
 
 // ---------------------------------------------------------------------------
