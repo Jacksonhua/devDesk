@@ -8,6 +8,9 @@ use crate::github_auth::{
     cancel_device_flow, GitHubAuthService, GitHubConnectionView, GitHubDeviceFlowPoll,
     GitHubDeviceFlowView, HttpGitHubTransport,
 };
+use crate::github_repository_api::HttpGitHubRepositoryApi;
+use crate::github_sync::{self, GitHubRepositoryCatalog, GitHubRepositorySelectionResult};
+use crate::github_sync_repository::GitHubSyncRepository;
 use crate::projects::{self, AddProjectPathOutcome};
 use crate::sources::{self, SourceView};
 use crate::startup::StartupStatus;
@@ -351,6 +354,65 @@ pub async fn clear_github_credentials(
     let transport = HttpGitHubTransport::new()?;
     GitHubAuthService::new(&database, &store, &transport, state.github_flows())
         .clear_credentials(application::unix_time_ms())
+        .await
+}
+
+#[tauri::command]
+pub async fn list_github_sync_repositories(
+    state: tauri::State<'_, AppState>,
+) -> Result<Vec<GitHubSyncRepository>, ProjectError> {
+    let database = state
+        .database()
+        .map_err(|_| github_database_unavailable())?;
+    github_sync::list_selected_repositories(&database).await
+}
+
+#[tauri::command]
+pub async fn list_github_available_repositories(
+    state: tauri::State<'_, AppState>,
+) -> Result<GitHubRepositoryCatalog, ProjectError> {
+    let database = state
+        .database()
+        .map_err(|_| github_database_unavailable())?;
+    let store = OsCredentialStore::new();
+    let auth_transport = HttpGitHubTransport::new()?;
+    let api = HttpGitHubRepositoryApi::new()?;
+    let auth = GitHubAuthService::new(&database, &store, &auth_transport, state.github_flows());
+    github_sync::list_available_repositories(&database, &auth, &api, application::unix_time_ms())
+        .await
+}
+
+#[tauri::command]
+pub async fn add_github_sync_repositories(
+    repository_ids: Vec<String>,
+    state: tauri::State<'_, AppState>,
+) -> Result<GitHubRepositorySelectionResult, ProjectError> {
+    let database = state
+        .database()
+        .map_err(|_| github_database_unavailable())?;
+    let store = OsCredentialStore::new();
+    let auth_transport = HttpGitHubTransport::new()?;
+    let api = HttpGitHubRepositoryApi::new()?;
+    let auth = GitHubAuthService::new(&database, &store, &auth_transport, state.github_flows());
+    github_sync::add_sync_repositories(
+        &database,
+        &auth,
+        &api,
+        &repository_ids,
+        application::unix_time_ms(),
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn remove_github_sync_repositories(
+    repository_ids: Vec<String>,
+    state: tauri::State<'_, AppState>,
+) -> Result<Vec<GitHubSyncRepository>, ProjectError> {
+    let database = state
+        .database()
+        .map_err(|_| github_database_unavailable())?;
+    github_sync::remove_sync_repositories(&database, &repository_ids, application::unix_time_ms())
         .await
 }
 
