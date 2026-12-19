@@ -78,7 +78,7 @@ pub merged_into_project_id: Option<String>,
 ```
 `ProjectRepository::list_projects` SELECT 加入 `merged_into_project_id` 并 map；`Project` 序列化自动 camelCase ⇒ `mergedIntoProjectId: string | null`。`ProjectsPage` 现有 `status` 仍 active/archived；alias 靠此字段识别。其它 Rust 读模型不变。`projects::enrich_project` 已复制结构字段会自动保留（检查）。
 
-`set_project_archived`：在调用 `set_project_status` 前检查项目及 `merged_into_project_id`（可在 `ProjectRepository` 新 helper 或 `projects.rs` 用 `get_project`）；alias 的 `archived=false` 返回 `project-merged-alias`；其它流程保持原测试行为。
+`set_project_archived`（最终实现见 34d1225）：不做“事务外先读 guard 再单独写 status”；`ProjectRepository::set_project_archived_state` 在单个 `BEGIN IMMEDIATE` 中读取 `status`/`merged_into_project_id` 并更新状态，alias 的 `archived=false` 原子返回 `project-merged-alias`（rollback、无写入），alias 的 `archived=true` 为 no-op，普通归档／恢复保持既有行为。
 
 ## Task 1（后端）— 文件与测试
 

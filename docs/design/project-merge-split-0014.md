@@ -9,7 +9,7 @@
 - 活跃保留者：`status='ACTIVE'`、`merged_into_project_id=NULL`。
 - 归档别名（被合并 Project）：`status='ARCHIVED'`、`merged_into_project_id=<保留者 id>`；保留原 id、名称、description。`merged_into_project_id` 是**直接**指针，可形成链 `X → A → B`（先把 X 合并到 A，再把 A 合并到 B）；解析沿链到最终根 `resolve_project_root_id`，有 visited 集合，悬空 → `project-alias-invalid`，循环 → `project-alias-cycle`，不 panic。
 - `Project` 读模型新增 `mergedIntoProjectId: string | null`（camelCase），仅原始直接指针，不自动展开链；前端沿链解析最终根。普通手动归档的 Project `mergedIntoProjectId=null`，可正常恢复。
-- **归档／别名状态一致**：只有 ACTIVE 且未合并的 Project 可作合并的 source／keeper；不允许把 alias 直接“恢复为活跃 Project”——`projects::set_project_archived(alias, false)` 返回 `ProjectError code="project-merged-alias"`（不写任何行）；alias 的 `archived=true` 仍为已有归档状态 no-op；手动归档／恢复 active root 正常。拆分到“根等于 source 的归档别名”时，该别名在同一事务内恢复为 ACTIVE 并清空 `merged_into_project_id`（其下更低层别名此后解析到它）。
+- **归档／别名状态一致**：只有 ACTIVE 且未合并的 Project 可作合并的 source／keeper；不允许把 alias 直接“恢复为活跃 Project”——`projects::set_project_archived(alias, false)` 返回 `ProjectError code="project-merged-alias"`（不写任何行）；该 guard 读取与状态写入在同一个 `BEGIN IMMEDIATE` 事务中原子完成（`ProjectRepository::set_project_archived_state`），因此并发合并后恢复不会留下 ACTIVE+merged_into 指针的矛盾状态；alias 的 `archived=true` 仍为已有归档状态 no-op；手动归档／恢复 active root 正常。拆分到“根等于 source 的归档别名”时，该别名在同一事务内恢复为 ACTIVE 并清空 `merged_into_project_id`（其下更低层别名此后解析到它）。
 - 当前仓库尚无 AgentSession／TaskLink 表（0017–0020 未实现），本切片没有可迁移的 session 行；不创建占位表。等这些模型落地时，必须把当前直接 Project 归属迁入保留者并保留历史归因／别名解析，复用 `resolve_project_root_id` 与本文规则。
 
 ## 2. 合并规则（`merge_projects`, 单 `BEGIN IMMEDIATE` 事务）
@@ -31,7 +31,7 @@
 输入 `source_project_id`、`target_project_id`、`path_ids`、`repo_ids`、`task_ids`（去重后至少选择一项，否则 `project-split-empty` 无写）。
 
 - **来源：** 存在且 `status='ACTIVE'`、`merged_into_project_id IS NULL`（否则 `project-split-source-not-active`）；target 缺失 → `project-not-found`；`source==target` → `project-split-self`。
-- **目标：** 可以是另一 ACTIVE 且未合并的 Project（普通移动），或一个 `resolve_project_root_id(target)==source` 的归档别名。后者在事务内变为 `status='ACTIVE'、merged_into_project_id=NULL、updated_at=now`（“拆回”为活跃 Project）。手动归档的非 alias、其他合并树的别名、悬空／循环目标均 → `project-split-target-not-allowed`。
+- **目标：** 可以是另一 ACTIVE 且未合并的 Project（普通移动），或一个 `resolve_project_root_id(target)==source` 的归档别名。后者在事务内变为 `status='ACTIVE'、merged_into_project_id=NULL、updated_at=now`（“拆回”为活跃 Project）。手动归档的非 alias、其他合并树的别名 → `project-split-target-not-allowed`；悬空／循环别名链透传 `project-alias-invalid`／`project-alias-cycle`。
 - **归属校验（写入前一次性）：**
   - 每个选中的 path id 必须是 source 的 active path（`removed_at IS NULL`），否则 `project-split-path-not-found`；
   - 每个选中的 repo id 必须是 source 的 active repo，否则 `project-split-repo-not-found`；
