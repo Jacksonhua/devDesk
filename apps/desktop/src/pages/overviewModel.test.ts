@@ -59,6 +59,7 @@ function makeProject(overrides: Partial<Project> = {}): Project {
     name: 'Project',
     description: null,
     status: 'active',
+    mergedIntoProjectId: null,
     createdAt: NOW_MS - 100 * HOUR,
     updatedAt: NOW_MS - 100 * HOUR,
     paths: [],
@@ -267,6 +268,49 @@ describe('buildRecentProjects - eligibility, evidence and ranking', () => {
     );
     expect(view.items).toHaveLength(0);
     expect(view.withoutEvidenceCount).toBe(1);
+  });
+
+  it('treats events originally attributed to archived aliases as the active keeper evidence, preserving attribution', () => {
+    const keeper = makeProject({
+      id: 'keeper',
+      name: 'Keeper',
+      paths: [makePath({ lastScannedAt: NOW_MS - 5 * HOUR })],
+    });
+    const alias = makeProject({
+      id: 'alias',
+      name: 'Old Alias',
+      status: 'archived',
+      mergedIntoProjectId: 'keeper',
+    });
+    const nestedAlias = makeProject({
+      id: 'nested-alias',
+      name: 'Nested Alias',
+      status: 'archived',
+      mergedIntoProjectId: 'alias',
+    });
+    const unrelated = makeProject({ id: 'other', name: 'Other', paths: [] });
+
+    const view = buildRecentProjects(
+      [keeper, alias, nestedAlias, unrelated],
+      [
+        makeEvent({ projectId: 'alias', occurredAt: NOW_MS - HOUR }),
+        makeEvent({ projectId: 'nested-alias', occurredAt: NOW_MS - 30 * 60_000 }),
+        makeEvent({ projectId: 'other', occurredAt: NOW_MS - 1000 }),
+      ],
+    );
+
+    expect(view.items.map((item) => item.project.id)).toEqual(['keeper']);
+    expect(view.items[0].evidenceKind).toBe('activity');
+    expect(view.items[0].evidenceAt).toBe(NOW_MS - 30 * 60_000);
+    // Aggregation resolves the alias tree; the event's original attribution is never rewritten.
+    expect(view.items[0].activity?.projectId).toBe('nested-alias');
+    expect(view.archivedCount).toBe(2);
+
+    const unknownOnly = buildRecentProjects(
+      [keeper, alias],
+      [makeEvent({ projectId: 'alias', occurredAt: null, collectedAt: NOW_MS })],
+    );
+    expect(unknownOnly.items[0].evidenceKind).toBe('observation');
   });
 
   it('tie-breaks deterministically by kind, name then id, independent of input order', () => {
