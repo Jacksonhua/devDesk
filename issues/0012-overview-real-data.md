@@ -4,8 +4,9 @@ title: Overview 使用真实 Project、Task 与 Activity
 milestone: M1
 type: AFK
 label: ready-for-agent
-status: open
+status: in_progress
 blocked_by: [6, 9, 10]
+started_at: 2026-12-19T15:09:52.927Z
 ---
 
 # 0012 — Overview 使用真实 Project、Task 与 Activity
