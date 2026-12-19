@@ -9,12 +9,20 @@
 1. 开始前确认当前目录是 main 协调工作树还是任务 worktree：比较 `git rev-parse --git-dir` 与 `git rev-parse --git-common-dir`，运行 `git branch --show-current`。
 2. **实现工作不得从 main 开始。** main 只用于整合、看板和 tracker 提交。若当前是 main 且用户要开始任务，让用户运行 `pnpm board`，在看板点击“开始任务”，然后以页面给出路径的新 worktree 目录打开新 DSH 会话。本仓库不自动启动会话，也不改全局 DSH 配置。
 3. 每个新实现会话位于自己的任务 worktree，分支形式为 `feature/<里程碑>/<四位编号>-<slug>`，例如 `feature/M1/0003-confirm-local-git-project`。不在对应 worktree 就不提交实现代码；一个 worktree 不切换去实现别的任务。
-4. 开始工作先读 [工作流](docs/workflows/task-board.md)、[界面规范](DESIGN.md) 和对应工单的验收条件。使用 Awesome Design MD 的 `linear.app` 风格作为所有 UI 的统一视觉依据。
+4. 开始工作先读 [工作流](docs/workflows/task-board.md)、[并行任务与子 agent 协作约定](docs/workflows/parallel-tasks-and-subagents.md)、[界面规范](DESIGN.md) 和对应工单的验收条件。使用 Awesome Design MD 的 `linear.app` 风格作为所有 UI 的统一视觉依据。
 5. **只由 main 的看板服务修改：** `issues/*.md`、`issues/README.md`、`board.html`。在任务 worktree 中不要编辑这些文件，也不要直接改 main 的进度。起始 worktree 里的工单副本只是快照，不代表实时进度。
 6. 开始任务、勾选验收项、完成任务只通过 main 的本地看板（`pnpm board`）或 HTTP API；不要绕过禁用按钮、手工改 `status`、伪造 `completed_at` 或清空阻断原因。main 开始前保持干净，tracker 提交由服务自动产生。
 7. 流程：看板开始 → 页面给出 worktree 路径 → 新会话在该路径开发、测试并提交实现 → 回到 main 用正常合并（如 `git merge --no-ff feature/M1/...`）合入 → 看板逐项按真实证据勾选验收 → 全部勾选、任务 worktree 干净且分支已合入后点“完成任务”。
 8. 看板不自动合并、不删除分支或 worktree。完成后保留 worktree，避免另一个会话仍在用时被移除。远程 `origin` 为 `git@github.com:Jacksonhua/devDesk.git`；不 force push。
 9. 运行 `pnpm test:board` 验证工作流工具。本阶段不实现 0001–0035 的产品功能；不提交真实凭据、个人会话正文或未脱敏日志。
+
+并行实现与会话协作的强制约定（2026-12-19 事故复盘，细则与检查清单见 [并行任务与子 agent 协作](docs/workflows/parallel-tasks-and-subagents.md)）：
+
+10. **migration version 是全局序列，不是工单号。** 创建或合并 migration 前检查 main 与所有活跃分支/worktree 的迁移文件名和版本；不要让不同分支占用同一 version。合入 main 后若编号冲突，较晚分支重编号为下一个未用版本，并在同一提交更新全部版本/表清单断言、测试和文档；最终必须跑全新数据库迁移测试。文件名不同不会让 Git 报冲突，不能只看 merge 成功。
+11. **子 agent 必须限时、小步提交、可恢复。** prompt 要给时间盒（首个检查点 10–15 分钟，单个实现子任务建议 ≤ 25–30 分钟）、要求每完成一小片就只提交明确路径、阻塞立即报告；controller 到点检查 `git log`/`git status`/报告，不只等待。子 agent 因 `RATE_LIMIT`/`UNKNOWN`/超时失败后，controller 立即查看原 worktree 的未提交 WIP、残留进程与报告，在原 worktree 重启实现者或接管，不能把 WIP 留给用户等待；不另起 worktree 重做。
+12. **测试预算：实现者只跑聚焦测试 + fmt/clippy/typecheck；controller 在合并最新 main 后的最终树只跑一次全量 Rust、一次前端 test 和一次 build。** 不重复全量、不追无关既有时序 flake（记录确切测试名，单独复跑或复跑其测试二进制；当前已知 `tests/projects.rs::detached_and_unborn_heads_are_reported_without_inventing_commits` 为并行负载偶发）。真实窗口抽查在冻结后按验收点做一次有代表性的检查，不每步打印 DOM/做大量 CDP 调用。
+13. **不要多个 worktree 共用同一个可变 Cargo target 目录。** 每个并发实现使用独立的 `CARGO_TARGET_DIR`（按任务区分）；共享缓存只在确认无并发构建时复用。遇到生成文件/指纹缺失按缓存损坏处理并换 target，不清其他会话的缓存。测试中的 Git 非零退出（含 Windows `-1073741510`）一律按失败/部分处理，不推进游标、不吞错；记录确切命令与环境后复现。
+14. **共享测试 mock 要收敛。** 新增 `DesktopApi` 方法时同步更新共享 factory（优先抽取一个共享 `makeApi`，避免每个测试文件各自复制）；合并 main 后必须跑 `pnpm --dir apps/desktop build`，不能只依赖 Git 文本合并没有冲突。大段 diff／日志写文件、只回报摘要；不要复制整个上一任务的几千行测试 harness，先复用/抽取共享 helper。
 
 ## 1. 开始工作前
 
