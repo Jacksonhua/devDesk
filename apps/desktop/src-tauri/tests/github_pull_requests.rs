@@ -2688,7 +2688,7 @@ async fn batch_transaction_rolls_back_everything_on_coverage_failure() {
 }
 
 #[tokio::test]
-async fn second_page_failure_rolls_back_earlier_snapshot_page_state_missing_and_health() {
+async fn second_page_failure_rolls_back_earlier_snapshot_and_page_state() {
     let h = Harness::connected().await;
     h.add_repo("1001", "acme", "alpha", T0 + 2_000).await;
     h.add_repo("1002", "acme", "beta", T0 + 2_000).await;
@@ -2853,7 +2853,7 @@ async fn second_page_failure_rolls_back_earlier_snapshot_page_state_missing_and_
     assert_eq!(
         source_health(&h, now2).await,
         (SourceHealthStatus::Unknown, None),
-        "the AVAILABLE health update (after the page writes) was rolled back"
+        "this trigger aborts before the health update; health is unchanged here (the 304-confirmation rollback test proves the AVAILABLE update rolls back)"
     );
 
     // Removing the trigger lets the same batch succeed and then change every
