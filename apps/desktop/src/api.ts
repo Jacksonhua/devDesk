@@ -349,6 +349,47 @@ export interface GitHubDeviceFlowPoll {
   connection: GitHubConnection | null;
 }
 
+/** Installed App repository currently accessible to the connected GitHub user. */
+export interface GitHubAvailableRepository {
+  /** GitHub external repository id as decimal text (never a JS number). */
+  repositoryId: string;
+  installationId: string;
+  ownerLogin: string;
+  name: string;
+  fullName: string;
+  htmlUrl: string;
+  private: boolean;
+}
+
+export interface GitHubRepositoryProblem {
+  code: string;
+  message: string;
+  installationId: string | null;
+}
+
+export interface GitHubRepositoryCatalog {
+  available: GitHubAvailableRepository[];
+  problems: GitHubRepositoryProblem[];
+  fetchedAt: number;
+}
+
+/** An explicit, persistent sync-scope selection. Soft removal keeps the row. */
+export interface GitHubSyncRepository {
+  repositoryId: string;
+  installationId: string;
+  ownerLogin: string;
+  name: string;
+  fullName: string;
+  htmlUrl: string;
+  private: boolean;
+  selectedAt: number;
+}
+
+export interface GitHubRepositorySelectionResult {
+  selected: GitHubSyncRepository[];
+  problems: GitHubRepositoryProblem[];
+}
+
 export interface DesktopApi {
   /** In-memory startup status from the Rust app state; does not run a new DB init. */
   getStartupStatus(): Promise<StartupStatus>;
@@ -409,6 +450,14 @@ export interface DesktopApi {
   refreshGitHubCredentials(): Promise<GitHubConnection>;
   /** Clear local credential and metadata; Source history stays. Never calls GitHub. */
   clearGitHubCredentials(): Promise<GitHubConnection>;
+  /** Local selected sync scope; works even while the account is disconnected. */
+  listGithubSyncRepositories(): Promise<GitHubSyncRepository[]>;
+  /** Read-only App-installed/accessible catalog; never auto-selects anything. */
+  listGithubAvailableRepositories(): Promise<GitHubRepositoryCatalog>;
+  /** Explicit single or batch add; ids are re-validated against the read-only catalog. */
+  addGithubSyncRepositories(repositoryIds: string[]): Promise<GitHubRepositorySelectionResult>;
+  /** Soft-remove local sync scope; saved history is retained and reselect is idempotent. */
+  removeGithubSyncRepositories(repositoryIds: string[]): Promise<GitHubSyncRepository[]>;
   /** All live personal Tasks, ordered by creation time then UUID. */
   listTasks(): Promise<Task[]>;
   /**
@@ -484,6 +533,14 @@ export const tauriApi: DesktopApi = {
     invoke<boolean>('cancel_github_device_flow', { flowId }),
   refreshGitHubCredentials: () => invoke<GitHubConnection>('refresh_github_credentials'),
   clearGitHubCredentials: () => invoke<GitHubConnection>('clear_github_credentials'),
+  listGithubSyncRepositories: () =>
+    invoke<GitHubSyncRepository[]>('list_github_sync_repositories'),
+  listGithubAvailableRepositories: () =>
+    invoke<GitHubRepositoryCatalog>('list_github_available_repositories'),
+  addGithubSyncRepositories: (repositoryIds: string[]) =>
+    invoke<GitHubRepositorySelectionResult>('add_github_sync_repositories', { repositoryIds }),
+  removeGithubSyncRepositories: (repositoryIds: string[]) =>
+    invoke<GitHubSyncRepository[]>('remove_github_sync_repositories', { repositoryIds }),
   listTasks: () => invoke<Task[]>('list_tasks'),
   createTask: (title: string, description: string | null, projectId: string | null) =>
     invoke<Task>('create_task', { title, description, projectId }),

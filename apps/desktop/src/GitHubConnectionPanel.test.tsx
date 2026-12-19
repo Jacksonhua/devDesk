@@ -63,6 +63,14 @@ function makeApi(overrides: Partial<DesktopApi>): DesktopApi {
     cancelGitHubDeviceFlow: vi.fn().mockResolvedValue(true),
     refreshGitHubCredentials: vi.fn().mockResolvedValue(connectedConnection()),
     clearGitHubCredentials: vi.fn().mockResolvedValue(connection()),
+    listGithubSyncRepositories: vi.fn().mockResolvedValue([]),
+    listGithubAvailableRepositories: vi.fn().mockResolvedValue({
+      available: [],
+      problems: [],
+      fetchedAt: T0,
+    }),
+    addGithubSyncRepositories: vi.fn().mockResolvedValue({ selected: [], problems: [] }),
+    removeGithubSyncRepositories: vi.fn().mockResolvedValue([]),
     ...overrides,
   } as unknown as DesktopApi;
 }
