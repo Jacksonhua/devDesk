@@ -11,15 +11,18 @@
 //! A failed or partial page never overwrites its previous snapshot, ETag or
 //! confirmation. Only a 401 (via the existing auth state machine) changes
 //! SourceHealth to PERMISSION_DENIED; other failures are SyncResult/coverage
-//! only. No ActivityEvent is written here (0030 owns semantic PR events).
+//! only. Semantic GitHub PR ActivityEvents are derived from these persisted
+//! snapshot changes and committed in the same transaction; a baseline records
+//! only completely successful PR enumerations.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 use serde::Serialize;
 
 use crate::database::Database;
 use crate::domain::ProjectError;
+use crate::github_activity::{self, NewGitHubActivityEvent};
 use crate::github_auth::GitHubAuthService;
 use crate::github_pull_request_api::{
     GitHubPullRequestApi, GitHubPullRequestFetchError, GitHubPullRequestFetchErrorKind,
@@ -404,12 +407,32 @@ pub async fn sync_selected_github_pull_requests(
     let access_token = auth.ensure_access_token(now).await?;
     let store = GitHubPullRequestStore::new(database.pool());
     let max_pages = policy.max_pages.max(1);
+    // Existing snapshots are fixed for the whole read-only prefetch: every
+    // external PR is compared against the state from before this batch, and
+    // derived at most once even if a malformed response repeats an item.
+    let existing: HashMap<(String, String), GitHubPullRequestRecord> = store
+        .list_with_repository()
+        .await?
+        .into_iter()
+        .map(|(record, _)| {
+            (
+                (record.repository_id.clone(), record.pull_request_id.clone()),
+                record,
+            )
+        })
+        .collect();
     let mut coverages: Vec<NewCoverage> = Vec::new();
     let mut planned_writes: Vec<PlannedPageWrite> = Vec::new();
+    let mut planned_events: Vec<NewGitHubActivityEvent> = Vec::new();
+    let mut planned_event_keys: HashSet<String> = HashSet::new();
+    let mut derived_pull_requests: HashSet<(String, String)> = HashSet::new();
     let mut completed: Vec<CompletedRepository> = Vec::new();
     let mut unauthorized = false;
 
     'repos: for (index, repository) in selected.iter().enumerate() {
+        let baseline =
+            github_activity::pull_request_baseline(database.pool(), &repository.repository_id)
+                .await?;
         let mut page: u32 = 1;
         let mut seen_ids: HashSet<String> = HashSet::new();
         let mut completed_last_page: Option<u32> = None;
@@ -507,6 +530,31 @@ pub async fn sync_selected_github_pull_requests(
             }
             let has_next = fetch.has_next;
             coverages.push(refreshed_page_coverage(repository, page, now));
+            // Derive from the old snapshot and the pre-batch baseline before
+            // the items are moved into the planned page write. Only a 200 page
+            // carries new observations; 304 and failure branches never derive.
+            for item in &fetch.items {
+                let key = (
+                    repository.repository_id.clone(),
+                    item.pull_request_id.clone(),
+                );
+                if !derived_pull_requests.insert(key.clone()) {
+                    continue;
+                }
+                let events = github_activity::derive_pull_request_events(
+                    existing.get(&key),
+                    item,
+                    &repository.repository_id,
+                    &repository.full_name,
+                    baseline,
+                    now,
+                );
+                for event in events {
+                    if planned_event_keys.insert(event.dedupe_key.clone()) {
+                        planned_events.push(event);
+                    }
+                }
+            }
             planned_writes.push(PlannedPageWrite::Snapshot {
                 repository_id: repository.repository_id.clone(),
                 page,
@@ -626,6 +674,15 @@ pub async fn sync_selected_github_pull_requests(
             &mut transaction,
             &repository.repository_id,
             repository.last_page,
+        )
+        .await?;
+    }
+    github_activity::insert_events_in(&mut transaction, &planned_events, now).await?;
+    for repository in &completed {
+        github_activity::record_pull_request_baseline_in(
+            &mut transaction,
+            &repository.repository_id,
+            now,
         )
         .await?;
     }

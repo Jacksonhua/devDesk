@@ -1313,6 +1313,7 @@ async fn schema_adds_only_tasks_and_activity_events_with_constraints_fks_and_ind
             "github_connection",
             "github_issue_pages",
             "github_issues",
+            "github_pull_request_baselines",
             "github_pull_request_pages",
             "github_pull_requests",
             "github_repos",
@@ -1563,7 +1564,7 @@ async fn schema_adds_only_tasks_and_activity_events_with_constraints_fks_and_ind
 
     let health = inspect_health(&database).await.unwrap();
     assert_eq!(health.state, HealthState::Ready);
-    assert_eq!(health.migration_version, 12);
+    assert_eq!(health.migration_version, 13);
 }
 
 #[tokio::test]
@@ -1814,15 +1815,15 @@ async fn version_5_database_upgrades_to_task_schema_and_preserves_existing_data(
         .expect("a version-5 database upgrades in place");
     let health = inspect_health(&upgraded).await.unwrap();
     assert_eq!(health.state, HealthState::Ready);
-    assert_eq!(health.migration_version, 12);
-    assert_eq!(health.migrations.len(), 12);
+    assert_eq!(health.migration_version, 13);
+    assert_eq!(health.migrations.len(), 13);
     assert_eq!(
         health
             .migrations
             .iter()
             .map(|migration| migration.version)
             .collect::<Vec<_>>(),
-        vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+        vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
     );
     assert!(health.migrations.iter().all(|migration| migration.success));
 
@@ -1918,8 +1919,8 @@ async fn version_5_database_upgrades_to_task_schema_and_preserves_existing_data(
     upgraded.close().await;
     let reopened = initialize_database(app_data.path()).await.unwrap();
     let health = inspect_health(&reopened).await.unwrap();
-    assert_eq!(health.migration_version, 12);
-    assert_eq!(health.migrations.len(), 12);
+    assert_eq!(health.migration_version, 13);
+    assert_eq!(health.migrations.len(), 13);
     assert_eq!(list_tasks(&reopened).await.unwrap(), vec![task]);
     assert_eq!(count(&reopened, "projects").await, 1);
     assert_eq!(count(&reopened, "project_paths").await, 1);

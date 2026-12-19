@@ -1219,4 +1219,379 @@ describe('Activity timeline page', () => {
       /@media \(max-width: 560px\)\s*\{\s*\.activity-custom-range\s*\{[^}]*grid-template-columns:\s*(?:minmax\(0,\s*1fr\)|1fr)/,
     );
   });
+
+  it('shows a confirmed GitHub PR merge in Today with source, raw event type, both times and its semantic time source', async () => {
+    const occurredAt = at(2026, 11, 16, 8, 15);
+    const collectedAt = at(2026, 11, 16, 9, 40);
+    const merged = makeEvent({
+      id: 'github-pr-merged',
+      sourceType: 'GITHUB',
+      sourceId: 'github:pr:1001:91',
+      eventType: 'GITHUB_PR_MERGED',
+      title: 'PR acme/widget #7 已合并：Fix bug',
+      description: '观察到的变化：状态 OPEN → MERGED。发生时间取 GitHub merged_at。',
+      payloadJson:
+        '{"repositoryId":"1001","repositoryFullName":"acme/widget","number":7,"pullRequestId":"91","previousState":"OPEN","state":"MERGED","changed":["state"]}',
+      occurredAt,
+      collectedAt,
+      timeSource: 'github_pr_merged_at',
+      dedupeKey: `github:pr:1001:91:merged:${occurredAt}`,
+    });
+    const api = makeApi({ listActivityEvents: vi.fn().mockResolvedValue([merged]) });
+    renderPage(api);
+    const timeline = await screen.findByRole('region', { name: 'Activity 时间线' });
+
+    expect(idsIn(timeline)).toEqual(['github-pr-merged']);
+    const todaySection = timeline.querySelector<HTMLElement>(
+      'section.activity-day[data-date="2026-12-16"]',
+    );
+    expect(todaySection).not.toBeNull();
+    if (!todaySection) throw new Error('Today section missing');
+    expect(
+      within(todaySection).getByRole('heading', { level: 2, name: '今天 · 2026-12-16' }),
+    ).toBeTruthy();
+    expect(todaySection.textContent).toContain('已确认发生 1 条');
+    expect(timeline.querySelector('section.activity-unknown')).toBeNull();
+
+    const card = cardIn(timeline, 'github-pr-merged');
+    expect(card.getAttribute('data-event-type')).toBe('GITHUB_PR_MERGED');
+    expect(
+      within(card).getByRole('heading', {
+        level: 3,
+        name: 'PR acme/widget #7 已合并：Fix bug',
+      }),
+    ).toBeTruthy();
+    expect(card.textContent).toContain(
+      '观察到的变化：状态 OPEN → MERGED。发生时间取 GitHub merged_at。',
+    );
+    expect(card.textContent).toContain('github:pr:1001:91');
+
+    const metaCodes = Array.from(card.querySelectorAll<HTMLElement>('.activity-card-meta code'));
+    const sourceCode = metaCodes.find((code) => code.textContent === 'GITHUB');
+    const eventTypeCode = metaCodes.find((code) => code.textContent === 'GITHUB_PR_MERGED');
+    expect(sourceCode?.parentElement?.textContent).toBe('GitHub GITHUB');
+    expect(eventTypeCode?.textContent).toBe('GITHUB_PR_MERGED');
+    // A non-TASK source keeps its stored title verbatim and gets no fabricated Task wording.
+    expect(card.textContent).not.toContain('TASK');
+    expect(card.textContent).not.toContain('创建 Task');
+    expect(card.textContent).not.toContain('状态变更「');
+
+    const occurredTime = card.querySelector('[data-time-field="occurred"] time');
+    const collectedTime = card.querySelector('[data-time-field="collected"] time');
+    expect(occurredTime?.getAttribute('dateTime')).toBe(new Date(occurredAt).toISOString());
+    expect(collectedTime?.getAttribute('dateTime')).toBe(new Date(collectedAt).toISOString());
+    expect(occurredTime?.textContent).toBe(localTimestamp(occurredAt));
+    expect(collectedTime?.textContent).toBe(localTimestamp(collectedAt));
+    expect(occurredTime?.textContent).not.toBe(collectedTime?.textContent);
+
+    const timeSourceCodes = Array.from(
+      card.querySelectorAll<HTMLElement>('.activity-card-times code'),
+    );
+    expect(timeSourceCodes).toHaveLength(1);
+    expect(timeSourceCodes[0].textContent).toBe('github_pr_merged_at');
+    expect(timeSourceCodes[0].parentElement?.textContent).toBe(
+      'github_pr_merged_at（PR 合并时间）',
+    );
+  });
+
+  it('places an occurrence-unknown GitHub PR update only in the unknown-time section even when detected today', async () => {
+    const collectedAt = at(2026, 11, 16, 9, 50);
+    const detected = makeEvent({
+      id: 'github-pr-updated-detected',
+      sourceType: 'GITHUB',
+      sourceId: 'github:pr:1001:91',
+      eventType: 'GITHUB_PR_UPDATED',
+      title: 'PR acme/widget #7 已更新：New title',
+      description:
+        '观察到的变化：标题已更新。没有与这些变化严格对应的来源时间，发生时间未知，仅检测到。',
+      payloadJson:
+        '{"repositoryId":"1001","repositoryFullName":"acme/widget","number":7,"pullRequestId":"91","previousState":"OPEN","state":"OPEN","changed":["title"]}',
+      occurredAt: null,
+      collectedAt,
+      timeSource: null,
+      dedupeKey: 'github:pr:1001:91:updated:test-detected',
+    });
+    const api = makeApi({ listActivityEvents: vi.fn().mockResolvedValue([detected]) });
+    renderPage(api);
+    const timeline = await screen.findByRole('region', { name: 'Activity 时间线' });
+
+    // Collected today is not an occurrence time: there is no Today date bucket at all.
+    expect(timeline.querySelectorAll('section.activity-day[data-date]')).toHaveLength(0);
+    expect(timeline.querySelectorAll('section.activity-day[data-date] article')).toHaveLength(0);
+    expect(screen.getByText('所选范围内没有已确认发生时间的记录')).toBeTruthy();
+    expect(
+      screen.getByText(/所选范围已确认发生 0 条 · 另有 1 条发生时间未知，仅检测到，不计入范围/),
+    ).toBeTruthy();
+
+    const unknownHeading = within(timeline).getByRole('heading', {
+      level: 2,
+      name: '发生时间未知 · 仅检测到',
+    });
+    const unknownSection = unknownHeading.closest('section');
+    if (!unknownSection) throw new Error('unknown section missing');
+    expect(unknownSection.classList.contains('activity-unknown')).toBe(true);
+    expect(
+      Array.from(unknownSection.querySelectorAll<HTMLElement>('article[data-event-id]')).map(
+        (article) => article.dataset.eventId,
+      ),
+    ).toEqual(['github-pr-updated-detected']);
+    expect(idsIn(timeline)).toEqual(['github-pr-updated-detected']);
+
+    const card = cardIn(timeline, 'github-pr-updated-detected');
+    expect(card.classList.contains('is-unknown-time')).toBe(true);
+    expect(card.getAttribute('data-event-type')).toBe('GITHUB_PR_UPDATED');
+    expect(
+      within(card).getByRole('heading', { level: 3, name: 'PR acme/widget #7 已更新：New title' }),
+    ).toBeTruthy();
+    expect(card.textContent).toContain(
+      '观察到的变化：标题已更新。没有与这些变化严格对应的来源时间，发生时间未知，仅检测到。',
+    );
+    expect(card.textContent).toContain('GitHub');
+    expect(card.textContent).toContain('GITHUB_PR_UPDATED');
+    expect(card.textContent).not.toContain('TASK');
+    expect(within(card).getByText('发生时间未知 · 仅检测到')).toBeTruthy();
+    expect(card.getAttribute('aria-label')).toContain('发生时间未知，仅检测到');
+
+    const occurredField = card.querySelector('[data-time-field="occurred"]');
+    expect(occurredField?.textContent).toContain('发生时间未知');
+    expect(occurredField?.querySelector('time')).toBeNull();
+    expect(occurredField?.textContent).not.toContain('2026');
+    const collectedField = card.querySelector('[data-time-field="collected"]');
+    expect(collectedField?.textContent).toContain('检测到（DevDesk 确认时间）');
+    const collectedTime = collectedField?.querySelector('time');
+    expect(collectedTime?.getAttribute('dateTime')).toBe(new Date(collectedAt).toISOString());
+    expect(collectedTime?.textContent).toBe(localTimestamp(collectedAt));
+
+    // With no timeSource the card shows no time-source row at all.
+    expect(card.textContent).not.toContain('时间来源');
+    expect(card.querySelector('.activity-card-times code')).toBeNull();
+  });
+
+  it('buckets a known GitHub issue close by occurredAt, not collectedAt, and labels its time source', async () => {
+    const occurredAt = at(2026, 11, 15, 17, 20);
+    const collectedAt = at(2026, 11, 16, 9, 55);
+    const closedIssue = makeEvent({
+      id: 'github-issue-closed',
+      sourceType: 'GITHUB',
+      sourceId: 'github:issue:1001:55',
+      eventType: 'GITHUB_ISSUE_UPDATED',
+      title: 'Issue acme/widget #12 已更新：Crash on save',
+      description: '观察到的变化：状态 OPEN → CLOSED。发生时间取 GitHub closed_at。',
+      payloadJson:
+        '{"repositoryId":"1001","repositoryFullName":"acme/widget","number":12,"issueId":"55","previousState":"OPEN","state":"CLOSED","changed":["state"]}',
+      occurredAt,
+      collectedAt,
+      timeSource: 'github_issue_closed_at',
+      dedupeKey: `github:issue:1001:55:closed:${occurredAt}`,
+    });
+    const api = makeApi({ listActivityEvents: vi.fn().mockResolvedValue([closedIssue]) });
+    renderPage(api);
+    const timeline = await screen.findByRole('region', { name: 'Activity 时间线' });
+
+    // It happened yesterday even though DevDesk detected it today, so Today excludes it.
+    expect(idsIn(timeline)).toEqual([]);
+    expect(timeline.querySelector('section.activity-day[data-date]')).toBeNull();
+    expect(screen.getByText('所选范围内没有已确认发生时间的记录')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: '昨天' }));
+    expect(idsIn(timeline)).toEqual(['github-issue-closed']);
+    const yesterdaySection = timeline.querySelector<HTMLElement>(
+      'section.activity-day[data-date="2026-12-15"]',
+    );
+    expect(yesterdaySection).not.toBeNull();
+    if (!yesterdaySection) throw new Error('Yesterday section missing');
+    expect(
+      within(yesterdaySection).getByRole('heading', { level: 2, name: '昨天 · 2026-12-15' }),
+    ).toBeTruthy();
+    expect(timeline.querySelector('section.activity-unknown')).toBeNull();
+
+    const card = cardIn(timeline, 'github-issue-closed');
+    expect(card.getAttribute('data-event-type')).toBe('GITHUB_ISSUE_UPDATED');
+    expect(
+      within(card).getByRole('heading', {
+        level: 3,
+        name: 'Issue acme/widget #12 已更新：Crash on save',
+      }),
+    ).toBeTruthy();
+    expect(card.textContent).toContain('GitHub');
+    expect(card.textContent).toContain('GITHUB_ISSUE_UPDATED');
+    expect(card.textContent).not.toContain('发生时间未知 · 仅检测到');
+
+    const occurredTime = card.querySelector('[data-time-field="occurred"] time');
+    const collectedTime = card.querySelector('[data-time-field="collected"] time');
+    expect(occurredTime?.getAttribute('dateTime')).toBe(new Date(occurredAt).toISOString());
+    expect(collectedTime?.getAttribute('dateTime')).toBe(new Date(collectedAt).toISOString());
+    expect(occurredTime?.textContent).toBe(localTimestamp(occurredAt));
+    expect(collectedTime?.textContent).toBe(localTimestamp(collectedAt));
+
+    const timeSourceCode = card.querySelector<HTMLElement>('.activity-card-times code');
+    expect(timeSourceCode?.textContent).toBe('github_issue_closed_at');
+    expect(timeSourceCode?.parentElement?.textContent).toBe(
+      'github_issue_closed_at（Issue 关闭时间）',
+    );
+  });
+
+  it('labels PR created_at and closed_at time sources and leaves unknown sources raw with no suffix', async () => {
+    const events = [
+      makeEvent({
+        id: 'github-pr-opened',
+        sourceType: 'GITHUB',
+        sourceId: 'github:pr:1001:92',
+        eventType: 'GITHUB_PR_OPENED',
+        title: 'PR acme/widget #8 已开启：Add semantic timeline',
+        description: '在最近一次完整 PR 枚举之后出现；发生时间取 GitHub created_at。',
+        payloadJson: null,
+        occurredAt: at(2026, 11, 16, 8, 0),
+        collectedAt: at(2026, 11, 16, 8, 5),
+        timeSource: 'github_pr_created_at',
+        dedupeKey: 'github:pr:1001:92:opened:test',
+      }),
+      makeEvent({
+        id: 'github-pr-closed',
+        sourceType: 'GITHUB',
+        sourceId: 'github:pr:1001:93',
+        eventType: 'GITHUB_PR_UPDATED',
+        title: 'PR acme/widget #9 已更新：Drop old flag',
+        description: '观察到的变化：状态 OPEN → CLOSED。发生时间取 GitHub closed_at。',
+        payloadJson: null,
+        occurredAt: at(2026, 11, 16, 8, 10),
+        collectedAt: at(2026, 11, 16, 8, 15),
+        timeSource: 'github_pr_closed_at',
+        dedupeKey: 'github:pr:1001:93:closed:test',
+      }),
+      makeEvent({
+        id: 'github-future-time-source',
+        sourceType: 'GITHUB',
+        sourceId: 'github:pr:1001:94',
+        eventType: 'GITHUB_PR_UPDATED',
+        title: 'PR acme/widget #10 已更新：Future clock',
+        description: '观察到的变化：标题已更新。',
+        payloadJson: null,
+        occurredAt: at(2026, 11, 16, 8, 20),
+        collectedAt: at(2026, 11, 16, 8, 25),
+        timeSource: 'github_pr_future_at',
+        dedupeKey: 'github:pr:1001:94:updated:test',
+      }),
+    ];
+    const api = makeApi({ listActivityEvents: vi.fn().mockResolvedValue(events) });
+    renderPage(api);
+    const timeline = await screen.findByRole('region', { name: 'Activity 时间线' });
+
+    expect(idsIn(timeline)).toEqual([
+      'github-future-time-source',
+      'github-pr-closed',
+      'github-pr-opened',
+    ]);
+    const expectedTimeSources: Record<string, { raw: string; display: string }> = {
+      'github-pr-opened': {
+        raw: 'github_pr_created_at',
+        display: 'github_pr_created_at（PR 创建时间）',
+      },
+      'github-pr-closed': {
+        raw: 'github_pr_closed_at',
+        display: 'github_pr_closed_at（PR 关闭时间）',
+      },
+      'github-future-time-source': {
+        raw: 'github_pr_future_at',
+        display: 'github_pr_future_at',
+      },
+    };
+    for (const [id, expected] of Object.entries(expectedTimeSources)) {
+      const card = cardIn(timeline, id);
+      const timeSourceCode = card.querySelector<HTMLElement>('.activity-card-times code');
+      expect(timeSourceCode?.textContent).toBe(expected.raw);
+      expect(timeSourceCode?.parentElement?.textContent).toBe(expected.display);
+    }
+    expect(cardIn(timeline, 'github-future-time-source').textContent).not.toContain('（');
+  });
+
+  it('keeps mixed TASK and GitHub events ordered by occurrence time with unknown observations last', async () => {
+    const events = [
+      makeEvent({
+        id: 'mixed-task-known',
+        title: 'Mixed task older',
+        occurredAt: at(2026, 11, 16, 8, 5),
+        collectedAt: at(2026, 11, 16, 9, 0),
+      }),
+      makeEvent({
+        id: 'mixed-github-known',
+        sourceType: 'GITHUB',
+        sourceId: 'github:pr:1001:95',
+        eventType: 'GITHUB_PR_OPENED',
+        title: 'PR acme/widget #11 已开启：Mixed timeline',
+        description: '在最近一次完整 PR 枚举之后出现；发生时间取 GitHub created_at。',
+        payloadJson: null,
+        occurredAt: at(2026, 11, 16, 8, 25),
+        collectedAt: at(2026, 11, 16, 8, 30),
+        timeSource: 'github_pr_created_at',
+        dedupeKey: 'github:pr:1001:95:opened:test',
+      }),
+      makeEvent({
+        id: 'mixed-github-unknown',
+        sourceType: 'GITHUB',
+        sourceId: 'github:pr:1001:95',
+        eventType: 'GITHUB_PR_UPDATED',
+        title: 'PR acme/widget #11 已更新：Adjust labels',
+        description:
+          '观察到的变化：标题已更新。没有与这些变化严格对应的来源时间，发生时间未知，仅检测到。',
+        payloadJson: null,
+        occurredAt: null,
+        collectedAt: at(2026, 11, 16, 9, 20),
+        timeSource: null,
+        dedupeKey: 'github:pr:1001:95:updated:test',
+      }),
+      makeEvent({
+        id: 'mixed-task-unknown',
+        eventType: 'TASK_STATUS_CHANGED',
+        title: 'Mixed task detected only',
+        payloadJson: '{"fromStatus":"TODO","toStatus":"REVIEW"}',
+        occurredAt: null,
+        collectedAt: at(2026, 11, 16, 9, 40),
+        timeSource: null,
+        dedupeKey: 'task:task-1:status-changed:test',
+      }),
+    ];
+    const api = makeApi({ listActivityEvents: vi.fn().mockResolvedValue(events) });
+    renderPage(api);
+    const timeline = await screen.findByRole('region', { name: 'Activity 时间线' });
+
+    expect(idsIn(timeline)).toEqual([
+      'mixed-github-known',
+      'mixed-task-known',
+      'mixed-task-unknown',
+      'mixed-github-unknown',
+    ]);
+    const todaySections = Array.from(
+      timeline.querySelectorAll<HTMLElement>('section.activity-day[data-date]'),
+    );
+    expect(todaySections.map((section) => section.dataset.date)).toEqual(['2026-12-16']);
+    expect(
+      Array.from(todaySections[0].querySelectorAll<HTMLElement>('article[data-event-id]')).map(
+        (article) => article.dataset.eventId,
+      ),
+    ).toEqual(['mixed-github-known', 'mixed-task-known']);
+    expect(timeline.lastElementChild?.classList.contains('activity-unknown')).toBe(true);
+    const unknownSection = timeline.querySelector('section.activity-unknown');
+    expect(
+      Array.from(unknownSection?.querySelectorAll<HTMLElement>('article[data-event-id]') ?? []).map(
+        (article) => article.dataset.eventId,
+      ),
+    ).toEqual(['mixed-task-unknown', 'mixed-github-unknown']);
+
+    // Existing TASK wording and its user-operation suffix remain unchanged beside GitHub rows.
+    const taskCard = cardIn(timeline, 'mixed-task-known');
+    expect(
+      within(taskCard).getByRole('heading', { level: 3, name: '创建 Task「Mixed task older」' }),
+    ).toBeTruthy();
+    const taskTimeSource = taskCard.querySelector<HTMLElement>('.activity-card-times code');
+    expect(taskTimeSource?.textContent).toBe('user_operation');
+    expect(taskTimeSource?.parentElement?.textContent).toBe('user_operation（用户操作）');
+    expect(cardIn(timeline, 'mixed-github-known').textContent).toContain('GitHub');
+    expect(cardIn(timeline, 'mixed-github-known').textContent).toContain(
+      'PR acme/widget #11 已开启：Mixed timeline',
+    );
+    expect(cardIn(timeline, 'mixed-task-unknown').textContent).toContain(
+      '状态变更「Mixed task detected only」',
+    );
+  });
 });

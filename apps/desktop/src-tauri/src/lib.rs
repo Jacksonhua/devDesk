@@ -8,6 +8,7 @@ pub mod domain;
 pub mod git;
 pub mod git_commit_history;
 pub mod git_commit_repository;
+pub mod github_activity;
 pub mod github_auth;
 pub mod github_auth_repository;
 pub mod github_issue;

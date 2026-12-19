@@ -1172,15 +1172,15 @@ async fn version_1_database_upgrades_to_projects_schema_and_keeps_saved_probes()
         .await
         .expect("a version-1 database upgrades in place");
     let health = inspect_health(&upgraded).await.unwrap();
-    assert_eq!(health.migration_version, 12);
-    assert_eq!(health.migrations.len(), 12);
+    assert_eq!(health.migration_version, 13);
+    assert_eq!(health.migrations.len(), 13);
     assert_eq!(
         health
             .migrations
             .iter()
             .map(|migration| migration.version)
             .collect::<Vec<_>>(),
-        vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+        vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
     );
     assert!(health.migrations.iter().all(|migration| migration.success));
     assert_eq!(health.state, devdesk_lib::domain::HealthState::Ready);
@@ -1214,8 +1214,8 @@ async fn version_1_database_upgrades_to_projects_schema_and_keeps_saved_probes()
     upgraded.close().await;
     let reopened = initialize_database(app_data.path()).await.unwrap();
     let health = inspect_health(&reopened).await.unwrap();
-    assert_eq!(health.migration_version, 12);
-    assert_eq!(health.migrations.len(), 12);
+    assert_eq!(health.migration_version, 13);
+    assert_eq!(health.migrations.len(), 13);
     assert_eq!(list_persistence_checks(&reopened).await.unwrap().len(), 1);
 }
 

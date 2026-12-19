@@ -4,8 +4,9 @@ title: Project 非破坏性合并与拆分
 milestone: M1
 type: AFK
 label: ready-for-agent
-status: open
+status: in_progress
 blocked_by: [3, 4, 6, 9]
+started_at: 2026-12-19T15:22:54.256Z
 ---
 
 # 0014 — Project 非破坏性合并与拆分
