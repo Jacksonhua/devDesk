@@ -1345,8 +1345,10 @@ describe('ProjectRepo associations from local remote evidence', () => {
     await screen.findByRole('heading', { level: 1, name: 'demo' });
 
     const section = screen.getByRole('region', { name: 'ProjectRepo 关联' });
-    expect(within(section).getByText('远程同步未实现')).toBeTruthy();
-    expect(within(section).getByText(/远程同步（包括 GitHub API）尚未实现/)).toBeTruthy();
+    expect(within(section).getByText('GitHubRepo 匹配可用')).toBeTruthy();
+    expect(within(section).getByText(/已同步的 GitHubRepo 可在这里按规范化地址显示为候选/)).toBeTruthy();
+    expect(within(section).getByText(/显式确认、改配或解除/)).toBeTruthy();
+    expect(within(section).getByText(/不访问网络、不修改 GitHub/)).toBeTruthy();
     expect(within(section).getByText('尚未确认任何 ProjectRepo 关联。')).toBeTruthy();
 
     const candidateCard = within(section).getByRole('listitem', {

@@ -18,6 +18,7 @@ import {
   CorrectRepoModal,
   LOCATOR_KIND_LABEL,
   UnlinkRepoModal,
+  type ProjectMutationTicket,
 } from './ProjectRepoModals';
 
 type MatchAction =
@@ -103,8 +104,10 @@ function ProjectRepoGithubMatchBlock({
   return (
     <section
       className="project-repo-match"
+      id={`project-repo-match-${repo.id}`}
       data-match-state={match.state}
       aria-label={`GitHubRepo 匹配：${repo.repoUrl}`}
+      tabIndex={-1}
     >
       {match.state === 'UNLINKED' && (
         <>
@@ -253,48 +256,183 @@ export function ProjectRepoAssociations({
     message: string;
   } | null>(null);
   const [pendingMatch, setPendingMatch] = useState<MatchAction | null>(null);
+  const [focusMatchRepoId, setFocusMatchRepoId] = useState<string | null>(null);
   const matchesRequestRef = useRef(0);
-  const matchActionInFlightRef = useRef(false);
+  // `mutationEpochRef` invalidates earlier in-flight mutations when a newer mutation starts
+  // (or the project run changes); `dataEpochRef` invalidates older reads when newer
+  // Project/matches state is committed. A failed mutation never invalidates a healthy read.
+  const mutationEpochRef = useRef(0);
+  const dataEpochRef = useRef(0);
+  const projectRunRef = useRef(0);
+  const mutationInFlightRef = useRef(0);
+  const matchActionTokenRef = useRef<ProjectMutationTicket | null>(null);
+  const resyncRequestedRef = useRef<string | null>(null);
+  const resyncInFlightRef = useRef(false);
   const projectIdRef = useRef(project.id);
   projectIdRef.current = project.id;
   const mountedRef = useRef(true);
 
+  function isCurrentTicket(ticket: ProjectMutationTicket) {
+    return (
+      mountedRef.current &&
+      projectRunRef.current === ticket.run &&
+      mutationEpochRef.current === ticket.epoch
+    );
+  }
+
+  function beginMutation(): ProjectMutationTicket {
+    const epoch = ++mutationEpochRef.current;
+    mutationInFlightRef.current += 1;
+    return { run: projectRunRef.current, epoch, projectId: project.id };
+  }
+
+  function endMutation() {
+    mutationInFlightRef.current = Math.max(0, mutationInFlightRef.current - 1);
+    if (mountedRef.current && mutationInFlightRef.current === 0) {
+      void flushResync();
+    }
+  }
+
+  function requestResync(ticket: ProjectMutationTicket) {
+    if (!mountedRef.current) return;
+    if (projectIdRef.current !== ticket.projectId) return;
+    resyncRequestedRef.current = ticket.projectId;
+    void flushResync();
+  }
+
+  async function flushResync() {
+    if (!mountedRef.current || resyncInFlightRef.current) return;
+    if (mutationInFlightRef.current > 0) return;
+    const requestedProjectId = resyncRequestedRef.current;
+    if (requestedProjectId === null) return;
+    resyncRequestedRef.current = null;
+    if (projectIdRef.current !== requestedProjectId) return;
+    const run = projectRunRef.current;
+    const mutationEpoch = mutationEpochRef.current;
+    const dataEpoch = dataEpochRef.current;
+    resyncInFlightRef.current = true;
+    try {
+      const [freshProject, freshMatches] = await Promise.all([
+        api.getProject(requestedProjectId),
+        api.listProjectRepoGithubMatches(requestedProjectId),
+      ]);
+      if (
+        !mountedRef.current ||
+        projectRunRef.current !== run ||
+        mutationEpochRef.current !== mutationEpoch ||
+        dataEpochRef.current !== dataEpoch
+      ) {
+        return;
+      }
+      dataEpochRef.current += 1;
+      onProjectUpdated(freshProject);
+      setMatches(freshMatches);
+      setMatchesLoading(false);
+      setMatchesError(null);
+    } catch (resyncError) {
+      if (
+        !mountedRef.current ||
+        projectRunRef.current !== run ||
+        mutationEpochRef.current !== mutationEpoch ||
+        dataEpochRef.current !== dataEpoch
+      ) {
+        return;
+      }
+      dataEpochRef.current += 1;
+      setMatches(null);
+      setMatchesLoading(false);
+      setMatchesError(errorMessage(resyncError));
+    } finally {
+      resyncInFlightRef.current = false;
+      if (mountedRef.current && resyncRequestedRef.current !== null) {
+        void flushResync();
+      }
+    }
+  }
+
+  function projectRepoMutationsLocked() {
+    return pendingMatch !== null || matchActionTokenRef.current !== null;
+  }
+
   async function loadMatches() {
     const request = ++matchesRequestRef.current;
+    const run = projectRunRef.current;
+    const epoch = dataEpochRef.current;
     setMatchesLoading(true);
     setMatchesError(null);
     setMatchActionError(null);
     setMatches(null);
     try {
       const loaded = await api.listProjectRepoGithubMatches(project.id);
-      if (request !== matchesRequestRef.current) return;
+      if (
+        !mountedRef.current ||
+        projectRunRef.current !== run ||
+        dataEpochRef.current !== epoch ||
+        request !== matchesRequestRef.current
+      ) {
+        return;
+      }
+      dataEpochRef.current += 1;
       setMatches(loaded);
     } catch (loadError) {
-      if (request !== matchesRequestRef.current) return;
+      if (
+        !mountedRef.current ||
+        projectRunRef.current !== run ||
+        dataEpochRef.current !== epoch ||
+        request !== matchesRequestRef.current
+      ) {
+        return;
+      }
+      dataEpochRef.current += 1;
       setMatchesError(errorMessage(loadError));
     } finally {
-      if (request === matchesRequestRef.current) setMatchesLoading(false);
+      if (
+        mountedRef.current &&
+        projectRunRef.current === run &&
+        request === matchesRequestRef.current
+      ) {
+        setMatchesLoading(false);
+      }
     }
   }
 
   useEffect(() => {
     mountedRef.current = true;
-    matchActionInFlightRef.current = false;
+    projectRunRef.current += 1;
+    mutationEpochRef.current += 1;
+    dataEpochRef.current += 1;
+    matchesRequestRef.current += 1;
+    matchActionTokenRef.current = null;
+    resyncRequestedRef.current = null;
     setPendingMatch(null);
     setMatchActionError(null);
+    setFocusMatchRepoId(null);
     void loadMatches();
     return () => {
       mountedRef.current = false;
+      projectRunRef.current += 1;
+      mutationEpochRef.current += 1;
+      dataEpochRef.current += 1;
       matchesRequestRef.current += 1;
+      matchActionTokenRef.current = null;
+      resyncRequestedRef.current = null;
     };
     // Reload only when the Project identity changes; `api` is the fixed IPC boundary.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [project.id]);
 
+  useEffect(() => {
+    if (!focusMatchRepoId) return;
+    const target = document.getElementById(`project-repo-match-${focusMatchRepoId}`);
+    if (!target) return;
+    target.focus();
+    setFocusMatchRepoId(null);
+  }, [focusMatchRepoId, matches]);
+
   async function linkMatch(repo: ProjectRepo, target: GitHubRepoMatchInfo) {
-    if (matchActionInFlightRef.current) return;
-    matchActionInFlightRef.current = true;
-    const projectId = project.id;
+    if (matchActionTokenRef.current !== null) return;
+    const ticket = beginMutation();
+    matchActionTokenRef.current = ticket;
     const previousState = matches?.find(
       (match) => match.projectRepoId === repo.id,
     )?.state;
@@ -307,33 +445,41 @@ export function ProjectRepoAssociations({
     setNotice(null);
     try {
       const view = await api.linkProjectRepoGithubRepo(
-        projectId,
+        ticket.projectId,
         repo.id,
         target.repositoryId,
       );
-      if (!mountedRef.current || projectIdRef.current !== projectId) return;
+      if (!isCurrentTicket(ticket)) {
+        requestResync(ticket);
+        return;
+      }
+      dataEpochRef.current += 1;
+      setMatchesLoading(false);
+      setMatchesError(null);
       onProjectUpdated(view.project);
       setMatches(view.matches);
+      setFocusMatchRepoId(repo.id);
       setNotice(
         previousState === 'CONFIRMED'
           ? `已把 ProjectRepo「${repo.repoUrl}」改配到 GitHubRepo ${target.fullName}（ID ${target.repositoryId}）。原匹配已被替换，仅更新了 DevDesk 内部关联，未访问或修改 GitHub。`
           : `已将 ProjectRepo「${repo.repoUrl}」匹配到 GitHubRepo ${target.fullName}（ID ${target.repositoryId}）。仅更新了 DevDesk 内部关联，未访问或修改 GitHub。`,
       );
     } catch (linkError) {
-      if (!mountedRef.current || projectIdRef.current !== projectId) return;
+      if (!isCurrentTicket(ticket)) return;
       setMatchActionError({ repoId: repo.id, message: errorMessage(linkError) });
     } finally {
-      if (mountedRef.current && projectIdRef.current === projectId) {
-        matchActionInFlightRef.current = false;
+      if (matchActionTokenRef.current === ticket) matchActionTokenRef.current = null;
+      if (mountedRef.current && projectRunRef.current === ticket.run) {
         setPendingMatch(null);
       }
+      endMutation();
     }
   }
 
   async function unlinkMatch(repo: ProjectRepo) {
-    if (matchActionInFlightRef.current) return;
-    matchActionInFlightRef.current = true;
-    const projectId = project.id;
+    if (matchActionTokenRef.current !== null) return;
+    const ticket = beginMutation();
+    matchActionTokenRef.current = ticket;
     const linked = matches?.find(
       (match) => match.projectRepoId === repo.id,
     )?.linkedRepo;
@@ -341,10 +487,17 @@ export function ProjectRepoAssociations({
     setMatchActionError(null);
     setNotice(null);
     try {
-      const view = await api.unlinkProjectRepoGithubRepo(projectId, repo.id);
-      if (!mountedRef.current || projectIdRef.current !== projectId) return;
+      const view = await api.unlinkProjectRepoGithubRepo(ticket.projectId, repo.id);
+      if (!isCurrentTicket(ticket)) {
+        requestResync(ticket);
+        return;
+      }
+      dataEpochRef.current += 1;
+      setMatchesLoading(false);
+      setMatchesError(null);
       onProjectUpdated(view.project);
       setMatches(view.matches);
+      setFocusMatchRepoId(repo.id);
       const linkedLabel = linked
         ? `与 GitHubRepo「${linked.fullName}」（ID ${linked.repositoryId}）`
         : '';
@@ -352,19 +505,28 @@ export function ProjectRepoAssociations({
         `已解除 ProjectRepo「${repo.repoUrl}」${linkedLabel}的匹配。ProjectRepo 关联与 GitHubRepo 历史保留，未删除任何记录；若地址仍匹配，会重新列为候选，需再次显式确认。`,
       );
     } catch (unlinkError) {
-      if (!mountedRef.current || projectIdRef.current !== projectId) return;
+      if (!isCurrentTicket(ticket)) return;
       setMatchActionError({ repoId: repo.id, message: errorMessage(unlinkError) });
     } finally {
-      if (mountedRef.current && projectIdRef.current === projectId) {
-        matchActionInFlightRef.current = false;
+      if (matchActionTokenRef.current === ticket) matchActionTokenRef.current = null;
+      if (mountedRef.current && projectRunRef.current === ticket.run) {
         setPendingMatch(null);
       }
+      endMutation();
     }
   }
 
-  function handleConfirmed(result: ConfirmProjectRepoResult) {
-    onProjectUpdated(result.project);
+  function handleConfirmed(
+    result: ConfirmProjectRepoResult,
+    ticket: ProjectMutationTicket,
+  ) {
     setConfirming(null);
+    if (!isCurrentTicket(ticket)) {
+      requestResync(ticket);
+      return;
+    }
+    dataEpochRef.current += 1;
+    onProjectUpdated(result.project);
     setNotice(
       result.created
         ? '已确认 ProjectRepo 关联。只保存了 DevDesk 内部关联，未访问或同步任何远程仓库。'
@@ -373,18 +535,28 @@ export function ProjectRepoAssociations({
     void loadMatches();
   }
 
-  function handleCorrected(updated: Project) {
-    onProjectUpdated(updated);
+  function handleCorrected(updated: Project, ticket: ProjectMutationTicket) {
     setCorrecting(null);
+    if (!isCurrentTicket(ticket)) {
+      requestResync(ticket);
+      return;
+    }
+    dataEpochRef.current += 1;
+    onProjectUpdated(updated);
     setNotice(
       '已修正 ProjectRepo 关联。关联 ID 与创建时间保持不变；Project 名称／状态、路径、Git 配置与远程未改动；仅关联地址／类别、关联与 Project 的 updated_at 时间记录按实际变化更新。',
     );
     void loadMatches();
   }
 
-  function handleRemoved(updated: Project) {
-    onProjectUpdated(updated);
+  function handleRemoved(updated: Project, ticket: ProjectMutationTicket) {
     setRemoving(null);
+    if (!isCurrentTicket(ticket)) {
+      requestResync(ticket);
+      return;
+    }
+    dataEpochRef.current += 1;
+    onProjectUpdated(updated);
     setNotice('已解除 ProjectRepo 关联。Project、ProjectPath、快照与其他关联仍保留。');
     void loadMatches();
   }
@@ -396,16 +568,17 @@ export function ProjectRepoAssociations({
           <p className="eyebrow">PROJECT REPOS</p>
           <h2 id="project-repo-title">ProjectRepo 关联</h2>
         </div>
-        <StatusBadge tone="attention">远程同步未实现</StatusBadge>
+        <StatusBadge tone="info">GitHubRepo 匹配可用</StatusBadge>
       </header>
       <p className="panel-copy">
         本地 Git 快照中的 remote URL 只是观察证据，确认后才会成为用户确认的 ProjectRepo
-        关联。远程同步（包括 GitHub API）尚未实现：DevDesk 只读取本地已存的观察与本地 SQLite，不访问网络、不运行 fetch 或
-        ls-remote，也没有后台任务或通知。
+        关联。已同步的 GitHubRepo 可在这里按规范化地址显示为候选，并由你显式确认、改配或解除；匹配操作只更新
+        DevDesk 内部元数据，不访问网络、不修改 GitHub。remote 观察仍只读取本地已存快照与本地 SQLite，不运行 fetch 或
+        ls-remote。
       </p>
       <p className="project-boundary-note">
         规范化只用于把等价的 URL 形式归为同一个候选，绝不当作稳定的远程仓库身份，也不会据此合并 Project 或自动关联另一个
-        Project。远端地址没有被访问或核实。
+        Project。GitHubRepo 候选同样不会自动成为匹配；远端地址没有被访问或核实。
       </p>
       {notice && (
         <p className="form-message is-saved project-repo-notice" role="status">
@@ -512,7 +685,9 @@ export function ProjectRepoAssociations({
                     <Button
                       variant="ghost"
                       aria-label={`修正 ProjectRepo 关联：${LOCATOR_KIND_LABEL[repo.locatorKind]} ${repo.repoUrl}`}
+                      disabled={pendingMatch !== null}
                       onClick={() => {
+                        if (projectRepoMutationsLocked()) return;
                         setNotice(null);
                         setCorrecting(repo);
                       }}
@@ -522,7 +697,9 @@ export function ProjectRepoAssociations({
                     <Button
                       variant="ghost"
                       aria-label={`解除 ProjectRepo 关联：${LOCATOR_KIND_LABEL[repo.locatorKind]} ${repo.repoUrl}`}
+                      disabled={pendingMatch !== null}
                       onClick={() => {
+                        if (projectRepoMutationsLocked()) return;
                         setNotice(null);
                         setRemoving(repo);
                       }}
@@ -569,7 +746,9 @@ export function ProjectRepoAssociations({
                   {!candidate.confirmed && (
                     <Button
                       aria-label={`确认 remote 候选 ${LOCATOR_KIND_LABEL[candidate.locatorKind]} ${candidate.normalizedLocator}`}
+                      disabled={pendingMatch !== null}
                       onClick={() => {
+                        if (projectRepoMutationsLocked()) return;
                         setNotice(null);
                         setConfirming(candidate);
                       }}
@@ -640,6 +819,9 @@ export function ProjectRepoAssociations({
         api={api}
         onClose={() => setConfirming(null)}
         onDone={handleConfirmed}
+        onMutationStart={beginMutation}
+        onMutationEnd={endMutation}
+        disabled={pendingMatch !== null}
       />
       <CorrectRepoModal
         project={project}
@@ -647,6 +829,9 @@ export function ProjectRepoAssociations({
         api={api}
         onClose={() => setCorrecting(null)}
         onDone={handleCorrected}
+        onMutationStart={beginMutation}
+        onMutationEnd={endMutation}
+        disabled={pendingMatch !== null}
       />
       <UnlinkRepoModal
         project={project}
@@ -654,6 +839,9 @@ export function ProjectRepoAssociations({
         api={api}
         onClose={() => setRemoving(null)}
         onDone={handleRemoved}
+        onMutationStart={beginMutation}
+        onMutationEnd={endMutation}
+        disabled={pendingMatch !== null}
       />
     </section>
   );

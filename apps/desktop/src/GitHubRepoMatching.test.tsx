@@ -315,6 +315,9 @@ describe('ProjectRepo ↔ GitHubRepo matching', () => {
     ).toBeNull();
     expect(onProjectUpdated).toHaveBeenCalledOnce();
     expect(onProjectUpdated).toHaveBeenCalledWith(updatedProject);
+    await waitFor(() =>
+      expect(document.activeElement).toBe(matchBlock(repo.repoUrl)),
+    );
     expect(within(sectionRegion()).getByRole('status').textContent).toMatch(
       /已将 ProjectRepo「.*」匹配到 GitHubRepo acme\/alpha（ID 42）/,
     );
@@ -445,6 +448,9 @@ describe('ProjectRepo ↔ GitHubRepo matching', () => {
     expect(onProjectUpdated).toHaveBeenCalledOnce();
     expect(onProjectUpdated).toHaveBeenCalledWith(updatedProject);
     expect(unlinkProjectRepoGithubRepo).toHaveBeenCalledOnce();
+    await waitFor(() =>
+      expect(document.activeElement).toBe(matchBlock(repo.repoUrl)),
+    );
   });
 
   it('renders UNLINKED when an unlink leaves no matching candidate', async () => {
@@ -476,6 +482,9 @@ describe('ProjectRepo ↔ GitHubRepo matching', () => {
     expect(matchBlock(repo.repoUrl).getAttribute('data-match-state')).toBe('UNLINKED');
     expect(screen.queryByRole('link', { name: '查看 GitHubRepo 详情' })).toBeNull();
     expect(unlinkProjectRepoGithubRepo).toHaveBeenCalledOnce();
+    await waitFor(() =>
+      expect(document.activeElement).toBe(matchBlock(repo.repoUrl)),
+    );
   });
 
   it('keeps the confirmed match and shows the real unlink error', async () => {
@@ -842,6 +851,613 @@ describe('ProjectRepo ↔ GitHubRepo matching', () => {
     );
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(within(sectionRegion()).getByText('已匹配 GitHubRepo')).toBeTruthy();
+  });
+});
+
+describe('ProjectRepo ↔ GitHubRepo matching race guards', () => {
+  function makeRemoteCandidate(): ProjectRepoCandidate {
+    return {
+      normalizedLocator: 'github.com/acme/alpha',
+      locatorKind: 'network',
+      confirmed: false,
+      evidence: [
+        {
+          projectPathId: 'path-1',
+          rootPath: 'C:\\work\\demo',
+          remoteName: 'origin',
+          observedUrl: 'https://github.com/acme/alpha.git',
+          redacted: false,
+          observedAt: T0,
+          pathAvailable: true,
+        },
+      ],
+    };
+  }
+
+  it('disables every 0005 ProjectRepo mutation entry point while a GitHub match mutation is pending', async () => {
+    const repo = makeRepo();
+    const remoteCandidate = makeRemoteCandidate();
+    const project = makeProject({ repos: [repo], repoCandidates: [remoteCandidate] });
+    const candidate = makeInfo();
+    const listProjectRepoGithubMatches = vi
+      .fn()
+      .mockResolvedValue([candidatesMatch(repo.id, [candidate])]);
+    const pendingLink = deferred<ProjectRepoGithubMatchesView>();
+    const linkProjectRepoGithubRepo = vi.fn().mockReturnValue(pendingLink.promise);
+    const confirmProjectRepo = vi.fn();
+    const updateProjectRepo = vi.fn();
+    const removeProjectRepo = vi.fn();
+    const api = makeApi({
+      listProjectRepoGithubMatches,
+      linkProjectRepoGithubRepo,
+      confirmProjectRepo,
+      updateProjectRepo,
+      removeProjectRepo,
+    });
+    renderSection(project, api);
+
+    expect(await screen.findByText('GitHub 候选待确认')).toBeTruthy();
+    fireEvent.click(
+      within(matchBlock(repo.repoUrl)).getByRole('button', {
+        name: '确认匹配 GitHubRepo acme/alpha（ID 42）',
+      }),
+    );
+    expect(linkProjectRepoGithubRepo).toHaveBeenCalledOnce();
+
+    const correctButton = within(sectionRegion()).getByRole('button', {
+      name: `修正 ProjectRepo 关联：网络地址 ${repo.repoUrl}`,
+    });
+    const unlinkButton = within(sectionRegion()).getByRole('button', {
+      name: `解除 ProjectRepo 关联：网络地址 ${repo.repoUrl}`,
+    });
+    const confirmRemoteButton = within(sectionRegion()).getByRole('button', {
+      name: '确认 remote 候选 网络地址 github.com/acme/alpha',
+    });
+    expect((correctButton as HTMLButtonElement).disabled).toBe(true);
+    expect((unlinkButton as HTMLButtonElement).disabled).toBe(true);
+    expect((confirmRemoteButton as HTMLButtonElement).disabled).toBe(true);
+
+    fireEvent.click(correctButton);
+    fireEvent.click(unlinkButton);
+    fireEvent.click(confirmRemoteButton);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(confirmProjectRepo).not.toHaveBeenCalled();
+    expect(updateProjectRepo).not.toHaveBeenCalled();
+    expect(removeProjectRepo).not.toHaveBeenCalled();
+
+    await act(async () => {
+      pendingLink.resolve({
+        project,
+        matches: [confirmedMatch(repo.id, candidate, [candidate])],
+      });
+    });
+    expect(await screen.findByText('已匹配 GitHubRepo')).toBeTruthy();
+    expect(
+      (
+        within(sectionRegion()).getByRole('button', {
+          name: `修正 ProjectRepo 关联：网络地址 ${repo.repoUrl}`,
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(false);
+    expect(
+      (
+        within(sectionRegion()).getByRole('button', {
+          name: `解除 ProjectRepo 关联：网络地址 ${repo.repoUrl}`,
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(false);
+    expect(confirmProjectRepo).not.toHaveBeenCalled();
+    expect(updateProjectRepo).not.toHaveBeenCalled();
+    expect(removeProjectRepo).not.toHaveBeenCalled();
+  });
+
+  it('disables an already-open 0005 correction dialog while a match mutation is pending and guards its submit', async () => {
+    const repo = makeRepo();
+    const project = makeProject({ repos: [repo] });
+    const candidate = makeInfo();
+    const listProjectRepoGithubMatches = vi
+      .fn()
+      .mockResolvedValue([candidatesMatch(repo.id, [candidate])]);
+    const pendingLink = deferred<ProjectRepoGithubMatchesView>();
+    const linkProjectRepoGithubRepo = vi.fn().mockReturnValue(pendingLink.promise);
+    const updateProjectRepo = vi.fn();
+    const api = makeApi({
+      listProjectRepoGithubMatches,
+      linkProjectRepoGithubRepo,
+      updateProjectRepo,
+    });
+    renderSection(project, api);
+
+    expect(await screen.findByText('GitHub 候选待确认')).toBeTruthy();
+    fireEvent.click(
+      within(sectionRegion()).getByRole('button', {
+        name: `修正 ProjectRepo 关联：网络地址 ${repo.repoUrl}`,
+      }),
+    );
+    let dialog = screen.getByRole('dialog', { name: '修正 ProjectRepo 关联' });
+    const field = within(dialog).getByLabelText('ProjectRepo 当前显示地址');
+    fireEvent.change(field, { target: { value: 'https://github.com/acme/alpha-other.git' } });
+
+    fireEvent.click(
+      within(matchBlock(repo.repoUrl)).getByRole('button', {
+        name: '确认匹配 GitHubRepo acme/alpha（ID 42）',
+      }),
+    );
+    expect(linkProjectRepoGithubRepo).toHaveBeenCalledOnce();
+    dialog = screen.getByRole('dialog', { name: '修正 ProjectRepo 关联' });
+    expect(
+      (within(dialog).getByRole('button', { name: '保存修正' }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    expect(
+      (within(dialog).getByLabelText('ProjectRepo 当前显示地址') as HTMLInputElement).disabled,
+    ).toBe(true);
+    const form = dialog.querySelector('form');
+    expect(form).toBeTruthy();
+    fireEvent.submit(form!);
+    expect(updateProjectRepo).not.toHaveBeenCalled();
+    expect(linkProjectRepoGithubRepo).toHaveBeenCalledOnce();
+
+    await act(async () => {
+      pendingLink.resolve({
+        project,
+        matches: [confirmedMatch(repo.id, candidate, [candidate])],
+      });
+    });
+    expect(await screen.findByText('已匹配 GitHubRepo')).toBeTruthy();
+    dialog = screen.getByRole('dialog', { name: '修正 ProjectRepo 关联' });
+    expect(
+      (within(dialog).getByRole('button', { name: '保存修正' }) as HTMLButtonElement).disabled,
+    ).toBe(false);
+    fireEvent.click(within(dialog).getByRole('button', { name: '取消' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it.each(['link-first', 'correction-first'] as const)(
+    'keeps the newest corrected locator, linked match and link notice when overlapping correction/link resolve %s',
+    async (order) => {
+      const repo = makeRepo();
+      const project = makeProject({ repos: [repo] });
+      const candidate = makeInfo({ repositoryId: '42', fullName: 'acme/alpha' });
+      const correctedRepo = {
+        ...repo,
+        repoUrl: 'https://github.com/acme/alpha-renamed.git',
+        normalizedRepoUrl: 'github.com/acme/alpha-renamed',
+        updatedAt: T0 + 2_000,
+      };
+      const correctedProject: Project = {
+        ...project,
+        updatedAt: T0 + 2_000,
+        repos: [correctedRepo],
+      };
+      const linkViewProject: Project = {
+        ...project,
+        updatedAt: T0 + 3_000,
+        repos: [{ ...repo, provider: 'github', externalRepoId: '42', updatedAt: T0 + 3_000 }],
+      };
+      const finalProject: Project = {
+        ...project,
+        updatedAt: T0 + 4_000,
+        repos: [
+          {
+            ...correctedRepo,
+            provider: 'github',
+            externalRepoId: '42',
+            updatedAt: T0 + 4_000,
+          },
+        ],
+      };
+      const finalMatches = [confirmedMatch(repo.id, candidate, [candidate])];
+      const correctionPending = deferred<Project>();
+      const linkPending = deferred<ProjectRepoGithubMatchesView>();
+      const listProjectRepoGithubMatches = vi
+        .fn()
+        .mockResolvedValueOnce([candidatesMatch(repo.id, [candidate])])
+        .mockResolvedValue(finalMatches);
+      const getProject = vi.fn().mockResolvedValue(finalProject);
+      const updateProjectRepo = vi.fn().mockReturnValue(correctionPending.promise);
+      const linkProjectRepoGithubRepo = vi.fn().mockReturnValue(linkPending.promise);
+      const api = makeApi({
+        listProjectRepoGithubMatches,
+        linkProjectRepoGithubRepo,
+        updateProjectRepo,
+        getProject,
+      });
+      const { onProjectUpdated } = renderSection(project, api);
+
+      expect(await screen.findByText('GitHub 候选待确认')).toBeTruthy();
+      fireEvent.click(
+        within(sectionRegion()).getByRole('button', {
+          name: `修正 ProjectRepo 关联：网络地址 ${repo.repoUrl}`,
+        }),
+      );
+      const dialog = screen.getByRole('dialog', { name: '修正 ProjectRepo 关联' });
+      fireEvent.change(within(dialog).getByLabelText('ProjectRepo 当前显示地址'), {
+        target: { value: correctedRepo.repoUrl },
+      });
+      fireEvent.click(within(dialog).getByRole('button', { name: '保存修正' }));
+      expect(updateProjectRepo).toHaveBeenCalledWith(
+        'project-demo',
+        'repo-a',
+        correctedRepo.repoUrl,
+      );
+
+      // The correction API is in flight first; starting the match mutation from behind the
+      // modal yields a genuine overlap whose two promises can resolve in either order.
+      fireEvent.click(
+        within(matchBlock(repo.repoUrl)).getByRole('button', {
+          name: '确认匹配 GitHubRepo acme/alpha（ID 42）',
+        }),
+      );
+      expect(linkProjectRepoGithubRepo).toHaveBeenCalledOnce();
+      expect(linkProjectRepoGithubRepo).toHaveBeenCalledWith('project-demo', 'repo-a', '42');
+
+      if (order === 'link-first') {
+        await act(async () => {
+          linkPending.resolve({ project: linkViewProject, matches: finalMatches });
+        });
+        expect(await screen.findByText('已匹配 GitHubRepo')).toBeTruthy();
+        expect(linkProjectRepoGithubRepo).toHaveBeenCalledOnce();
+        await act(async () => {
+          correctionPending.resolve(correctedProject);
+        });
+      } else {
+        await act(async () => {
+          correctionPending.resolve(correctedProject);
+        });
+        expect(screen.queryByRole('dialog')).toBeNull();
+        expect(getProject).not.toHaveBeenCalled();
+        await act(async () => {
+          linkPending.resolve({ project: linkViewProject, matches: finalMatches });
+        });
+      }
+
+      await waitFor(() => expect(getProject).toHaveBeenCalledWith('project-demo'));
+      await waitFor(() => expect(getProject).toHaveBeenCalledOnce());
+      await waitFor(() =>
+        expect(
+          within(sectionRegion()).getByRole('listitem', {
+            name: `已确认 ProjectRepo 关联 网络地址 ${correctedRepo.repoUrl}`,
+          }),
+        ).toBeTruthy(),
+      );
+      await waitFor(() => expect(onProjectUpdated).toHaveBeenLastCalledWith(finalProject));
+      await waitFor(() =>
+        expect(within(sectionRegion()).queryByText('正在读取 GitHubRepo 匹配…')).toBeNull(),
+      );
+      expect(
+        within(sectionRegion()).queryByRole('listitem', {
+          name: `已确认 ProjectRepo 关联 网络地址 ${repo.repoUrl}`,
+        }),
+      ).toBeNull();
+      expect(within(sectionRegion()).getByText('已匹配 GitHubRepo')).toBeTruthy();
+      expect(onProjectUpdated).not.toHaveBeenCalledWith(correctedProject);
+      expect(updateProjectRepo).toHaveBeenCalledOnce();
+      expect(linkProjectRepoGithubRepo).toHaveBeenCalledOnce();
+      expect(screen.queryByRole('dialog')).toBeNull();
+      const status = within(sectionRegion()).getByRole('status');
+      expect(status.textContent).toMatch(
+        /已将 ProjectRepo「.*」匹配到 GitHubRepo acme\/alpha（ID 42）/,
+      );
+      expect(status.textContent).not.toMatch(/已修正 ProjectRepo 关联/);
+      expect(listProjectRepoGithubMatches).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it.each(['link-first', 'removal-first'] as const)(
+    'keeps the removed ProjectRepo removed and the link notice when overlapping removal/link resolve %s',
+    async (order) => {
+      const repo = makeRepo();
+      const project = makeProject({ repos: [repo] });
+      const candidate = makeInfo({ repositoryId: '42', fullName: 'acme/alpha' });
+      const linkViewProject: Project = {
+        ...project,
+        updatedAt: T0 + 3_000,
+        repos: [{ ...repo, provider: 'github', externalRepoId: '42', updatedAt: T0 + 3_000 }],
+      };
+      const finalProject: Project = { ...project, updatedAt: T0 + 4_000, repos: [] };
+      const finalMatches: ProjectRepoGithubMatch[] = [];
+      const removalPending = deferred<Project>();
+      const linkPending = deferred<ProjectRepoGithubMatchesView>();
+      const listProjectRepoGithubMatches = vi
+        .fn()
+        .mockResolvedValueOnce([candidatesMatch(repo.id, [candidate])])
+        .mockResolvedValue(finalMatches);
+      const getProject = vi.fn().mockResolvedValue(finalProject);
+      const removeProjectRepo = vi.fn().mockReturnValue(removalPending.promise);
+      const linkProjectRepoGithubRepo = vi.fn().mockReturnValue(linkPending.promise);
+      const api = makeApi({
+        listProjectRepoGithubMatches,
+        linkProjectRepoGithubRepo,
+        removeProjectRepo,
+        getProject,
+      });
+      const { onProjectUpdated } = renderSection(project, api);
+
+      expect(await screen.findByText('GitHub 候选待确认')).toBeTruthy();
+      fireEvent.click(
+        within(sectionRegion()).getByRole('button', {
+          name: `解除 ProjectRepo 关联：网络地址 ${repo.repoUrl}`,
+        }),
+      );
+      const dialog = screen.getByRole('dialog', { name: '解除 ProjectRepo 关联？' });
+      fireEvent.click(within(dialog).getByRole('button', { name: '确认解除关联' }));
+      expect(removeProjectRepo).toHaveBeenCalledWith('project-demo', 'repo-a');
+
+      fireEvent.click(
+        within(matchBlock(repo.repoUrl)).getByRole('button', {
+          name: '确认匹配 GitHubRepo acme/alpha（ID 42）',
+        }),
+      );
+      expect(linkProjectRepoGithubRepo).toHaveBeenCalledOnce();
+      expect(linkProjectRepoGithubRepo).toHaveBeenCalledWith('project-demo', 'repo-a', '42');
+
+      if (order === 'link-first') {
+        await act(async () => {
+          linkPending.resolve({ project: linkViewProject, matches: [confirmedMatch(repo.id, candidate)] });
+        });
+        expect(await screen.findByText('已匹配 GitHubRepo')).toBeTruthy();
+        await act(async () => {
+          removalPending.resolve(finalProject);
+        });
+      } else {
+        await act(async () => {
+          removalPending.resolve(finalProject);
+        });
+        expect(screen.queryByRole('dialog')).toBeNull();
+        expect(getProject).not.toHaveBeenCalled();
+        await act(async () => {
+          linkPending.resolve({ project: linkViewProject, matches: [confirmedMatch(repo.id, candidate)] });
+        });
+      }
+
+      await waitFor(() => expect(getProject).toHaveBeenCalledWith('project-demo'));
+      await waitFor(() => expect(getProject).toHaveBeenCalledOnce());
+      await waitFor(() =>
+        expect(
+          within(sectionRegion()).queryByRole('listitem', {
+            name: /^已确认 ProjectRepo 关联 /,
+          }),
+        ).toBeNull(),
+      );
+      await waitFor(() => expect(onProjectUpdated).toHaveBeenLastCalledWith(finalProject));
+      await waitFor(() =>
+        expect(within(sectionRegion()).queryByText('正在读取 GitHubRepo 匹配…')).toBeNull(),
+      );
+      expect(within(sectionRegion()).getByText('尚未确认任何 ProjectRepo 关联。')).toBeTruthy();
+      expect(screen.queryByText('未匹配 GitHubRepo')).toBeNull();
+      expect(screen.queryByText('已匹配 GitHubRepo')).toBeNull();
+      expect(onProjectUpdated).not.toHaveBeenCalledWith(project);
+      const status = within(sectionRegion()).getByRole('status');
+      expect(status.textContent).toMatch(
+        /已将 ProjectRepo「.*」匹配到 GitHubRepo acme\/alpha（ID 42）/,
+      );
+      expect(status.textContent).not.toMatch(/已解除 ProjectRepo 关联/);
+      expect(removeProjectRepo).toHaveBeenCalledOnce();
+      expect(linkProjectRepoGithubRepo).toHaveBeenCalledOnce();
+      expect(listProjectRepoGithubMatches).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it('ignores an older list response that arrives after a newer link result across an A→B→A project switch', async () => {
+    const repo = makeRepo({ id: 'repo-a', projectId: 'project-a' });
+    const projectA = makeProject({ id: 'project-a', name: 'alpha', repos: [repo] });
+    const projectB = makeProject({ id: 'project-b', name: 'beta' });
+    const candidate = makeInfo();
+    const staleList = deferred<ProjectRepoGithubMatch[]>();
+    const listProjectRepoGithubMatches = vi
+      .fn()
+      .mockReturnValueOnce(staleList.promise)
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([candidatesMatch(repo.id, [candidate])]);
+    const updatedProjectA: Project = {
+      ...projectA,
+      updatedAt: T0 + 5_000,
+      repos: [{ ...repo, provider: 'github', externalRepoId: '42', updatedAt: T0 + 5_000 }],
+    };
+    const linkProjectRepoGithubRepo = vi.fn().mockResolvedValue({
+      project: updatedProjectA,
+      matches: [confirmedMatch(repo.id, candidate, [candidate])],
+    });
+    const api = makeApi({ listProjectRepoGithubMatches, linkProjectRepoGithubRepo });
+    const onProjectUpdated = vi.fn();
+    const tree = (project: Project) => (
+      <MemoryRouter>
+        <ProjectRepoAssociations
+          project={project}
+          api={api}
+          onProjectUpdated={onProjectUpdated}
+        />
+      </MemoryRouter>
+    );
+    const { rerender } = render(tree(projectA));
+    rerender(tree(projectB));
+    rerender(tree(projectA));
+
+    expect(await screen.findByText('GitHub 候选待确认')).toBeTruthy();
+    expect(listProjectRepoGithubMatches).toHaveBeenCalledTimes(3);
+    expect(listProjectRepoGithubMatches).toHaveBeenNthCalledWith(1, 'project-a');
+    expect(listProjectRepoGithubMatches).toHaveBeenNthCalledWith(2, 'project-b');
+    expect(listProjectRepoGithubMatches).toHaveBeenNthCalledWith(3, 'project-a');
+    fireEvent.click(
+      within(matchBlock(repo.repoUrl)).getByRole('button', {
+        name: '确认匹配 GitHubRepo acme/alpha（ID 42）',
+      }),
+    );
+    expect(await screen.findByText('已匹配 GitHubRepo')).toBeTruthy();
+    expect(onProjectUpdated).toHaveBeenCalledOnce();
+    expect(onProjectUpdated).toHaveBeenCalledWith(updatedProjectA);
+
+    await act(async () => {
+      staleList.resolve([unlinkedMatch(repo.id)]);
+    });
+    expect(matchBlock(repo.repoUrl).getAttribute('data-match-state')).toBe('CONFIRMED');
+    expect(screen.queryByText('未匹配 GitHubRepo')).toBeNull();
+    expect(onProjectUpdated).toHaveBeenCalledOnce();
+    expect(listProjectRepoGithubMatches).toHaveBeenCalledTimes(3);
+    expect(within(sectionRegion()).getByRole('status').textContent).toMatch(/已将 ProjectRepo/);
+  });
+
+  it('rejects a link response from an earlier A→B→A run and reads the fresh Project and matches', async () => {
+    const repo = makeRepo({ id: 'repo-a', projectId: 'project-a' });
+    const projectA = makeProject({ id: 'project-a', name: 'alpha', repos: [repo] });
+    const projectB = makeProject({ id: 'project-b', name: 'beta' });
+    const candidate = makeInfo();
+    const linkPending = deferred<ProjectRepoGithubMatchesView>();
+    const listProjectRepoGithubMatches = vi
+      .fn()
+      .mockResolvedValueOnce([candidatesMatch(repo.id, [candidate])])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([candidatesMatch(repo.id, [candidate])])
+      .mockResolvedValueOnce([confirmedMatch(repo.id, candidate, [candidate])]);
+    const finalProjectA: Project = {
+      ...projectA,
+      updatedAt: T0 + 6_000,
+      repos: [{ ...repo, provider: 'github', externalRepoId: '42', updatedAt: T0 + 6_000 }],
+    };
+    const staleProjectA: Project = {
+      ...projectA,
+      updatedAt: T0 + 2_000,
+      repos: [{ ...repo, provider: 'github', externalRepoId: '42', updatedAt: T0 + 2_000 }],
+    };
+    const getProject = vi.fn().mockResolvedValue(finalProjectA);
+    const linkProjectRepoGithubRepo = vi.fn().mockReturnValue(linkPending.promise);
+    const api = makeApi({
+      listProjectRepoGithubMatches,
+      linkProjectRepoGithubRepo,
+      getProject,
+    });
+    const onProjectUpdated = vi.fn();
+    const tree = (project: Project) => (
+      <MemoryRouter>
+        <ProjectRepoAssociations
+          project={project}
+          api={api}
+          onProjectUpdated={onProjectUpdated}
+        />
+      </MemoryRouter>
+    );
+    const { rerender } = render(tree(projectA));
+    expect(await screen.findByText('GitHub 候选待确认')).toBeTruthy();
+    fireEvent.click(
+      within(matchBlock(repo.repoUrl)).getByRole('button', {
+        name: '确认匹配 GitHubRepo acme/alpha（ID 42）',
+      }),
+    );
+    expect(linkProjectRepoGithubRepo).toHaveBeenCalledOnce();
+
+    rerender(tree(projectB));
+    rerender(tree(projectA));
+    expect(await screen.findByText('GitHub 候选待确认')).toBeTruthy();
+    expect(listProjectRepoGithubMatches).toHaveBeenCalledTimes(3);
+
+    await act(async () => {
+      linkPending.resolve({
+        project: staleProjectA,
+        matches: [confirmedMatch(repo.id, candidate, [candidate])],
+      });
+    });
+    await waitFor(() => expect(getProject).toHaveBeenCalledWith('project-a'));
+    await waitFor(() => expect(getProject).toHaveBeenCalledOnce());
+    await waitFor(() => expect(listProjectRepoGithubMatches).toHaveBeenCalledTimes(4));
+    await waitFor(() => expect(onProjectUpdated).toHaveBeenCalledWith(finalProjectA));
+    expect(onProjectUpdated).toHaveBeenCalledOnce();
+    expect(onProjectUpdated).not.toHaveBeenCalledWith(staleProjectA);
+    expect(within(sectionRegion()).getByText('已匹配 GitHubRepo')).toBeTruthy();
+    expect(screen.queryByText('未匹配 GitHubRepo')).toBeNull();
+  });
+
+  it('keeps an in-flight matches load alive when an overlapping 0005 mutation fails', async () => {
+    const repo = makeRepo();
+    const project = makeProject({ repos: [repo] });
+    const candidate = makeInfo();
+    const pendingList = deferred<ProjectRepoGithubMatch[]>();
+    const listProjectRepoGithubMatches = vi.fn().mockReturnValue(pendingList.promise);
+    const updateProjectRepo = vi.fn().mockRejectedValue({
+      code: 'database-error',
+      message: '本地 Project 数据读取或保存失败，请重试。',
+    });
+    const api = makeApi({
+      listProjectRepoGithubMatches,
+      updateProjectRepo,
+    });
+    renderSection(project, api);
+
+    fireEvent.click(
+      within(sectionRegion()).getByRole('button', {
+        name: `修正 ProjectRepo 关联：网络地址 ${repo.repoUrl}`,
+      }),
+    );
+    const dialog = screen.getByRole('dialog', { name: '修正 ProjectRepo 关联' });
+    fireEvent.change(within(dialog).getByLabelText('ProjectRepo 当前显示地址'), {
+      target: { value: 'https://github.com/acme/alpha-edit.git' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: '保存修正' }));
+    expect(await within(dialog).findByRole('alert')).toBeTruthy();
+    expect(updateProjectRepo).toHaveBeenCalledOnce();
+    expect(screen.getByText('正在读取 GitHubRepo 匹配…')).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: '取消' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    await act(async () => {
+      pendingList.resolve([candidatesMatch(repo.id, [candidate])]);
+    });
+    expect(await screen.findByText('GitHub 候选待确认')).toBeTruthy();
+    expect(screen.queryByText('正在读取 GitHubRepo 匹配…')).toBeNull();
+    expect(within(sectionRegion()).queryByRole('alert')).toBeNull();
+    expect(
+      within(matchBlock(repo.repoUrl)).getByRole('button', {
+        name: '确认匹配 GitHubRepo acme/alpha（ID 42）',
+      }),
+    ).toBeTruthy();
+  });
+
+  it('ignores a link response that resolves after the section is unmounted', async () => {
+    const repo = makeRepo();
+    const project = makeProject({ repos: [repo] });
+    const candidate = makeInfo();
+    const linkPending = deferred<ProjectRepoGithubMatchesView>();
+    const listProjectRepoGithubMatches = vi
+      .fn()
+      .mockResolvedValue([candidatesMatch(repo.id, [candidate])]);
+    const linkProjectRepoGithubRepo = vi.fn().mockReturnValue(linkPending.promise);
+    const getProject = vi.fn();
+    const api = makeApi({
+      listProjectRepoGithubMatches,
+      linkProjectRepoGithubRepo,
+      getProject,
+    });
+    const onProjectUpdated = vi.fn();
+    const { unmount } = render(
+      <MemoryRouter>
+        <ProjectRepoAssociations
+          project={project}
+          api={api}
+          onProjectUpdated={onProjectUpdated}
+        />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText('GitHub 候选待确认')).toBeTruthy();
+    fireEvent.click(
+      within(matchBlock(repo.repoUrl)).getByRole('button', {
+        name: '确认匹配 GitHubRepo acme/alpha（ID 42）',
+      }),
+    );
+    expect(linkProjectRepoGithubRepo).toHaveBeenCalledOnce();
+    unmount();
+
+    await act(async () => {
+      linkPending.resolve({
+        project: {
+          ...project,
+          updatedAt: T0 + 9_000,
+          repos: [{ ...repo, provider: 'github', externalRepoId: '42', updatedAt: T0 + 9_000 }],
+        },
+        matches: [confirmedMatch(repo.id, candidate, [candidate])],
+      });
+    });
+    expect(onProjectUpdated).not.toHaveBeenCalled();
+    expect(getProject).not.toHaveBeenCalled();
+    expect(listProjectRepoGithubMatches).toHaveBeenCalledOnce();
   });
 });
 

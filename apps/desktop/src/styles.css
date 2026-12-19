@@ -666,6 +666,7 @@ textarea:focus { border-color: var(--primary); }
 .project-repo-match-load-error .form-message { flex: 1 1 360px; margin: 0; }
 .project-repo-match-load-error .ghost-button { flex: none; margin: 0; }
 .project-repo-match { min-width: 0; margin-top: 12px; border: 1px solid var(--hairline); border-radius: 9px; background: var(--surface-2); padding: 12px 13px; }
+.project-repo-match:focus { outline: 2px solid var(--primary-hover); outline-offset: 2px; }
 .project-repo-match-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
 .project-repo-match-note { margin: 8px 0 0; color: var(--ink-subtle); font-size: 11px; line-height: 1.65; overflow-wrap: anywhere; }
 .project-repo-match-warning { margin: 8px 0 0; border: 1px solid var(--hairline-strong); border-radius: 7px; background: var(--surface-3); padding: 7px 9px; color: var(--ink-muted); font-size: 11px; line-height: 1.6; }
