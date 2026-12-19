@@ -8,6 +8,7 @@ use crate::github_auth::{
     cancel_device_flow, GitHubAuthService, GitHubConnectionView, GitHubDeviceFlowPoll,
     GitHubDeviceFlowView, HttpGitHubTransport,
 };
+use crate::github_matching::{self, ProjectRepoGithubMatch, ProjectRepoGithubMatchesView};
 use crate::github_repo::{self, GitHubRepoSyncOutcome, GitHubRepoSyncPolicy, GitHubRepoView};
 use crate::github_repo_api::HttpGitHubRepoApi;
 use crate::github_repository_api::HttpGitHubRepositoryApi;
@@ -504,6 +505,49 @@ pub async fn remove_project_repo(
 ) -> Result<Project, ProjectError> {
     let database = state.database().map_err(|_| database_unavailable())?;
     projects::remove_project_repo(
+        &database,
+        &project_id,
+        &repo_id,
+        application::unix_time_ms(),
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn list_project_repo_github_matches(
+    project_id: String,
+    state: tauri::State<'_, AppState>,
+) -> Result<Vec<ProjectRepoGithubMatch>, ProjectError> {
+    let database = state.database().map_err(|_| database_unavailable())?;
+    github_matching::list_project_repo_github_matches(&database, &project_id).await
+}
+
+#[tauri::command]
+pub async fn link_project_repo_github_repo(
+    project_id: String,
+    repo_id: String,
+    github_repository_id: String,
+    state: tauri::State<'_, AppState>,
+) -> Result<ProjectRepoGithubMatchesView, ProjectError> {
+    let database = state.database().map_err(|_| database_unavailable())?;
+    github_matching::link_project_repo_github_repo(
+        &database,
+        &project_id,
+        &repo_id,
+        &github_repository_id,
+        application::unix_time_ms(),
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn unlink_project_repo_github_repo(
+    project_id: String,
+    repo_id: String,
+    state: tauri::State<'_, AppState>,
+) -> Result<ProjectRepoGithubMatchesView, ProjectError> {
+    let database = state.database().map_err(|_| database_unavailable())?;
+    github_matching::unlink_project_repo_github_repo(
         &database,
         &project_id,
         &repo_id,

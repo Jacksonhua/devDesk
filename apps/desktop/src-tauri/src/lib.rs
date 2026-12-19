@@ -8,6 +8,7 @@ pub mod domain;
 pub mod git;
 pub mod github_auth;
 pub mod github_auth_repository;
+pub mod github_matching;
 pub mod github_repo;
 pub mod github_repo_api;
 pub mod github_repo_repository;
@@ -160,6 +161,9 @@ pub fn run() {
             commands::confirm_project_repo,
             commands::update_project_repo,
             commands::remove_project_repo,
+            commands::list_project_repo_github_matches,
+            commands::link_project_repo_github_repo,
+            commands::unlink_project_repo_github_repo,
             commands::get_github_connection,
             commands::begin_github_device_flow,
             commands::poll_github_device_flow,

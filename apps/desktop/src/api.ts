@@ -174,7 +174,8 @@ export type RemoteLocatorKind = 'network' | 'local' | 'generic';
 /**
  * A user-confirmed ProjectRepo association. `id` is the association identity; `repoUrl` /
  * `normalizedRepoUrl` are user-confirmed locator metadata (display + per-Project dedupe),
- * never a stable external-repository identity. This slice has no external provider link.
+ * never a stable external-repository identity. `provider='github'` with `externalRepoId`
+ * set to a synced GitHubRepo's external Repository ID records the user-confirmed match.
  */
 export interface ProjectRepo {
   id: string;
@@ -214,6 +215,35 @@ export interface ConfirmProjectRepoResult {
   repo: ProjectRepo;
   /** False when the identical active association already existed (no duplicate was made). */
   created: boolean;
+}
+
+/** User-confirmed match state for one ProjectRepo against locally synced GitHub repos. */
+export type ProjectRepoGithubMatchState = 'UNLINKED' | 'CANDIDATES' | 'CONFIRMED';
+
+/** Non-secret metadata of a synced GitHubRepo; `repositoryId` is its stable identity. */
+export interface GitHubRepoMatchInfo {
+  repositoryId: string;
+  ownerLogin: string;
+  name: string;
+  fullName: string;
+  htmlUrl: string;
+  private: boolean;
+  archived: boolean;
+  lastConfirmedAt: number;
+}
+
+/** Read-time matching view for one active ProjectRepo (URL equality only proposes candidates). */
+export interface ProjectRepoGithubMatch {
+  projectRepoId: string;
+  state: ProjectRepoGithubMatchState;
+  linkedRepo: GitHubRepoMatchInfo | null;
+  candidates: GitHubRepoMatchInfo[];
+}
+
+/** Result of an explicit GitHubRepo link/unlink: the refreshed Project and all matches. */
+export interface ProjectRepoGithubMatchesView {
+  project: Project;
+  matches: ProjectRepoGithubMatch[];
 }
 
 /** Result of explicitly adding or sharing a root on an existing Project. */
@@ -493,6 +523,22 @@ export interface DesktopApi {
   updateProjectRepo(projectId: string, repoId: string, locator: string): Promise<Project>;
   /** Non-destructively unlinks one ProjectRepo association (never deletes other data). */
   removeProjectRepo(projectId: string, repoId: string): Promise<Project>;
+  /** Read-time GitHubRepo candidates for every active ProjectRepo; never links automatically. */
+  listProjectRepoGithubMatches(projectId: string): Promise<ProjectRepoGithubMatch[]>;
+  /**
+   * Explicitly confirms (or changes) the GitHubRepo match for one active ProjectRepo.
+   * Only accepts a synced GitHubRepo's external Repository ID and never accesses GitHub.
+   */
+  linkProjectRepoGithubRepo(
+    projectId: string,
+    repoId: string,
+    githubRepositoryId: string,
+  ): Promise<ProjectRepoGithubMatchesView>;
+  /** Clears only the match; the ProjectRepo, GitHubRepo snapshot and history are retained. */
+  unlinkProjectRepoGithubRepo(
+    projectId: string,
+    repoId: string,
+  ): Promise<ProjectRepoGithubMatchesView>;
   /** Non-secret GitHub connection metadata; never returns a token. */
   getGitHubConnection(): Promise<GitHubConnection>;
   /** Begin GitHub App device flow; returns the one-time user code, not device_code. */
@@ -620,6 +666,20 @@ export const tauriApi: DesktopApi = {
     invoke<Project>('update_project_repo', { projectId, repoId, locator }),
   removeProjectRepo: (projectId: string, repoId: string) =>
     invoke<Project>('remove_project_repo', { projectId, repoId }),
+  listProjectRepoGithubMatches: (projectId: string) =>
+    invoke<ProjectRepoGithubMatch[]>('list_project_repo_github_matches', { projectId }),
+  linkProjectRepoGithubRepo: (
+    projectId: string,
+    repoId: string,
+    githubRepositoryId: string,
+  ) =>
+    invoke<ProjectRepoGithubMatchesView>('link_project_repo_github_repo', {
+      projectId,
+      repoId,
+      githubRepositoryId,
+    }),
+  unlinkProjectRepoGithubRepo: (projectId: string, repoId: string) =>
+    invoke<ProjectRepoGithubMatchesView>('unlink_project_repo_github_repo', { projectId, repoId }),
   getGitHubConnection: () => invoke<GitHubConnection>('get_github_connection'),
   beginGitHubDeviceFlow: () => invoke<GitHubDeviceFlow>('begin_github_device_flow'),
   pollGitHubDeviceFlow: (flowId: string) =>

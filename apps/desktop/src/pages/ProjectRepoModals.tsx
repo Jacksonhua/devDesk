@@ -14,6 +14,17 @@ import { isoDateTime, localTimestamp } from './projectFormat';
 
 const EMPTY_LOCATOR_ERROR = '请输入或选择一个 remote 地址。';
 
+/**
+ * Identity of one ProjectRepo mutation started by the section. The section captures a
+ * monotonic epoch at start; responses carrying an older epoch are stale and are not allowed
+ * to overwrite newer Project/matches state.
+ */
+export interface ProjectMutationTicket {
+  run: number;
+  epoch: number;
+  projectId: string;
+}
+
 /** Display label for the candidate family; also part of distinguishing UI labels. */
 export const LOCATOR_KIND_LABEL: Record<RemoteLocatorKind, string> = {
   network: '网络地址',
@@ -90,12 +101,18 @@ export function ConfirmRepoModal({
   api,
   onClose,
   onDone,
+  onMutationStart,
+  onMutationEnd,
+  disabled = false,
 }: {
   project: Project;
   candidate: ProjectRepoCandidate | null;
   api: DesktopApi;
   onClose: () => void;
-  onDone: (result: ConfirmProjectRepoResult) => void;
+  onDone: (result: ConfirmProjectRepoResult, ticket: ProjectMutationTicket) => void;
+  onMutationStart: () => ProjectMutationTicket;
+  onMutationEnd: () => void;
+  disabled?: boolean;
 }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -111,20 +128,22 @@ export function ConfirmRepoModal({
   if (!candidate) return null;
 
   async function confirm() {
-    if (pending || !candidate) return;
+    if (pending || disabled || !candidate) return;
     setPending(true);
     setError(null);
+    const ticket = onMutationStart();
     try {
       const result = await api.confirmProjectRepo(
         project.id,
         candidate.locatorKind,
         candidate.normalizedLocator,
       );
-      onDone(result);
+      onDone(result, ticket);
     } catch (confirmError) {
       setError(errorMessage(confirmError));
     } finally {
       setPending(false);
+      onMutationEnd();
     }
   }
 
@@ -157,7 +176,7 @@ export function ConfirmRepoModal({
         <Button variant="ghost" disabled={pending} onClick={onClose}>
           取消
         </Button>
-        <Button disabled={pending} onClick={() => { void confirm(); }}>
+        <Button disabled={pending || disabled} onClick={() => { void confirm(); }}>
           {pending ? '正在确认…' : '确认 ProjectRepo 关联'}
         </Button>
       </div>
@@ -176,12 +195,18 @@ export function CorrectRepoModal({
   api,
   onClose,
   onDone,
+  onMutationStart,
+  onMutationEnd,
+  disabled = false,
 }: {
   project: Project;
   repo: ProjectRepo | null;
   api: DesktopApi;
   onClose: () => void;
-  onDone: (project: Project) => void;
+  onDone: (project: Project, ticket: ProjectMutationTicket) => void;
+  onMutationStart: () => ProjectMutationTicket;
+  onMutationEnd: () => void;
+  disabled?: boolean;
 }) {
   const [locator, setLocator] = useState('');
   const [pending, setPending] = useState(false);
@@ -199,7 +224,7 @@ export function CorrectRepoModal({
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pending || !repo) return;
+    if (pending || disabled || !repo) return;
     const trimmed = locator.trim();
     if (!trimmed) {
       setError(EMPTY_LOCATOR_ERROR);
@@ -207,13 +232,15 @@ export function CorrectRepoModal({
     }
     setPending(true);
     setError(null);
+    const ticket = onMutationStart();
     try {
       const updated = await api.updateProjectRepo(project.id, repo.id, trimmed);
-      onDone(updated);
+      onDone(updated, ticket);
     } catch (correctError) {
       setError(errorMessage(correctError));
     } finally {
       setPending(false);
+      onMutationEnd();
     }
   }
 
@@ -240,7 +267,7 @@ export function CorrectRepoModal({
             setLocator(event.target.value);
             setError(null);
           }}
-          disabled={pending}
+          disabled={pending || disabled}
         >
           <option value="">（保留当前地址，或手动编辑下面的输入框）</option>
           {options.map((option) => (
@@ -257,7 +284,7 @@ export function CorrectRepoModal({
             setLocator(event.target.value);
             setError(null);
           }}
-          disabled={pending}
+          disabled={pending || disabled}
           autoComplete="off"
           spellCheck={false}
           hint="保存时会移除 URL 中的凭据与用户信息、query 和 fragment。保存的地址只是用户确认的显示元数据，不是稳定的仓库身份。"
@@ -274,7 +301,7 @@ export function CorrectRepoModal({
           <Button variant="ghost" disabled={pending} onClick={onClose}>
             取消
           </Button>
-          <Button type="submit" disabled={pending}>
+          <Button type="submit" disabled={pending || disabled}>
             {pending ? '正在保存…' : '保存修正'}
           </Button>
         </div>
@@ -294,12 +321,18 @@ export function UnlinkRepoModal({
   api,
   onClose,
   onDone,
+  onMutationStart,
+  onMutationEnd,
+  disabled = false,
 }: {
   project: Project;
   repo: ProjectRepo | null;
   api: DesktopApi;
   onClose: () => void;
-  onDone: (project: Project) => void;
+  onDone: (project: Project, ticket: ProjectMutationTicket) => void;
+  onMutationStart: () => ProjectMutationTicket;
+  onMutationEnd: () => void;
+  disabled?: boolean;
 }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -312,16 +345,18 @@ export function UnlinkRepoModal({
   if (!repo) return null;
 
   async function confirm() {
-    if (pending || !repo) return;
+    if (pending || disabled || !repo) return;
     setPending(true);
     setError(null);
+    const ticket = onMutationStart();
     try {
       const updated = await api.removeProjectRepo(project.id, repo.id);
-      onDone(updated);
+      onDone(updated, ticket);
     } catch (unlinkError) {
       setError(errorMessage(unlinkError));
     } finally {
       setPending(false);
+      onMutationEnd();
     }
   }
 
@@ -351,7 +386,7 @@ export function UnlinkRepoModal({
         <Button variant="ghost" disabled={pending} onClick={onClose}>
           取消
         </Button>
-        <Button disabled={pending} onClick={() => { void confirm(); }}>
+        <Button disabled={pending || disabled} onClick={() => { void confirm(); }}>
           {pending ? '正在解除…' : '确认解除关联'}
         </Button>
       </div>

@@ -78,6 +78,8 @@ Project、ProjectRepo 与 GitHubRepo 分离建模：本地 remote URL 是观察�
 - 同一个 Repo 可对应多个本地 Clone。
 - 自动匹配不确定时由用户确认。
 
+**0027 实现：** 复用 `project_repos.provider` 与 `external_repo_id`（无新表）：用户显式匹配确认后 `provider='github'`、`external_repo_id=github_repos.repository_id`（稳定外部 ID），一个 ProjectRepo 至多一个匹配而同一 GitHubRepo 可由多个 ProjectRepo／Project 共用。候选只由本地 ProjectRepo locator 与已同步 `github_repos` 的规范化 `github.com/<owner>/<repo>` 键比较产生（SSH／HTTPS／大小写等只提出候选），列表只读、绝不自动确认；未同步（仅有选择行）仓库既非候选也不可 link。`link`／`unlink` 为 DevDesk 内部元数据操作，不访问或改变 GitHub；改 ProjectRepo locator 不清除已确认匹配，改名／转移后仍沿同一 `external_repo_id` 显示 GitHubRepo 当前名称／URL，解除匹配只清 provider／external 字段并保留 ProjectRepo、GitHubRepo 与历史。ProjectDetail 的 ProjectRepo 卡片显示未关联／候选待确认／已确认状态，确认、改配、解除均需显式点击。详见 [ProjectRepo ↔ GitHubRepo 匹配和确认（0027）](../../docs/design/github-repo-matching-0027.md)。
+
 ## 9. Activity 事件
 
 可生成：
