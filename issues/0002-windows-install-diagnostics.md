@@ -4,8 +4,9 @@ title: Windows 可安装包与脱敏诊断日志
 milestone: M0
 type: AFK
 label: ready-for-agent
-status: open
+status: in_progress
 blocked_by: [1]
+started_at: 2026-12-19T02:16:16.658Z
 ---
 
 # 0002 — Windows 可安装包与脱敏诊断日志
