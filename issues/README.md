@@ -1,6 +1,6 @@
 # DevDesk V1 本地工单
 
-本文件由任务看板从 issues/*.md 生成。共 5 个里程碑、37 个任务；已完成 2／进行中 0／待开始 35。初始 V1 范围为 35 项，0036 是本地任务看板工作流。状态由 pnpm board／pnpm board:build 维护，不要手工改这张表。
+本文件由任务看板从 issues/*.md 生成。共 5 个里程碑、37 个任务；已完成 2／进行中 1／待开始 34。初始 V1 范围为 35 项，0036 是本地任务看板工作流。状态由 pnpm board／pnpm board:build 维护，不要手工改这张表。
 
 范围以 [V1 基线决定](../README.md) 为准，术语以 [GLOSSARY](../GLOSSARY.md) 为准，阶段目标以 [开发计划](../DevDesk_Documentation/development/DEVELOPMENT_PLAN.md) 为准。
 
@@ -62,7 +62,7 @@
 | 0034 | [性能、资源与 TTL／周期校准](0034-performance-ttl-calibration.md) | M4 | AFK | open | 0031 |
 | 0035 | [V1 候选版人工验收与签署](0035-v1-human-acceptance.md) | M4 | HITL | open | 0032, 0033, 0034 |
 | 0036 | [任务看板与 Git worktree 工作流](0036-task-board-workflow.md) | M0 | AFK | done | 无 |
-| 0037 | [DevDesk 应用导航壳与共用 UI 基座](0037-app-navigation-ui-foundation.md) | M0 | AFK | open | 0001 |
+| 0037 | [DevDesk 应用导航壳与共用 UI 基座](0037-app-navigation-ui-foundation.md) | M0 | AFK | in_progress | 0001 |
 
 ## 不在工单中
 
