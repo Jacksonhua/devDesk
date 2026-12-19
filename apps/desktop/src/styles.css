@@ -835,3 +835,41 @@ textarea:focus { border-color: var(--primary); }
   .activity-card-head h3 { flex-basis: 100%; }
   .activity-card-meta, .activity-card-times { gap: 6px 12px; }
 }
+
+/* Project grouping: archived aliases, merge/split confirmation and keeper-wide history. */
+.project-alias-summary { margin: 0 0 10px; color: var(--ink-muted); font-size: 12px; line-height: 1.65; overflow-wrap: anywhere; }
+.project-alias-banner { display: grid; gap: 8px; margin: 0 0 14px; border: 1px solid var(--hairline-strong); border-left: 3px solid #d5a36f; border-radius: 8px; background: var(--surface-1); padding: 12px 14px; color: var(--ink-subtle); font-size: 12px; line-height: 1.65; }
+.project-alias-banner p { margin: 0; overflow-wrap: anywhere; }
+.project-alias-keeper-link { width: fit-content; color: var(--ink); font-size: 12px; text-underline-offset: 3px; }
+.project-alias-fallback { color: var(--ink-tertiary); font-family: var(--mono); font-size: 10px; overflow-wrap: anywhere; }
+.project-grouping-note { margin: 12px 0 0; border-left: 2px solid var(--hairline-strong); padding: 2px 0 2px 10px; color: var(--ink-subtle); font-size: 12px; line-height: 1.7; overflow-wrap: anywhere; }
+.project-grouping-section { margin-top: 18px; border-top: 1px solid var(--hairline); padding-top: 12px; min-width: 0; }
+.project-grouping-section h3 { margin: 0 0 8px; color: var(--ink); font-size: 13px; font-weight: 500; letter-spacing: -.01em; }
+.project-grouping-fieldset { margin: 16px 0 0; border: 0; border-top: 1px solid var(--hairline); padding: 12px 0 0; min-width: 0; }
+.project-grouping-fieldset legend { padding: 0 8px 0 0; color: var(--ink); font-size: 13px; font-weight: 500; }
+.project-grouping-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.project-grouping-item { display: grid; gap: 4px; border: 1px solid var(--hairline); border-radius: 7px; background: var(--surface-2); padding: 8px 10px; min-width: 0; }
+.project-grouping-item-main { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 8px; min-width: 0; color: var(--ink-muted); font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
+.project-grouping-item-main .project-root { max-width: 100%; margin: 0; overflow-wrap: anywhere; }
+.project-grouping-choice { display: flex; align-items: flex-start; gap: 9px; min-width: 0; cursor: pointer; }
+.project-grouping-choice > input { flex: none; width: 15px; height: 15px; margin: 3px 0 0; accent-color: var(--primary); }
+.project-grouping-choice > .project-grouping-item-main { flex: 1 1 auto; }
+.project-grouping-hint { color: #e6b889; font-size: 11px; line-height: 1.6; overflow-wrap: anywhere; }
+.project-activity-history { margin-top: 18px; min-width: 0; }
+.project-activity-history-error { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.project-activity-history-list { display: grid; gap: 10px; margin: 14px 0 0; padding: 0; list-style: none; }
+.project-activity-history-item { border: 1px solid var(--hairline); border-radius: 8px; background: var(--surface-2); padding: 12px 14px; min-width: 0; }
+.project-activity-history-item article { display: grid; gap: 6px; min-width: 0; }
+.project-activity-history-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 6px 10px; min-width: 0; }
+.project-activity-history-head h3 { margin: 0; color: var(--ink); font-size: 14px; font-weight: 500; line-height: 1.5; overflow-wrap: anywhere; }
+.project-activity-history-detail { margin: 0; color: var(--ink-muted); font-size: 12px; line-height: 1.65; overflow-wrap: anywhere; white-space: pre-wrap; }
+.project-activity-history-attribution { margin: 0; color: var(--ink); font-size: 12px; line-height: 1.65; overflow-wrap: anywhere; }
+.project-activity-history-meta, .project-activity-history-times { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 16px; color: var(--ink-subtle); font-size: 11px; line-height: 1.65; overflow-wrap: anywhere; }
+.project-activity-history-meta code { color: var(--ink-muted); font-family: var(--mono); font-size: 10px; overflow-wrap: anywhere; }
+.project-activity-history-times time { color: var(--ink-muted); font-family: var(--mono); font-size: 10px; }
+.project-activity-history-item.is-unknown-time .project-activity-history-times { color: #e6b889; }
+@media (max-width: 760px) {
+  .project-alias-banner { padding: 11px 12px; }
+  .project-grouping-item { padding: 8px; }
+  .project-activity-history-item { padding: 11px 12px; }
+}

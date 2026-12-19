@@ -37,6 +37,7 @@ function makeProject(overrides: Partial<Project> = {}): Project {
     name: 'demo',
     description: null,
     status: 'active',
+    mergedIntoProjectId: null,
     createdAt: T0 - 10_000,
     updatedAt: T0,
     paths: [],

@@ -30,6 +30,8 @@ function makeApi(): DesktopApi {
     getProject: vi.fn(),
     refreshProject: vi.fn(),
     setProjectArchived: vi.fn(),
+    mergeProjects: vi.fn(),
+    splitProject: vi.fn(),
     addGitRootToProject: vi.fn(),
     addNonGitRootToProject: vi.fn(),
     shareProjectPath: vi.fn(),

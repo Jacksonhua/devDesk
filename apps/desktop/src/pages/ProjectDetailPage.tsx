@@ -7,8 +7,10 @@ import {
   type AddProjectPathResult,
   type DesktopApi,
   type Project,
+  type ProjectMergeOutcome,
   type ProjectPath,
   type ProjectPathKind,
+  type ProjectSplitOutcome,
 } from '../api';
 import { Button, PageHeader, StatePanel, StatusBadge } from '../ui';
 import { CommitValue, HeadValue, RemotesValue, WorkingTreeBadge } from './ProjectEvidence';
@@ -20,6 +22,9 @@ import {
   SharePathModal,
 } from './ProjectLifecycleModals';
 import { ProjectRepoAssociations } from './ProjectRepoSection';
+import { ProjectActivityHistory } from './ProjectActivityHistory';
+import { MergeProjectModal, SplitProjectModal } from './ProjectGroupingModals';
+import { resolveProjectAlias } from './projectAlias';
 
 interface ProjectDetailPageProps {
   api?: DesktopApi;
@@ -168,12 +173,17 @@ export default function ProjectDetailPage({ api = tauriApi }: ProjectDetailPageP
   const [removeError, setRemoveError] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
+  const [mergeOpen, setMergeOpen] = useState(false);
+  const [splitOpen, setSplitOpen] = useState(false);
+  const [historyReload, setHistoryReload] = useState(0);
+  const [aliasProjects, setAliasProjects] = useState<Project[]>([]);
   const requestRef = useRef(0);
 
   async function loadProject() {
     const request = ++requestRef.current;
     setLoading(true);
     setLoadError(null);
+    setAliasProjects([]);
     try {
       const loaded = await api.getProject(projectId);
       if (request === requestRef.current) {
@@ -184,6 +194,8 @@ export default function ProjectDetailPage({ api = tauriApi }: ProjectDetailPageP
         setRemovingPath(null);
         setAddOpen(false);
         setShareOpen(false);
+        setMergeOpen(false);
+        setSplitOpen(false);
       }
     } catch (error) {
       if (request === requestRef.current) {
@@ -203,6 +215,25 @@ export default function ProjectDetailPage({ api = tauriApi }: ProjectDetailPageP
     // Re-run only when the route's Project id changes; `api` is the fixed IPC boundary.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId]);
+
+  useEffect(() => {
+    if (!project || project.mergedIntoProjectId === null) {
+      setAliasProjects([]);
+      return undefined;
+    }
+    let active = true;
+    void api
+      .listProjects()
+      .then((loaded) => {
+        if (active) setAliasProjects(loaded);
+      })
+      .catch(() => {
+        if (active) setAliasProjects([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [project?.id, project?.mergedIntoProjectId, api]);
 
   async function refresh() {
     if (refreshing) return;
@@ -278,6 +309,29 @@ export default function ProjectDetailPage({ api = tauriApi }: ProjectDetailPageP
     );
   }
 
+  function handleMerged(outcome: ProjectMergeOutcome) {
+    setProject(outcome.source);
+    setMergeOpen(false);
+    setNotice(
+      `已合并到「${outcome.keeper.name}」；被合并 Project 保留为归档别名。` +
+        `移动 ${outcome.movedPaths} 个路径、去重 ${outcome.deduplicatedPaths} 个路径；` +
+        `移动 ${outcome.movedRepos} 个仓库关联、去重 ${outcome.deduplicatedRepos} 个仓库关联；` +
+        `迁移 ${outcome.movedTasks} 个 Task。`,
+    );
+    setHistoryReload((value) => value + 1);
+  }
+
+  function handleSplit(outcome: ProjectSplitOutcome, restoredAlias: boolean) {
+    setProject(outcome.source);
+    setSplitOpen(false);
+    setNotice(
+      `已移动 ${outcome.movedPaths} 个路径、${outcome.movedRepos} 个仓库关联、` +
+        `${outcome.movedTasks} 个 Task 到「${outcome.target.name}」` +
+        `${restoredAlias ? '；别名已恢复为活跃 Project。' : '。'}`,
+    );
+    setHistoryReload((value) => value + 1);
+  }
+
   const backLink = (
     <Link className="ui-link-button project-back-link" to="/projects">
       ← 返回 Projects
@@ -311,6 +365,12 @@ export default function ProjectDetailPage({ api = tauriApi }: ProjectDetailPageP
     );
   }
 
+  const isAlias = project.mergedIntoProjectId !== null;
+  const isActiveRoot = project.status === 'active' && !isAlias;
+  const aliasResolution = isAlias ? resolveProjectAlias(aliasProjects, project.id) : null;
+  const aliasRoot = aliasResolution?.state === 'resolved' ? aliasResolution.root : null;
+  const aliasTargetName = aliasRoot?.name ?? project.mergedIntoProjectId ?? project.id;
+
   return (
     <div className="page-frame projects-page project-detail-page">
       {backLink}
@@ -323,15 +383,33 @@ export default function ProjectDetailPage({ api = tauriApi }: ProjectDetailPageP
             <Button variant="quiet" disabled={refreshing} onClick={() => { void refresh(); }}>
               {refreshing ? '正在刷新…' : '刷新观察'}
             </Button>
-            <Button
-              variant="ghost"
-              onClick={() => {
-                setArchiveError(null);
-                setArchiveOpen(true);
-              }}
-            >
-              {project.status === 'active' ? '归档 Project' : '恢复为活跃 Project'}
-            </Button>
+            {isActiveRoot && (
+              <>
+                <Button
+                  variant="quiet"
+                  onClick={() => setMergeOpen(true)}
+                >
+                  合并 Project…
+                </Button>
+                <Button
+                  variant="quiet"
+                  onClick={() => setSplitOpen(true)}
+                >
+                  拆分…
+                </Button>
+              </>
+            )}
+            {!isAlias && (
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  setArchiveError(null);
+                  setArchiveOpen(true);
+                }}
+              >
+                {project.status === 'active' ? '归档 Project' : '恢复为活跃 Project'}
+              </Button>
+            )}
           </>
         )}
       />
@@ -344,7 +422,23 @@ export default function ProjectDetailPage({ api = tauriApi }: ProjectDetailPageP
           <time dateTime={isoDateTime(project.createdAt)}>{localTimestamp(project.createdAt)}</time>
         </span>
       </div>
-      {project.status === 'archived' && (
+      {isAlias ? (
+        <div className="project-alias-banner" role="note">
+          <StatusBadge tone="attention">归档别名</StatusBadge>
+          <p>
+            此 Project 已合并至「{aliasTargetName}」；它作为归档别名保留，关联与当前工作项已转入保留者，历史归因仍保留。
+          </p>
+          {aliasRoot !== null ? (
+            <Link className="project-alias-keeper-link" to={`/projects/${aliasRoot.id}`}>
+              前往保留者「{aliasRoot.name}」
+            </Link>
+          ) : (
+            <span className="project-alias-fallback">
+              无法解析保留者链接（合并指向：{project.mergedIntoProjectId}）
+            </span>
+          )}
+        </div>
+      ) : project.status === 'archived' && (
         <p className="project-archived-note" role="note">
           此 Project 已归档：默认列表隐藏，路径、观察与历史仍完整保留。可在上方恢复为活跃。
         </p>
@@ -393,6 +487,23 @@ export default function ProjectDetailPage({ api = tauriApi }: ProjectDetailPageP
       </p>
 
       <ProjectRepoAssociations project={project} api={api} onProjectUpdated={setProject} />
+
+      <ProjectActivityHistory project={project} api={api} refreshKey={historyReload} />
+
+      <MergeProjectModal
+        project={project}
+        open={mergeOpen && isActiveRoot}
+        api={api}
+        onClose={() => setMergeOpen(false)}
+        onMerged={handleMerged}
+      />
+      <SplitProjectModal
+        project={project}
+        open={splitOpen && isActiveRoot}
+        api={api}
+        onClose={() => setSplitOpen(false)}
+        onSplit={handleSplit}
+      />
 
       <ArchiveProjectModal
         project={project}

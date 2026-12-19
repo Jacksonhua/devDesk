@@ -18,6 +18,7 @@ import {
   isoDateTime,
   localTimestamp,
 } from './projectFormat';
+import { resolveProjectAlias } from './projectAlias';
 
 interface ProjectsPageProps {
   api?: DesktopApi;
@@ -108,8 +109,18 @@ function CandidateCard({
   );
 }
 
-function ConfirmedProjectCard({ project }: { project: Project }) {
+function ConfirmedProjectCard({
+  project,
+  projects,
+}: {
+  project: Project;
+  projects: readonly Project[];
+}) {
   const archived = project.status === 'archived';
+  const alias = project.mergedIntoProjectId !== null;
+  const aliasResolution = alias ? resolveProjectAlias(projects, project.id) : null;
+  const aliasRootName =
+    aliasResolution?.state === 'resolved' ? aliasResolution.root.name : null;
   return (
     <div className="project-card project-confirmed-card">
       <header className="project-card-head">
@@ -121,10 +132,17 @@ function ConfirmedProjectCard({ project }: { project: Project }) {
             </Link>
           </h3>
         </div>
-        <StatusBadge tone={archived ? 'neutral' : 'success'}>
-          {archived ? '已归档' : '已确认'}
+        <StatusBadge tone={alias ? 'attention' : archived ? 'neutral' : 'success'}>
+          {alias ? '归档别名' : archived ? '已归档' : '已确认'}
         </StatusBadge>
       </header>
+      {alias && (
+        <p className="project-alias-summary">
+          {aliasRootName !== null
+            ? `已合并至「${aliasRootName}」`
+            : '已合并的归档别名'}
+        </p>
+      )}
       {project.paths.map((path) => (
         <div className="project-path-summary" key={path.id}>
           <code className="project-root">{path.rootPath}</code>
@@ -158,7 +176,9 @@ function ConfirmedProjectCard({ project }: { project: Project }) {
       ))}
       <footer className="project-card-footer">
         <span className="project-card-note">
-          {archived && '已归档项目默认隐藏；打开详情可恢复。 '}
+          {alias
+            ? '此 Project 作为归档别名保留；原始历史归因仍保留。 '
+            : archived && '已归档项目默认隐藏；打开详情可恢复。 '}
           已确认于{' '}
           <time dateTime={isoDateTime(project.createdAt)}>{localTimestamp(project.createdAt)}</time>
         </span>
@@ -511,7 +531,7 @@ export default function ProjectsPage({ api = tauriApi }: ProjectsPageProps) {
           <ul className="project-list">
             {visibleProjects.map((project) => (
               <li key={project.id} className="project-list-item">
-                <ConfirmedProjectCard project={project} />
+                <ConfirmedProjectCard project={project} projects={projects} />
               </li>
             ))}
           </ul>
