@@ -4,9 +4,10 @@ title: 从本地 remote 证据确认 ProjectRepo 关联
 milestone: M1
 type: AFK
 label: ready-for-agent
-status: in_progress
+status: done
 blocked_by: [3]
 started_at: 2026-12-19T05:17:03.471Z
+completed_at: 2026-12-19T06:10:39.960Z
 ---
 
 # 0005 — 从本地 remote 证据确认 ProjectRepo 关联
