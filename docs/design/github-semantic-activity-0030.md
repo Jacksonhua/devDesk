@@ -4,7 +4,7 @@
 
 ## 1. 数据模型：迁移 `0013_github_activity_baselines.sql`
 
-只新增一张表，不改 `activity_events` 结构（沿用 0006 的 `dedupe_key` 唯一索引与既有来源／时间字段）：
+只新增一张表，不改 `activity_events` 结构（沿用 0007 的 `dedupe_key` 唯一索引与既有来源／时间字段）：
 
 ```sql
 CREATE TABLE github_pull_request_baselines (
@@ -53,7 +53,7 @@ CREATE TABLE github_pull_request_baselines (
 
 1. **只读预取阶段**：按仓库读取 `github_pull_request_baselines`（仅 PR）与既有快照记录（按 repository 过滤）。每次 200 页的 item 在写入计划前用旧记录＋基线推导事件；304／失败／限流／401／分页上限不推导。每批每个外部对象最多推导一次（防止异常重复项），dedupe_key 用集合去重。
 2. **原有唯一事务**：在 `insert_sync_in` 后（快照 upsert／304 确认／page state／missing 标记／prune 等既有写入任一顺序）调用 `insert_events_in(&mut transaction, &planned_events, now)`；PR 每个 `completed`（完整成功枚举）仓库再 `record_pull_request_baseline_in(..., now)`。事件写入、基线更新与快照／SyncRecord／coverage／健康一并提交或回滚；任何 insert 失败都通过 `?` 回滚整批。旧行未变化时不会计划事件；304 从不推导。
-3. 部分页成功（PARTIAL）：只有成功 200 页里已证实的变化产生事件，与其快照一同提交；失败页／未覆盖对象没有事件；不完整仓库不更新基线。后续完整成功才推进基线。全部失败／401：不产生事件、不更新基线。missing/不可访问/移出选择不产生事件，也不删除旧活动历史。PR 同步只写 PR 三种事件，Issue 同步只写 ISSUE_UPDATED；仓库同步（0026）不写 activity_events。
+3. 部分页成功（PARTIAL）：只有成功 200 页里已证实的变化产生事件，与其快照一同提交；失败页／未覆盖对象没有事件；不完整仓库不更新基线。后续完整成功才推进基线。整批失败或无成功页的 401 不产生事件；中途 401 时先前成功 200 页的已证实变化随批提交，但当前尚未完整枚举的仓库不更新基线。missing/不可访问/移出选择不产生事件，也不删除旧活动历史。PR 同步只写 PR 三种事件，Issue 同步只写 ISSUE_UPDATED；仓库同步（0026）不写 activity_events。
 
 `insert_events_in` 写入 `activity_events`：`source_type='GITHUB'`、`project_id=NULL`、`is_backfilled=0`、`collected_at=now`、`occurred_at` 按规则、`time_source` 按规则、`dedupe_key`、`payload_json`、`description`。活动事件不改变 PR/Issue 的视图 DTO、SyncResult、coverage 计数或 Source 鲜度。ActivityRepository 原默认可见性（GITHUB 始终可见）与排序（已知发生时间优先、`occurred_at DESC`、`collected_at DESC`、`id ASC`，未知发生时间在后）直接复用，无需改动查询。
 
@@ -71,6 +71,6 @@ CREATE TABLE github_pull_request_baselines (
 
 ## 5. 测试与边界
 
-- 后端：`github_activity.rs` 纯函数矩阵单测 + `tests/github_pull_requests.rs` / `tests/github_issues.rs` 中新集成场景（复用既有 Harness）：首次导入不产生事件（历史 PR/Issue 只建基线）、重复同步／304 不重复；基线后新 PR 产生 `GITHUB_PR_OPENED`（occurred_at=created_at，仅 c>b）；OPEN→MERGED 只产生一条 `GITHUB_PR_MERGED`（occurred_at=merged_at，time_source 正确，不用 updated_at）；标题／草稿变化产生 `GITHUB_PR_UPDATED` occurred_at NULL、time_source NULL；只改 updated_at 不产生事件；纯 OPEN→CLOSED 且 closed_at 有值的 PR／Issue 用 closed_at + 对应 time_source；重开／同时标题变化为 NULL；合并与标题同时变化产生 MERGED + UPDATED 两条且时间语义不混；Issue 首次发觉不产生，标题／状态变化产生一条 `GITHUB_ISSUE_UPDATED`；多步只见最终只记录已证实最终变化；部分页成功只提交成功页事件且不推进基线，后续完整成功推进基线；事件写入／基线失败使整批回滚（非空证），重试成功且不重复；缺失／404／失败／401 不产生事件不删历史；only GITHUB 事件/现有 ActivityRepository 可读并按既有排序；迁移 version 12 与 `github_pull_request_baselines` 表清单断言。既有 0028／0029 测试中因新规则合法的活动断言按实际事件更新（如 First→Second 标题变化现在产生 UPDATED），其余仍断言 0，不删除有意义的断言。
+- 后端：`github_activity.rs` 纯函数矩阵单测 + `tests/github_pull_requests.rs` / `tests/github_issues.rs` 中新集成场景（复用既有 Harness）：首次导入不产生事件（历史 PR/Issue 只建基线）、重复同步／304 不重复；基线后新 PR 产生 `GITHUB_PR_OPENED`（occurred_at=created_at，仅 c>b）；OPEN→MERGED 只产生一条 `GITHUB_PR_MERGED`（occurred_at=merged_at，time_source 正确，不用 updated_at）；标题／草稿变化产生 `GITHUB_PR_UPDATED` occurred_at NULL、time_source NULL；只改 updated_at 不产生事件；纯 OPEN→CLOSED 且 closed_at 有值的 PR／Issue 用 closed_at + 对应 time_source；重开／同时标题变化为 NULL；合并与标题同时变化产生 MERGED + UPDATED 两条且时间语义不混；Issue 首次发觉不产生，标题／状态变化产生一条 `GITHUB_ISSUE_UPDATED`；多步只见最终只记录已证实最终变化；部分页成功只提交成功页事件且不推进基线，后续完整成功推进基线；事件写入／基线失败使整批回滚（非空证），重试成功且不重复；失败页／缺失／404 不产生事件不删历史；only GITHUB 事件/现有 ActivityRepository 可读并按既有排序；迁移 version 13 与 `github_pull_request_baselines` 表清单断言。既有 0028／0029 测试中因新规则合法的活动断言按实际事件更新（如 First→Second 标题变化现在产生 UPDATED），其余仍断言 0，不删除有意义的断言。
 - 前端 `Activity.test.tsx`（或新增 GitHub 场景测试）：已知 occurredAt 的 GITHUB 事件在 Today 列表并使用 occurredAt／collectedAt 分列展示、raw eventType、来源 GitHub、time_source raw＋中文后缀；`GITHUB_PR_UPDATED` occurredAt=NULL 只在“仅检测到”区、不进入 Today，有“发生时间未知 · 仅检测到”徽章与 collectedAt 检测到时间；`GITHUB_ISSUE_UPDATED` 使用 `github_issue_closed_at` 后缀；与 TASK 混合排序不回归；既有 Activity 测试全通过。
 - **不做**：GitHub 网络额外请求或写入；不引入事件历史 API；不生成 Review／Branch／Commit 事件（0010 负责 Git）；不修改 TaskLink（0031）、Overview、Needs Attention、通知；不删除或重写已有 ActivityEvent；不把 missing/404 当删除证明；不把 `updated_at` 当发生时间；不把未观察的中间状态拼成事件。首次基线后新 Issue 不产生 OPENED（无此类型，不把 ISSUE_UPDATED 冒充创建）。完整时间语义与边界以本文件和实现为准。

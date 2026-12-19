@@ -2550,8 +2550,8 @@ async fn same_pr_number_in_two_repositories_is_not_collapsed_and_pr_not_issue() 
         .unwrap();
     assert_eq!(got.repository_full_name, "new-org/renamed-alpha");
 
-    // The schema keeps PRs separate from Issues: the Issue tables exist after
-    // 0029, but a PR sync writes no Issue row and no ActivityEvent.
+    // This rename-only scenario changes no visible PR state or title, so it
+    // must not create an ActivityEvent; PRs also stay separate from Issues.
     assert_eq!(count(&h, "activity_events").await, 0);
     assert_eq!(count(&h, "github_issues").await, 0);
     assert_eq!(count(&h, "github_issue_pages").await, 0);

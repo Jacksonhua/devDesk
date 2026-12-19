@@ -2703,7 +2703,8 @@ async fn same_issue_number_in_two_repositories_is_not_collapsed() {
     assert_eq!(got.repository_full_name, "new-org/renamed-alpha");
 
     // PR rows and PR page cursors are byte-for-byte unchanged by Issue sync
-    // (count and every field); Issue sync writes no ActivityEvent either.
+    // (count and every field); this unchanged first-import scenario emits no
+    // ActivityEvent either.
     assert_eq!(count(&h, "activity_events").await, 0);
     assert_eq!(count(&h, "github_issues").await, 2);
     assert_eq!(count(&h, "github_issue_pages").await, 2);
