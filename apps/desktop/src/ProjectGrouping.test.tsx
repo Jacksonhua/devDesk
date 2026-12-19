@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useNavigate } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 
 import { ApplicationRoutes } from './App';
@@ -130,6 +130,30 @@ function renderAt(path: string, api: DesktopApi) {
   render(
     <MemoryRouter initialEntries={[path]}>
       <ApplicationRoutes api={api} />
+    </MemoryRouter>,
+  );
+  return api;
+}
+
+function RouteJumpButton({ to, label }: { to: string; label: string }) {
+  const navigate = useNavigate();
+  return (
+    <button type="button" onClick={() => { navigate(to); }}>
+      {label}
+    </button>
+  );
+}
+
+function renderWithRouteJump(
+  path: string,
+  api: DesktopApi,
+  jumpTo: string,
+  label: string,
+) {
+  render(
+    <MemoryRouter initialEntries={[path]}>
+      <ApplicationRoutes api={api} />
+      <RouteJumpButton to={jumpTo} label={label} />
     </MemoryRouter>,
   );
   return api;
@@ -365,6 +389,54 @@ describe('Project merge', () => {
     expect(mergeProjects).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(mergeProjects).toHaveBeenCalledTimes(1));
   });
+
+  it('ignores a pending merge that resolves after another Project has loaded', async () => {
+    const projectA = makeProject('A', { id: 'project-a' });
+    const projectB = makeProject('B', {
+      id: 'project-b',
+      paths: [makePath('b-path', 'C:\\work\\b')],
+    });
+    const keeper = makeProject('keeper', { id: 'project-keeper' });
+    const pending = deferred<ProjectMergeOutcome>();
+    const mergeProjects = vi.fn().mockReturnValue(pending.promise);
+    const api = makeApi({
+      getProject: vi.fn(async (id: string) => (id === projectB.id ? projectB : projectA)),
+      listProjects: vi.fn().mockResolvedValue([projectA, projectB, keeper]),
+      mergeProjects,
+    });
+    renderWithRouteJump('/projects/project-a', api, '/projects/project-b', '去 B');
+    await screen.findByRole('heading', { level: 1, name: 'A' });
+
+    fireEvent.click(screen.getByRole('button', { name: '合并 Project…' }));
+    const dialog = await screen.findByRole('dialog', { name: '合并 Project「A」' });
+    const select = await within(dialog).findByLabelText('保留者 Project');
+    fireEvent.change(select, { target: { value: keeper.id } });
+    fireEvent.click(within(dialog).getByRole('button', { name: '确认合并' }));
+    expect(mergeProjects).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: '去 B' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'B' })).toBeTruthy();
+    expect(screen.getByText('C:\\work\\b')).toBeTruthy();
+
+    await act(async () => {
+      pending.resolve({
+        source: { ...projectA, status: 'archived', mergedIntoProjectId: keeper.id },
+        keeper,
+        movedPaths: 0,
+        deduplicatedPaths: 0,
+        movedRepos: 0,
+        deduplicatedRepos: 0,
+        movedTasks: 0,
+      });
+    });
+
+    expect(screen.getByRole('heading', { level: 1, name: 'B' })).toBeTruthy();
+    expect(screen.getByText('C:\\work\\b')).toBeTruthy();
+    expect(screen.queryByRole('heading', { level: 1, name: 'A' })).toBeNull();
+    expect(screen.queryByText(/此 Project 已合并至/)).toBeNull();
+    expect(screen.queryByText(/已合并到「keeper」/)).toBeNull();
+    expect(mergeProjects).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('Project split', () => {
@@ -539,6 +611,55 @@ describe('Project split', () => {
     expect(splitProject).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    ['still points at the source', true],
+    ['returns archived', false],
+  ])(
+    'does not claim alias restoration when the returned alias target %s',
+    async (_label, stillPointsAtSource) => {
+      const sourcePath = makePath('path-move', 'C:\\work\\move');
+      const source = makeProject('source', {
+        id: 'project-source',
+        paths: [sourcePath],
+      });
+      const oldAlias = makeProject('old alias', {
+        id: 'project-old',
+        status: 'archived',
+        mergedIntoProjectId: source.id,
+      });
+      const returnedTarget = stillPointsAtSource
+        ? { ...oldAlias, status: 'active' as const, mergedIntoProjectId: source.id }
+        : { ...oldAlias, status: 'archived' as const, mergedIntoProjectId: null };
+      const splitProject = vi.fn().mockResolvedValue({
+        source: { ...source, paths: [] },
+        target: returnedTarget,
+        movedPaths: 1,
+        movedRepos: 0,
+        movedTasks: 0,
+      } satisfies ProjectSplitOutcome);
+      const api = makeApi({
+        getProject: vi.fn().mockResolvedValue(source),
+        listProjects: vi.fn().mockResolvedValue([source, oldAlias]),
+        splitProject,
+      });
+      renderAt('/projects/project-source', api);
+      await screen.findByRole('heading', { level: 1, name: 'source' });
+
+      fireEvent.click(screen.getByRole('button', { name: '拆分…' }));
+      const dialog = await screen.findByRole('dialog', { name: '拆分 Project「source」' });
+      const select = (await within(dialog).findByLabelText('目标 Project')) as HTMLSelectElement;
+      fireEvent.change(select, { target: { value: oldAlias.id } });
+      fireEvent.click(fieldCheckbox(dialog, 'C:\\work\\move'));
+      fireEvent.click(within(dialog).getByRole('button', { name: '确认拆分' }));
+
+      expect(
+        await screen.findByText('已移动 1 个路径、0 个仓库关联、0 个 Task 到「old alias」。'),
+      ).toBeTruthy();
+      expect(screen.queryByText(/别名已恢复为活跃 Project/)).toBeNull();
+      expect(splitProject).toHaveBeenCalledTimes(1);
+    },
+  );
+
   it('cancels without writing, resets on reopen and keeps selections on a backend conflict', async () => {
     const pathOne = makePath('path-one', 'C:\\work\\one');
     const pathTwo = makePath('path-two', 'C:\\work\\two');
@@ -593,6 +714,53 @@ describe('Project split', () => {
 
     fireEvent.click(within(dialog).getByRole('button', { name: '取消' }));
     expect(screen.queryByRole('dialog')).toBeNull();
+    expect(splitProject).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores a pending split that resolves after another Project has loaded', async () => {
+    const pathA = makePath('a-path', 'C:\\work\\a');
+    const projectA = makeProject('A', { id: 'project-a', paths: [pathA] });
+    const projectB = makeProject('B', {
+      id: 'project-b',
+      paths: [makePath('b-path', 'C:\\work\\b')],
+    });
+    const target = makeProject('target', { id: 'project-target' });
+    const pending = deferred<ProjectSplitOutcome>();
+    const splitProject = vi.fn().mockReturnValue(pending.promise);
+    const api = makeApi({
+      getProject: vi.fn(async (id: string) => (id === projectB.id ? projectB : projectA)),
+      listProjects: vi.fn().mockResolvedValue([projectA, projectB, target]),
+      splitProject,
+    });
+    renderWithRouteJump('/projects/project-a', api, '/projects/project-b', '去 B');
+    await screen.findByRole('heading', { level: 1, name: 'A' });
+
+    fireEvent.click(screen.getByRole('button', { name: '拆分…' }));
+    const dialog = await screen.findByRole('dialog', { name: '拆分 Project「A」' });
+    const select = (await within(dialog).findByLabelText('目标 Project')) as HTMLSelectElement;
+    fireEvent.change(select, { target: { value: target.id } });
+    fireEvent.click(fieldCheckbox(dialog, 'C:\\work\\a'));
+    fireEvent.click(within(dialog).getByRole('button', { name: '确认拆分' }));
+    expect(splitProject).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: '去 B' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'B' })).toBeTruthy();
+    expect(screen.getByText('C:\\work\\b')).toBeTruthy();
+
+    await act(async () => {
+      pending.resolve({
+        source: { ...projectA, paths: [] },
+        target: { ...target, paths: [pathA] },
+        movedPaths: 1,
+        movedRepos: 0,
+        movedTasks: 0,
+      });
+    });
+
+    expect(screen.getByRole('heading', { level: 1, name: 'B' })).toBeTruthy();
+    expect(screen.getByText('C:\\work\\b')).toBeTruthy();
+    expect(screen.queryByRole('heading', { level: 1, name: 'A' })).toBeNull();
+    expect(screen.queryByText(/已移动 1 个路径/)).toBeNull();
     expect(splitProject).toHaveBeenCalledTimes(1);
   });
 });

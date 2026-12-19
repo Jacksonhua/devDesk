@@ -178,6 +178,10 @@ export default function ProjectDetailPage({ api = tauriApi }: ProjectDetailPageP
   const [historyReload, setHistoryReload] = useState(0);
   const [aliasProjects, setAliasProjects] = useState<Project[]>([]);
   const requestRef = useRef(0);
+  const activeRouteProjectIdRef = useRef(projectId);
+  activeRouteProjectIdRef.current = projectId;
+  const displayedProjectIdRef = useRef<string | null>(null);
+  displayedProjectIdRef.current = project?.id ?? null;
 
   async function loadProject() {
     const request = ++requestRef.current;
@@ -329,6 +333,14 @@ export default function ProjectDetailPage({ api = tauriApi }: ProjectDetailPageP
   }
 
   function handleMerged(outcome: ProjectMergeOutcome) {
+    // Defense in depth against a stale modal callback: only the currently routed and loaded
+    // Project may accept a grouping outcome.
+    if (
+      outcome.source.id !== activeRouteProjectIdRef.current ||
+      displayedProjectIdRef.current !== outcome.source.id
+    ) {
+      return;
+    }
     setAliasProjects((current) => [
       outcome.source,
       outcome.keeper,
@@ -348,6 +360,12 @@ export default function ProjectDetailPage({ api = tauriApi }: ProjectDetailPageP
   }
 
   function handleSplit(outcome: ProjectSplitOutcome, restoredAlias: boolean) {
+    if (
+      outcome.source.id !== activeRouteProjectIdRef.current ||
+      displayedProjectIdRef.current !== outcome.source.id
+    ) {
+      return;
+    }
     setProject(outcome.source);
     setSplitOpen(false);
     setNotice(

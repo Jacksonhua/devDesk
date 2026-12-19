@@ -83,8 +83,19 @@ export function MergeProjectModal({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const submitting = useRef(false);
+  const submitToken = useRef(0);
+  const mounted = useRef(true);
 
   useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      submitToken.current += 1;
+    };
+  }, []);
+
+  useEffect(() => {
+    submitToken.current += 1;
     setKeeperId('');
     setData({ projects: [], tasks: [] });
     setLoaded(false);
@@ -141,17 +152,22 @@ export function MergeProjectModal({
 
   async function submit() {
     if (submitting.current || pending || !loaded || loadError !== null || keeper === null) return;
+    const token = ++submitToken.current;
     submitting.current = true;
     setPending(true);
     setError(null);
     try {
       const outcome = await api.mergeProjects(project.id, keeper.id);
+      if (!mounted.current || token !== submitToken.current) return;
       onMerged(outcome);
     } catch (submitError) {
+      if (!mounted.current || token !== submitToken.current) return;
       setError(errorMessage(submitError));
     } finally {
-      submitting.current = false;
-      setPending(false);
+      if (mounted.current && token === submitToken.current) {
+        submitting.current = false;
+        setPending(false);
+      }
     }
   }
 
@@ -208,6 +224,9 @@ export function MergeProjectModal({
           </p>
           <p className="project-grouping-note" role="note">
             已有 Activity 历史保留原始 Project 归因；合并后可从保留者的活动历史中查看全部记录，不会把旧历史改写为保留者的记录。
+          </p>
+          <p className="project-modal-note">
+            路径去重提示仅基于保留者当前活跃关联；保留者已移除的历史路径也可能使后端去重，最终以后端结果为准。
           </p>
 
           <section className="project-grouping-section" aria-labelledby="merge-paths-title">
@@ -329,8 +348,19 @@ export function SplitProjectModal({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const submitting = useRef(false);
+  const submitToken = useRef(0);
+  const mounted = useRef(true);
 
   useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      submitToken.current += 1;
+    };
+  }, []);
+
+  useEffect(() => {
+    submitToken.current += 1;
     setTargetId('');
     setSelectedPaths(new Set());
     setSelectedRepos(new Set());
@@ -428,6 +458,7 @@ export function SplitProjectModal({
     ) {
       return;
     }
+    const token = ++submitToken.current;
     submitting.current = true;
     setPending(true);
     setError(null);
@@ -438,12 +469,20 @@ export function SplitProjectModal({
         repoIds,
         taskIds,
       });
-      onSplit(outcome, targetWasAlias);
+      if (!mounted.current || token !== submitToken.current) return;
+      const restoredAlias =
+        targetWasAlias &&
+        outcome.target.status === 'active' &&
+        outcome.target.mergedIntoProjectId === null;
+      onSplit(outcome, restoredAlias);
     } catch (submitError) {
+      if (!mounted.current || token !== submitToken.current) return;
       setError(errorMessage(submitError));
     } finally {
-      submitting.current = false;
-      setPending(false);
+      if (mounted.current && token === submitToken.current) {
+        submitting.current = false;
+        setPending(false);
+      }
     }
   }
 
