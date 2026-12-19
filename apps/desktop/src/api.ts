@@ -162,6 +162,56 @@ export interface Project {
   createdAt: number;
   updatedAt: number;
   paths: ProjectPath[];
+  /** Active user-confirmed ProjectRepo associations (never created by observation). */
+  repos: ProjectRepo[];
+  /** Candidate suggestions derived on read from local Git snapshot remotes. */
+  repoCandidates: ProjectRepoCandidate[];
+}
+
+/** How a normalized remote locator was classified for candidate grouping only. */
+export type RemoteLocatorKind = 'network' | 'local' | 'generic';
+
+/**
+ * A user-confirmed ProjectRepo association. `id` is the association identity; `repoUrl` /
+ * `normalizedRepoUrl` are user-confirmed locator metadata (display + per-Project dedupe),
+ * never a stable external-repository identity. This slice has no external provider link.
+ */
+export interface ProjectRepo {
+  id: string;
+  projectId: string;
+  provider: string;
+  externalRepoId: string | null;
+  repoUrl: string;
+  normalizedRepoUrl: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+/** One observed remote occurrence backing a candidate (local Git snapshot evidence only). */
+export interface RepoEvidence {
+  projectPathId: string;
+  rootPath: string;
+  remoteName: string;
+  observedUrl: string;
+  redacted: boolean;
+  observedAt: number;
+  /** False means "last successful observation; path currently unavailable" (stale). */
+  pathAvailable: boolean;
+}
+
+export interface ProjectRepoCandidate {
+  normalizedLocator: string;
+  locatorKind: RemoteLocatorKind;
+  evidence: RepoEvidence[];
+  confirmed: boolean;
+}
+
+/** Result of explicitly confirming one ProjectRepo candidate. */
+export interface ConfirmProjectRepoResult {
+  project: Project;
+  repo: ProjectRepo;
+  /** False when the identical active association already existed (no duplicate was made). */
+  created: boolean;
 }
 
 /** Result of explicitly adding or sharing a root on an existing Project. */
@@ -200,6 +250,12 @@ export interface DesktopApi {
   shareProjectPath(pathId: string, targetProjectId: string): Promise<AddProjectPathResult>;
   /** Non-destructively removes one ProjectPath association from a Project. */
   removeProjectPath(projectId: string, pathId: string): Promise<Project>;
+  /** Explicitly confirms one observed remote candidate as a ProjectRepo (no remote access). */
+  confirmProjectRepo(projectId: string, locator: string): Promise<ConfirmProjectRepoResult>;
+  /** Corrects the confirmed locator of one ProjectRepo in place; keeps the row id. */
+  updateProjectRepo(projectId: string, repoId: string, locator: string): Promise<Project>;
+  /** Non-destructively unlinks one ProjectRepo association (never deletes other data). */
+  removeProjectRepo(projectId: string, repoId: string): Promise<Project>;
 }
 
 export const tauriApi: DesktopApi = {
@@ -232,6 +288,12 @@ export const tauriApi: DesktopApi = {
     invoke<AddProjectPathResult>('share_project_path', { pathId, targetProjectId }),
   removeProjectPath: (projectId: string, pathId: string) =>
     invoke<Project>('remove_project_path', { projectId, pathId }),
+  confirmProjectRepo: (projectId: string, locator: string) =>
+    invoke<ConfirmProjectRepoResult>('confirm_project_repo', { projectId, locator }),
+  updateProjectRepo: (projectId: string, repoId: string, locator: string) =>
+    invoke<Project>('update_project_repo', { projectId, repoId, locator }),
+  removeProjectRepo: (projectId: string, repoId: string) =>
+    invoke<Project>('remove_project_repo', { projectId, repoId }),
 };
 
 export function isApiError(error: unknown): error is ApiError {

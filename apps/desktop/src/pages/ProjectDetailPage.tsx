@@ -19,6 +19,7 @@ import {
   RemovePathModal,
   SharePathModal,
 } from './ProjectLifecycleModals';
+import { ProjectRepoAssociations } from './ProjectRepoSection';
 
 interface ProjectDetailPageProps {
   api?: DesktopApi;
@@ -122,8 +123,8 @@ function ProjectPathDetail({ path, onRemove }: { path: ProjectPath; onRemove: ()
             <h3>观察到的 Git remotes</h3>
             <RemotesValue remotes={path.snapshot.remotes} />
             <p className="project-boundary-note">
-              remote URL 只是本地观察证据；本版本不会据此创建 ProjectRepo 关联，也不会连接或同步
-              GitHub。
+              remote URL 只是本地观察证据；不会自动创建 ProjectRepo 关联，也不会连接或同步
+              GitHub。可在本页下方显式确认 remote 候选。
             </p>
           </div>
         </>
@@ -390,6 +391,8 @@ export default function ProjectDetailPage({ api = tauriApi }: ProjectDetailPageP
         Git 字段来自本机 Git 的只读命令；非 Git 根只验证目录可访问性，不读取也不编造 Git
         数据。无法读取时只显示原因，不会用猜测覆盖上一次成功观察。DevDesk 不会修改你的仓库。
       </p>
+
+      <ProjectRepoAssociations project={project} api={api} onProjectUpdated={setProject} />
 
       <ArchiveProjectModal
         project={project}
