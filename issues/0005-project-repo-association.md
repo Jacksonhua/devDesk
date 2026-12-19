@@ -23,7 +23,7 @@ started_at: 2026-12-19T05:17:03.471Z
 - [x] 无 remote 或 remote 不可访问时能保持无关联，不报伪造关联；失败不删除现有 ProjectRepo。
 - [x] 解除关联只删内部关联，不删除 Project、历史 Activity 或其他 Project 的关联。
 - [x] 界面明确标注尚未远程同步；不加入 GitHub API 或其他远程读取。
-- [ ] 测试覆盖多 remote、不同 URL 形式、重复确认、解除与复杂子模块场景；不将普通文件夹猜测为远程仓库。
+- [x] 测试覆盖多 remote、不同 URL 形式、重复确认、解除与复杂子模块场景；不将普通文件夹猜测为远程仓库。
 
 ## Blocked by
 
