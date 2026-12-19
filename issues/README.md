@@ -1,6 +1,6 @@
 # DevDesk V1 本地工单
 
-本文件由任务看板从 issues/*.md 生成。共 5 个里程碑、38 个任务；已完成 10／进行中 1／待开始 27。初始 V1 范围为 35 项，0036 是本地任务看板工作流。状态由 pnpm board／pnpm board:build 维护，不要手工改这张表。
+本文件由任务看板从 issues/*.md 生成。共 5 个里程碑、38 个任务；已完成 10／进行中 2／待开始 26。初始 V1 范围为 35 项，0036 是本地任务看板工作流。状态由 pnpm board／pnpm board:build 维护，不要手工改这张表。
 
 范围以 [V1 基线决定](../README.md) 为准，术语以 [GLOSSARY](../GLOSSARY.md) 为准，阶段目标以 [开发计划](../DevDesk_Documentation/development/DEVELOPMENT_PLAN.md) 为准。
 
@@ -49,7 +49,7 @@
 | 0021 | [OpenCode Adapter](0021-opencode-adapter.md) | M2 | AFK | open | 0017, 0018, 0019 |
 | 0022 | [Claude Code Adapter](0022-claude-code-adapter.md) | M2 | AFK | open | 0021 |
 | 0023 | [GitHub App 最小只读权限与测试仓库前置](0023-github-app-readonly-prerequisites.md) | M3 | HITL | done | 无 |
-| 0024 | [GitHub device flow、令牌刷新与撤销](0024-github-device-flow-token-lifecycle.md) | M3 | AFK | open | 0011, 0023 |
+| 0024 | [GitHub device flow、令牌刷新与撤销](0024-github-device-flow-token-lifecycle.md) | M3 | AFK | in_progress | 0011, 0023 |
 | 0025 | [由用户选择要同步的 GitHub 仓库](0025-select-github-sync-repositories.md) | M3 | AFK | open | 0024 |
 | 0026 | [GitHubRepo 基础同步与稳定身份](0026-github-repo-sync.md) | M3 | AFK | open | 0025 |
 | 0027 | [ProjectRepo 与 GitHubRepo 匹配和确认](0027-project-repo-github-repo-matching.md) | M3 | AFK | open | 0005, 0026 |

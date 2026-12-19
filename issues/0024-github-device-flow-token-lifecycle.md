@@ -4,8 +4,9 @@ title: GitHub device flow、令牌刷新与撤销
 milestone: M3
 type: AFK
 label: ready-for-agent
-status: open
+status: in_progress
 blocked_by: [11, 23]
+started_at: 2026-12-19T06:33:15.820Z
 ---
 
 # 0024 — GitHub device flow、令牌刷新与撤销
