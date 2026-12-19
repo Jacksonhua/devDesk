@@ -3458,15 +3458,15 @@ async fn migration_0010_adds_github_pull_request_tables_and_current_schema_versi
     let app_data = tempdir().unwrap();
     let database = initialize_database(app_data.path()).await.unwrap();
     let health = inspect_health(&database).await.unwrap();
-    assert_eq!(health.migration_version, 11);
-    assert_eq!(health.migrations.len(), 11);
+    assert_eq!(health.migration_version, 12);
+    assert_eq!(health.migrations.len(), 12);
     assert_eq!(
         health
             .migrations
             .iter()
             .map(|migration| migration.version)
             .collect::<Vec<_>>(),
-        vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+        vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     );
     assert!(health.migrations.iter().all(|migration| migration.success));
     assert_eq!(health.migrations[9].version, 10);

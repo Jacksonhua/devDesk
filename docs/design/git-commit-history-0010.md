@@ -8,7 +8,7 @@
 
 - 只读本地 Git collector（`src-tauri/src/git_commit_history.rs`）：只读 `for-each-ref` 与 `log`，解析 `%H`、`%ct`、`%s`，标准化成最多 200 条的初始回填或增量新提交列表；不写数据库、不依赖 UI。
 - 持久化 repository（`src-tauri/src/git_commit_repository.rs`）与应用编排（`sources::record_git_path_refresh`）：每个 ProjectPath 的游标、固定基线排除 tips、`GIT_COMMIT_CREATED` ActivityEvent、Source SyncRecord 与 coverage 在同一个短 `BEGIN IMMEDIATE` 事务提交或回滚。
-- 新加法 migration `0011_git_commit_history.sql`（SQLx version 11），现有 migration 均未修改。
+- 新加法 migration `0012_git_commit_history.sql`（SQLx version 12），现有 migration 均未修改。合并期间并发完成的 0029 已占用 SQLx version 11（`0011_github_issues.sql`），因此 0010 的迁移在集成时从 0011 顺延为 0012，GitHub Issue 迁移与表保持不变。
 - 现有 Git Source 手动手动刷新（`refresh_source("git")`）、Project 手动刷新（`refresh_project`）与扫描中已验证的 Git ProjectPath（`scan_directory`）都经由同一个 `record_git_path_refresh` 界面进入提交历史采集；没有新增 Tauri command、`DesktopApi` 方法、后台调度器或网络调用。
 - Activity UI 的聚焦映射：`GIT` + `GIT_COMMIT_CREATED` 显示已存储的提交主题与校验后完整 OID 的前 8 位；沿用现有 `is_backfilled`“历史回填”徽标、说明、独立的 committer 发生时间与确认时间、本地日期桶与只读页面。
 
@@ -38,7 +38,7 @@
 
 ## 3. 持久化模型：cursor、baseline anchors、事件去重
 
-`0011_git_commit_history.sql` 只新增两张表，旧表与旧行不变：
+`0012_git_commit_history.sql` 只新增两张表，旧表与旧行不变：
 
 ```sql
 project_path_git_commit_cursors (
@@ -170,7 +170,7 @@ git ... log -z --no-show-signature --no-color --format=%H%x09%ct%x09%s --reverse
   11. 脏工作树、index、refs、remote 配置与 objects 全文件指纹前后逐字节相同；
   12. 真实 SHA-256 仓库 + 空主题／含 tab／换行／控制字节／body 主题／260 字符长主题：全 64 位 OID、安全标题、不泄露 body、committer 时间正确；
   13. 共享根到两个 Projects 各自归因事件；同一 Project 的主 worktree + linked worktree 及合并后同 Project+OID 不重复；merge 带入的提交逐条记录；
-  14. v10→v11 真实旧库升级保留 probes、Project／Path／Snapshot、Source SyncRecord／Coverage、legacy ActivityEvent，当前版本 11／11 个成功 migration，重开后仍保留且新表为空；
+  14. v10 旧库升级到最新 v12（依次应用 0029 的 v11 `0011_github_issues.sql` 与 0010 的 v12 `0012_git_commit_history.sql`）保留 probes、Project／Path／Snapshot、Source SyncRecord／Coverage、legacy ActivityEvent，当前版本 12／12 个成功 migration，重开后仍保留且 Git 历史新表为空；
   15. schema：完整表集合（仅新增两张表）、cursor／anchor 列、CHECK 拒绝非法 OID／generation／负时间、复合主键、RESTRICT FK 阻止删除路径；
   16. 分支切换到基线时已存在的 legacy 分支不导入其旧提交（anchor 排除），该分支上的新提交被发现为一次非回填事件；`reset --hard` 后重写的替代提交产生新事件一次、被替换提交事件保留，再切回 main／rewritten tip 不重复／不丢失。
   17. 基线 anchor 精确边界：256 个不同本地分支 tips 接受并产生 200 条有界回填／256 anchors；257 个 tips 的路径 fail-closed（`git-history-boundary-too-large`，无事件／无 cursor／无 anchors，coverage 未刷新且 reason 如实）；删掉一个分支回到 256 tips 后重试成功。
@@ -207,7 +207,7 @@ git ... log -z --no-show-signature --no-color --format=%H%x09%ct%x09%s --reverse
 
 新增：
 
-- `apps/desktop/src-tauri/migrations/0011_git_commit_history.sql`
+- `apps/desktop/src-tauri/migrations/0012_git_commit_history.sql`
 - `apps/desktop/src-tauri/src/git_commit_history.rs`
 - `apps/desktop/src-tauri/src/git_commit_repository.rs`
 - `apps/desktop/src-tauri/tests/git_commit_history.rs`
