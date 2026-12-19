@@ -466,13 +466,20 @@ pub async fn sync_github_repos(
     .await
 }
 
+fn github_pull_request_database_unavailable() -> ProjectError {
+    ProjectError::new(
+        "database-unavailable",
+        "本地数据库尚未就绪，无法读取或同步 GitHub Pull Request。",
+    )
+}
+
 #[tauri::command]
 pub async fn list_github_pull_requests(
     state: tauri::State<'_, AppState>,
 ) -> Result<GitHubPullRequestsView, ProjectError> {
     let database = state
         .database()
-        .map_err(|_| github_database_unavailable())?;
+        .map_err(|_| github_pull_request_database_unavailable())?;
     github_pull_request::list_github_pull_requests(&database, application::unix_time_ms()).await
 }
 
@@ -484,7 +491,7 @@ pub async fn get_github_pull_request(
 ) -> Result<GitHubPullRequestView, ProjectError> {
     let database = state
         .database()
-        .map_err(|_| github_database_unavailable())?;
+        .map_err(|_| github_pull_request_database_unavailable())?;
     github_pull_request::get_github_pull_request(
         &database,
         &repository_id,
@@ -500,7 +507,7 @@ pub async fn sync_github_pull_requests(
 ) -> Result<GitHubPullRequestSyncOutcome, ProjectError> {
     let database = state
         .database()
-        .map_err(|_| github_database_unavailable())?;
+        .map_err(|_| github_pull_request_database_unavailable())?;
     let store = OsCredentialStore::new();
     let auth_transport = HttpGitHubTransport::new()?;
     let api = HttpGitHubPullRequestApi::new()?;

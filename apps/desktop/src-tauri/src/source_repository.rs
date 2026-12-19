@@ -415,11 +415,13 @@ impl<'a> SourceRepository<'a> {
     }
 
     /// The most recent SyncRecord of `source_id` that carries at least one
-    /// coverage row whose scope key starts with `scope_prefix`. Recency follows
-    /// `started_at` then insertion order (`rowid`), the same tie-break as
-    /// `list_history`; later coverage-less records (for example an auth-only
-    /// or repo-only GitHub sync) never hide an earlier matching record. The
-    /// record's coverage is loaded in position order just like `list_history`.
+    /// coverage row whose scope key starts with `scope_prefix` (an exact
+    /// character prefix: `_`/`%` in the prefix are literal, not LIKE
+    /// wildcards). Recency follows `started_at` then insertion order (`rowid`),
+    /// the same tie-break as `list_history`; later coverage-less records (for
+    /// example an auth-only or repo-only GitHub sync) never hide an earlier
+    /// matching record. The record's coverage is loaded in position order just
+    /// like `list_history`.
     pub async fn latest_sync_for_scope_prefix(
         &self,
         source_id: &str,
@@ -432,12 +434,14 @@ impl<'a> SourceRepository<'a> {
              WHERE r.source_id = ? \
                AND EXISTS ( \
                    SELECT 1 FROM source_sync_coverage c \
-                   WHERE c.sync_id = r.id AND c.scope_key LIKE ? || '%' \
+                   WHERE c.sync_id = r.id \
+                     AND substr(c.scope_key, 1, length(?)) = ? \
                ) \
              ORDER BY r.started_at DESC, r.rowid DESC \
              LIMIT 1",
         )
         .bind(source_id)
+        .bind(scope_prefix)
         .bind(scope_prefix)
         .fetch_optional(self.pool)
         .await?;

@@ -2532,7 +2532,7 @@ async fn same_pr_number_in_two_repositories_is_not_collapsed_and_pr_not_issue() 
 }
 
 // ---------------------------------------------------------------------------
-// 12. One transaction: a coverage failure rolls everything back.
+// 12. One transaction: failures at any point roll everything back.
 // ---------------------------------------------------------------------------
 
 #[tokio::test]
@@ -2568,7 +2568,12 @@ async fn batch_transaction_rolls_back_everything_on_coverage_failure() {
     let coverage_before = github_coverage_count(&h).await;
     let pr_count_before = count(&h, "github_pull_requests").await;
 
-    // Make the second coverage insert of any PR-scope batch abort.
+    // Make the second coverage insert of any PR-scope batch abort. Because
+    // `insert_sync_in` runs before any snapshot/cursor/health write, this
+    // trigger fires before repository writes are attempted: this test proves
+    // the SyncRecord/coverage rows themselves roll back. The two following
+    // tests abort later (after page/confirmation writes) to prove the snapshot,
+    // page-state, confirmation, missing and health rollback.
     sqlx::query(
         "CREATE TRIGGER fail_second_pr_coverage \
          BEFORE INSERT ON source_sync_coverage \
@@ -2579,8 +2584,8 @@ async fn batch_transaction_rolls_back_everything_on_coverage_failure() {
     .await
     .unwrap();
 
-    // Round 2 has one 200 page (changed title, A/B membership) and one 304
-    // confirmation (C) — every kind of write the batch performs is exercised.
+    // Round 2 is a 200 page plus a 304 confirmation; the trigger aborts on the
+    // second coverage row, so this round never reaches those repository writes.
     let now2 = T0 + 20_000;
     h.api.queue(
         "acme",
@@ -2680,6 +2685,509 @@ async fn batch_transaction_rolls_back_everything_on_coverage_failure() {
     assert_eq!(states[0].last_confirmed_at, now3);
     assert_eq!(states[1].last_confirmed_at, now3);
     assert_eq!(count(&h, "github_pull_requests").await, pr_count_before);
+}
+
+#[tokio::test]
+async fn second_page_failure_rolls_back_earlier_snapshot_page_state_missing_and_health() {
+    let h = Harness::connected().await;
+    h.add_repo("1001", "acme", "alpha", T0 + 2_000).await;
+    h.add_repo("1002", "acme", "beta", T0 + 2_000).await;
+    let now1 = T0 + 10_000;
+    h.api.queue(
+        "acme",
+        "alpha",
+        ok_page(
+            vec![
+                pr("211", 1, "A one", GitHubPullRequestState::Open),
+                pr("212", 2, "B one", GitHubPullRequestState::Open),
+            ],
+            Some("a1-old"),
+            true,
+        ),
+    );
+    h.api.queue(
+        "acme",
+        "alpha",
+        ok_page(
+            vec![pr("213", 3, "C one", GitHubPullRequestState::Open)],
+            Some("a2-old"),
+            false,
+        ),
+    );
+    h.api.queue(
+        "acme",
+        "beta",
+        ok_page(
+            vec![pr("221", 1, "D one", GitHubPullRequestState::Open)],
+            Some("b1-old"),
+            false,
+        ),
+    );
+    let first = h.sync(now1, &default_policy()).await.unwrap();
+    assert_eq!(first.refreshed_pages, 3);
+    let first_sync = first.view.latest_sync.clone().unwrap();
+    let records_before = github_sync_record_count(&h).await;
+    let coverage_before = github_coverage_count(&h).await;
+
+    // Seed a non-AVAILABLE health so a committed AVAILABLE update would be visible.
+    SourceRepository::new(h.database.pool())
+        .record_health(
+            GITHUB_SOURCE_ID,
+            SourceHealthStatus::Unknown,
+            None,
+            now1 + 1,
+            now1 + 1,
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        source_health(&h, now1 + 1).await,
+        (SourceHealthStatus::Unknown, None)
+    );
+
+    // Abort on the second page's page-state upsert. By then the batch has
+    // already inserted the sync/coverage rows, upserted page 1's changed PR
+    // snapshot and page 1's new ETag/membership/last_confirmed, and upserted
+    // page 2's changed PR item — all of those must be rolled back.
+    sqlx::query(
+        "CREATE TRIGGER fail_second_page_state \
+         BEFORE UPDATE ON github_pull_request_pages \
+         WHEN NEW.repository_id = '1001' AND NEW.page = 2 \
+         BEGIN SELECT RAISE(ABORT, 'injected second page failure'); END",
+    )
+    .execute(h.database.pool())
+    .await
+    .unwrap();
+
+    let now2 = T0 + 20_000;
+    let calls_before = h.api.call_count();
+    h.api.queue(
+        "acme",
+        "alpha",
+        ok_page(
+            vec![pr("211", 1, "A changed", GitHubPullRequestState::Closed)],
+            Some("a1-new"),
+            true,
+        ),
+    );
+    h.api.queue(
+        "acme",
+        "alpha",
+        ok_page(
+            vec![pr("213", 3, "C changed", GitHubPullRequestState::Open)],
+            Some("a2-new"),
+            false,
+        ),
+    );
+    h.api.queue(
+        "acme",
+        "beta",
+        ok_page(
+            vec![pr("221", 1, "D changed", GitHubPullRequestState::Open)],
+            Some("b1-new"),
+            false,
+        ),
+    );
+    let error = h.sync(now2, &default_policy()).await.unwrap_err();
+    assert_eq!(error.code, "database-error");
+    assert!(!error.message.contains("injected second page") && !error.message.contains(ACCESS));
+    assert_eq!(
+        h.api.call_count() - calls_before,
+        3,
+        "all fetches precede the single transaction"
+    );
+
+    // Page 1 was already written inside the failed transaction: its snapshot
+    // change must be rolled back.
+    let a = h.record("1001", "211").await;
+    assert_eq!(a.title, "A one");
+    assert_eq!(a.state, GitHubPullRequestState::Open);
+    assert_eq!(a.last_synced_at, now1);
+    assert_eq!(a.last_confirmed_at, now1);
+    assert_eq!(
+        a.last_confirmed_sync_id.as_deref(),
+        Some(first_sync.id.as_str())
+    );
+
+    // Page 2's item upsert and the not-yet-applied other repo's plan are rolled
+    // back too (all three API fetches happened before the transaction).
+    let c = h.record("1001", "213").await;
+    assert_eq!(c.title, "C one");
+    assert_eq!(c.last_synced_at, now1);
+    assert_eq!(c.last_confirmed_at, now1);
+    let d = h.record("1002", "221").await;
+    assert_eq!(d.title, "D one");
+    assert_eq!(d.last_synced_at, now1);
+    assert_eq!(d.last_confirmed_at, now1);
+
+    // Without the trigger this complete round would have marked B missing at now2.
+    let b = h.record("1001", "212").await;
+    assert_eq!(b.missing_at, None);
+    assert_eq!(b.last_confirmed_at, now1);
+
+    // Page 1's already-written page state is rolled back too.
+    let states = h.page_states("1001").await;
+    assert_eq!(states.len(), 2);
+    assert_eq!(states[0].etag.as_deref(), Some("a1-old"));
+    assert_eq!(
+        states[0].pull_request_ids,
+        vec!["211".to_string(), "212".to_string()]
+    );
+    assert_eq!(states[0].last_confirmed_at, now1);
+    assert!(states[0].has_next);
+    assert_eq!(states[1].etag.as_deref(), Some("a2-old"));
+    assert_eq!(states[1].pull_request_ids, vec!["213".to_string()]);
+    assert_eq!(states[1].last_confirmed_at, now1);
+    assert!(!states[1].has_next);
+    let beta_states = h.page_states("1002").await;
+    assert_eq!(beta_states[0].etag.as_deref(), Some("b1-old"));
+    assert_eq!(beta_states[0].last_confirmed_at, now1);
+
+    assert_eq!(github_sync_record_count(&h).await, records_before);
+    assert_eq!(github_coverage_count(&h).await, coverage_before);
+    assert_eq!(count(&h, "github_pull_requests").await, 4);
+    assert_eq!(
+        view_at(&h, now2).await.latest_sync.as_ref().unwrap().id,
+        first_sync.id
+    );
+    assert_eq!(
+        source_health(&h, now2).await,
+        (SourceHealthStatus::Unknown, None),
+        "the AVAILABLE health update (after the page writes) was rolled back"
+    );
+
+    // Removing the trigger lets the same batch succeed and then change every
+    // value asserted above.
+    sqlx::query("DROP TRIGGER fail_second_page_state")
+        .execute(h.database.pool())
+        .await
+        .unwrap();
+    let now3 = T0 + 30_000;
+    h.api.queue(
+        "acme",
+        "alpha",
+        ok_page(
+            vec![pr("211", 1, "A changed", GitHubPullRequestState::Closed)],
+            Some("a1-new"),
+            true,
+        ),
+    );
+    h.api.queue(
+        "acme",
+        "alpha",
+        ok_page(
+            vec![pr("213", 3, "C changed", GitHubPullRequestState::Open)],
+            Some("a2-new"),
+            false,
+        ),
+    );
+    h.api.queue(
+        "acme",
+        "beta",
+        ok_page(
+            vec![pr("221", 1, "D changed", GitHubPullRequestState::Open)],
+            Some("b1-new"),
+            false,
+        ),
+    );
+    let third = h.sync(now3, &default_policy()).await.unwrap();
+    assert_eq!(third.refreshed_pages, 3);
+    assert_eq!(third.failed_pages, 0);
+    assert_eq!(
+        third.view.latest_sync.as_ref().unwrap().result,
+        SyncResult::Succeeded
+    );
+    assert_eq!(github_sync_record_count(&h).await, records_before + 1);
+    let a = h.record("1001", "211").await;
+    assert_eq!(a.title, "A changed");
+    assert_eq!(a.state, GitHubPullRequestState::Closed);
+    assert_eq!(a.last_synced_at, now3);
+    assert_eq!(a.last_confirmed_at, now3);
+    assert_eq!(h.record("1001", "213").await.title, "C changed");
+    assert_eq!(h.record("1002", "221").await.title, "D changed");
+    let b = h.record("1001", "212").await;
+    assert_eq!(b.missing_at, Some(now3));
+    assert_eq!(b.last_confirmed_at, now1);
+    let states = h.page_states("1001").await;
+    assert_eq!(states[0].etag.as_deref(), Some("a1-new"));
+    assert_eq!(states[0].pull_request_ids, vec!["211".to_string()]);
+    assert_eq!(states[0].last_confirmed_at, now3);
+    assert_eq!(states[1].etag.as_deref(), Some("a2-new"));
+    assert_eq!(states[1].last_confirmed_at, now3);
+    assert_eq!(
+        h.page_states("1002").await[0].etag.as_deref(),
+        Some("b1-new")
+    );
+    assert_eq!(
+        source_health(&h, now3).await,
+        (SourceHealthStatus::Available, None)
+    );
+}
+
+#[tokio::test]
+async fn health_update_failure_rolls_back_304_confirmations_and_page_cursor_updates() {
+    let h = Harness::connected().await;
+    h.add_repo("1001", "acme", "alpha", T0 + 2_000).await;
+    let now1 = T0 + 10_000;
+    h.api.queue(
+        "acme",
+        "alpha",
+        ok_page(
+            vec![
+                pr("231", 1, "A one", GitHubPullRequestState::Open),
+                pr("232", 2, "B one", GitHubPullRequestState::Open),
+            ],
+            Some("p1-old"),
+            true,
+        ),
+    );
+    h.api.queue(
+        "acme",
+        "alpha",
+        ok_page(
+            vec![pr("233", 3, "C one", GitHubPullRequestState::Open)],
+            Some("p2-old"),
+            false,
+        ),
+    );
+    let first = h.sync(now1, &default_policy()).await.unwrap();
+    let first_sync = first.view.latest_sync.clone().unwrap();
+    let records_before = github_sync_record_count(&h).await;
+    let coverage_before = github_coverage_count(&h).await;
+
+    SourceRepository::new(h.database.pool())
+        .record_health(
+            GITHUB_SOURCE_ID,
+            SourceHealthStatus::Unknown,
+            None,
+            now1 + 1,
+            now1 + 1,
+        )
+        .await
+        .unwrap();
+
+    // Abort the final AVAILABLE health UPDATE, after all 304 confirmations have
+    // already advanced page ETags, page last_confirmed_at and member rows.
+    sqlx::query(
+        "CREATE TRIGGER fail_health_available \
+         BEFORE UPDATE OF health ON sources \
+         WHEN NEW.id = 'github' AND NEW.health = 'AVAILABLE' \
+         BEGIN SELECT RAISE(ABORT, 'injected health failure'); END",
+    )
+    .execute(h.database.pool())
+    .await
+    .unwrap();
+
+    let now2 = T0 + 20_000;
+    h.api.queue("acme", "alpha", not_modified(Some("p1-new")));
+    h.api.queue("acme", "alpha", not_modified(None));
+    let error = h.sync(now2, &default_policy()).await.unwrap_err();
+    assert_eq!(error.code, "database-error");
+    assert!(!error.message.contains("injected health") && !error.message.contains(ACCESS));
+
+    // 304 confirmations / ETag refreshes from the failed transaction are gone.
+    let states = h.page_states("1001").await;
+    assert_eq!(states.len(), 2);
+    assert_eq!(states[0].etag.as_deref(), Some("p1-old"));
+    assert_eq!(
+        states[0].pull_request_ids,
+        vec!["231".to_string(), "232".to_string()]
+    );
+    assert!(states[0].has_next);
+    assert_eq!(states[0].last_confirmed_at, now1);
+    assert_eq!(states[1].etag.as_deref(), Some("p2-old"));
+    assert_eq!(states[1].pull_request_ids, vec!["233".to_string()]);
+    assert_eq!(states[1].last_confirmed_at, now1);
+    for id in ["231", "232", "233"] {
+        let row = h.record("1001", id).await;
+        assert_eq!(row.last_synced_at, now1);
+        assert_eq!(
+            row.last_confirmed_at, now1,
+            "304 confirmation was rolled back"
+        );
+        assert_eq!(
+            row.last_confirmed_sync_id.as_deref(),
+            Some(first_sync.id.as_str())
+        );
+        assert_eq!(row.missing_at, None);
+    }
+    assert_eq!(github_sync_record_count(&h).await, records_before);
+    assert_eq!(github_coverage_count(&h).await, coverage_before);
+    assert_eq!(
+        view_at(&h, now2).await.latest_sync.as_ref().unwrap().id,
+        first_sync.id
+    );
+    assert_eq!(
+        source_health(&h, now2).await,
+        (SourceHealthStatus::Unknown, None),
+        "the health UPDATE was rolled back"
+    );
+
+    sqlx::query("DROP TRIGGER fail_health_available")
+        .execute(h.database.pool())
+        .await
+        .unwrap();
+    let now3 = T0 + 30_000;
+    h.api.queue("acme", "alpha", not_modified(Some("p1-new")));
+    h.api.queue("acme", "alpha", not_modified(None));
+    let third = h.sync(now3, &default_policy()).await.unwrap();
+    assert_eq!(third.refreshed_pages, 2);
+    assert_eq!(third.failed_pages, 0);
+    let third_sync = third.view.latest_sync.clone().unwrap();
+    assert_eq!(third_sync.result, SyncResult::Succeeded);
+    let states = h.page_states("1001").await;
+    assert_eq!(states[0].etag.as_deref(), Some("p1-new"));
+    assert_eq!(states[0].last_confirmed_at, now3);
+    assert_eq!(states[1].last_confirmed_at, now3);
+    for id in ["231", "232", "233"] {
+        let row = h.record("1001", id).await;
+        assert_eq!(row.last_synced_at, now1, "304 never moves last_synced_at");
+        assert_eq!(row.last_confirmed_at, now3);
+        assert_eq!(
+            row.last_confirmed_sync_id.as_deref(),
+            Some(third_sync.id.as_str())
+        );
+    }
+    assert_eq!(
+        source_health(&h, now3).await,
+        (SourceHealthStatus::Available, None)
+    );
+    assert_eq!(github_sync_record_count(&h).await, records_before + 1);
+}
+
+// An earlier completed repository in a batch whose later repository fails
+// still completes (missing marking + cursor pruning); the failed repo is untouched.
+#[tokio::test]
+async fn completed_repo_still_marks_missing_and_prunes_when_a_later_repo_fails() {
+    let h = Harness::connected().await;
+    h.add_repo("1001", "acme", "alpha", T0 + 2_000).await;
+    h.add_repo("1002", "acme", "beta", T0 + 2_000).await;
+    let now1 = T0 + 10_000;
+    h.api.queue(
+        "acme",
+        "alpha",
+        ok_page(
+            vec![
+                pr("241", 1, "A one", GitHubPullRequestState::Open),
+                pr("242", 2, "B one", GitHubPullRequestState::Open),
+            ],
+            Some("a1"),
+            true,
+        ),
+    );
+    h.api.queue(
+        "acme",
+        "alpha",
+        ok_page(
+            vec![pr("243", 3, "C one", GitHubPullRequestState::Open)],
+            Some("a2"),
+            false,
+        ),
+    );
+    h.api.queue(
+        "acme",
+        "beta",
+        ok_page(
+            vec![pr("251", 1, "D one", GitHubPullRequestState::Open)],
+            Some("b1"),
+            false,
+        ),
+    );
+    let first = h.sync(now1, &default_policy()).await.unwrap();
+    assert_eq!(first.refreshed_pages, 3);
+    let first_sync = first.view.latest_sync.clone().unwrap();
+
+    let now2 = T0 + 20_000;
+    let calls_before = h.api.call_count();
+    h.api.queue(
+        "acme",
+        "alpha",
+        ok_page(
+            vec![pr("241", 1, "A two", GitHubPullRequestState::Open)],
+            Some("a1-new"),
+            false,
+        ),
+    );
+    h.api.queue(
+        "acme",
+        "beta",
+        fetch_error(GitHubPullRequestFetchErrorKind::NotFound),
+    );
+    let second = h.sync(now2, &default_policy()).await.unwrap();
+    assert_eq!(second.refreshed_pages, 1);
+    assert_eq!(second.failed_pages, 1);
+    let sync = second.view.latest_sync.clone().unwrap();
+    assert_eq!(sync.result, SyncResult::Partial);
+    assert!(sync.error.is_none());
+    assert!(coverage(&sync, "1001", 1).refreshed);
+    assert_eq!(
+        coverage(&sync, "1002", 1).reason.as_ref().unwrap().code,
+        "github-repository-not-found"
+    );
+    let second_calls = h.api.calls_since(calls_before);
+    assert_eq!(
+        second_calls
+            .iter()
+            .map(|call| (format!("{}/{}", call.owner, call.name), call.page))
+            .collect::<Vec<_>>(),
+        vec![("acme/alpha".to_string(), 1), ("acme/beta".to_string(), 1)]
+    );
+
+    // Alpha was completely enumerated, so missing marking and cursor pruning
+    // apply to it even though the later repository failed in the same batch.
+    let a = h.record("1001", "241").await;
+    assert_eq!(a.title, "A two");
+    assert_eq!(a.last_confirmed_sync_id.as_deref(), Some(sync.id.as_str()));
+    for id in ["242", "243"] {
+        let row = h.record("1001", id).await;
+        assert_eq!(
+            row.missing_at,
+            Some(now2),
+            "{id} was omitted from a complete enumeration"
+        );
+        assert_eq!(row.last_confirmed_at, now1);
+        assert_eq!(row.last_synced_at, now1);
+        assert_eq!(
+            row.last_confirmed_sync_id.as_deref(),
+            Some(first_sync.id.as_str())
+        );
+    }
+    let alpha_states = h.page_states("1001").await;
+    assert_eq!(
+        alpha_states.len(),
+        1,
+        "the old page 2 cursor is pruned for the completed repo"
+    );
+    assert_eq!(alpha_states[0].etag.as_deref(), Some("a1-new"));
+    assert_eq!(alpha_states[0].pull_request_ids, vec!["241".to_string()]);
+    assert!(!alpha_states[0].has_next);
+    assert_eq!(alpha_states[0].last_confirmed_at, now2);
+
+    // The failed later repository is untouched and never falsely completed.
+    let d = h.record("1002", "251").await;
+    assert_eq!(d.title, "D one");
+    assert_eq!(d.missing_at, None);
+    assert_eq!(d.last_synced_at, now1);
+    assert_eq!(d.last_confirmed_at, now1);
+    assert_eq!(
+        d.last_confirmed_sync_id.as_deref(),
+        Some(first_sync.id.as_str())
+    );
+    let beta_states = h.page_states("1002").await;
+    assert_eq!(beta_states.len(), 1);
+    assert_eq!(beta_states[0].etag.as_deref(), Some("b1"));
+    assert_eq!(beta_states[0].pull_request_ids, vec!["251".to_string()]);
+    assert!(!beta_states[0].has_next);
+    assert_eq!(beta_states[0].last_confirmed_at, now1);
+
+    let view = view_at(&h, now2).await;
+    assert!(view_for(&view, "1001", "241").refreshed_in_latest);
+    assert!(!view_for(&view, "1002", "251").refreshed_in_latest);
+    assert_eq!(view_for(&view, "1001", "242").missing_at, Some(now2));
+    assert_eq!(
+        source_health(&h, now2).await,
+        (SourceHealthStatus::Available, None)
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -2810,6 +3318,39 @@ async fn view_freshness_paths_and_pr_latest_sync_isolation() {
         .unwrap();
     assert_eq!(source.latest_sync.as_ref().unwrap().id, auth_sync_id);
     assert_eq!(source.history[1].id, repo_sync_id);
+
+    // A decoy scope key that would match `github_prs:` only if `_` were a LIKE
+    // wildcard must NOT be selected as the PR latest sync.
+    let decoy_sync_id = SourceRepository::new(h.database.pool())
+        .insert_sync(&NewSyncRecord {
+            source_id: GITHUB_SOURCE_ID.to_string(),
+            started_at: later + 200,
+            finished_at: later + 200,
+            result: SyncResult::Succeeded,
+            error: None,
+            coverage: vec![NewCoverage {
+                scope_key: "githubXprs:1001:page:1".to_string(),
+                scope_label: "decoy".to_string(),
+                refreshed: true,
+                confirmed_at: Some(later + 200),
+                reason: None,
+            }],
+        })
+        .await
+        .unwrap();
+    let decoy_source = get_source(&h.database, GITHUB_SOURCE_ID, now1)
+        .await
+        .unwrap();
+    assert_eq!(decoy_source.latest_sync.as_ref().unwrap().id, decoy_sync_id);
+    let exact_prefix = SourceRepository::new(h.database.pool())
+        .latest_sync_for_scope_prefix(GITHUB_SOURCE_ID, "github_prs:")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        exact_prefix.id, pr_sync.id,
+        "scope prefix matching is exact; `_` is not a LIKE wildcard"
+    );
 
     let view = view_at(&h, now1).await;
     let latest = view.latest_sync.as_ref().expect("PR latest sync survives");
