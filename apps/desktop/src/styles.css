@@ -547,9 +547,10 @@ textarea:focus { border-color: var(--primary); }
 .task-card .ui-badge i { flex: none; }
 .task-card h3 { margin: 0; color: var(--ink); font-size: 13px; font-weight: 500; line-height: 1.4; letter-spacing: -.01em; overflow-wrap: anywhere; }
 .task-card-description { display: -webkit-box; margin: 0; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 4; color: var(--ink-subtle); font-size: 11px; line-height: 1.55; overflow-wrap: anywhere; white-space: pre-wrap; }
-.task-card-project { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 6px; margin: 0; min-width: 0; color: var(--ink-subtle); font-size: 10px; line-height: 1.5; }
+.task-card-meta-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 6px; margin: 0; min-width: 0; color: var(--ink-subtle); font-size: 10px; line-height: 1.5; }
 .task-meta-label { color: var(--ink-tertiary); font-family: var(--mono); font-size: 9px; letter-spacing: .08em; text-transform: uppercase; }
-.task-card-project-value { min-width: 0; color: var(--ink-muted); overflow-wrap: anywhere; }
+.task-card-meta-value { min-width: 0; color: var(--ink-muted); overflow-wrap: anywhere; }
+.task-card-due-date { color: var(--ink-muted); font-family: var(--mono); font-size: 9px; }
 .task-card-completed { margin: 0; color: #9ce0a6; font-size: 10px; line-height: 1.5; overflow-wrap: anywhere; }
 .task-card-completed time { color: inherit; font-family: var(--mono); font-size: 9px; }
 .task-card-pending { margin: 0; color: var(--ink-subtle); font-size: 10px; line-height: 1.5; }
@@ -562,6 +563,12 @@ textarea:focus { border-color: var(--primary); }
 .task-card .form-message { margin: 0; }
 .task-form { display: flex; flex-direction: column; gap: 12px; }
 .task-form .ui-modal-actions { margin-top: 4px; }
+.task-form-optional-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
+.task-form-date { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.task-form-date .ui-field { min-width: 0; }
+.task-form-date .ghost-button { align-self: flex-start; min-height: 32px; padding: 5px 10px; font-size: 11px; }
+/* Native date controls follow the dark surface so the calendar affordance stays visible. */
+.task-form input[type="date"] { color-scheme: dark; min-width: 0; }
 .task-form-note { margin: 0; color: var(--ink-tertiary); font-size: 11px; line-height: 1.65; }
 @media (max-width: 1180px) {
   .task-board { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -576,4 +583,6 @@ textarea:focus { border-color: var(--primary); }
 }
 @media (max-width: 560px) {
   .task-board { grid-template-columns: minmax(0, 1fr); }
+  .task-form-optional-grid { grid-template-columns: minmax(0, 1fr); }
+  .task-form-date .ghost-button { min-height: 38px; font-size: 12px; }
 }
