@@ -1,3 +1,5 @@
+pub mod activity;
+pub mod activity_repository;
 pub mod application;
 pub mod commands;
 pub mod credential_store;
@@ -174,7 +176,10 @@ pub fn run() {
             commands::list_tasks,
             commands::create_task,
             commands::update_task,
-            commands::set_task_status
+            commands::set_task_status,
+            commands::list_deleted_tasks,
+            commands::delete_task,
+            commands::restore_task
         ])
         .run(tauri::generate_context!())
         .expect("error while running DevDesk");

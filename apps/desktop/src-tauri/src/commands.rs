@@ -2,7 +2,7 @@ use crate::application;
 use crate::credential_store::OsCredentialStore;
 use crate::domain::{
     HealthReport, PersistenceCheck, Project, ProjectError, RemoteLocatorKind, ScanResult, Task,
-    TaskError, TaskStatus,
+    TaskError, TaskLifecycleResult, TaskStatus,
 };
 use crate::github_auth::{
     cancel_device_flow, GitHubAuthService, GitHubConnectionView, GitHubDeviceFlowPoll,
@@ -579,4 +579,33 @@ pub async fn set_task_status(
 ) -> Result<Task, TaskError> {
     let database = state.database().map_err(|_| tasks_database_unavailable())?;
     tasks::set_task_status(&database, &task_id, status, application::unix_time_ms()).await
+}
+
+/// All logically deleted Tasks, ordered by `deletedAt` descending then id ascending.
+#[tauri::command]
+pub async fn list_deleted_tasks(state: tauri::State<'_, AppState>) -> Result<Vec<Task>, TaskError> {
+    let database = state.database().map_err(|_| tasks_database_unavailable())?;
+    tasks::list_deleted_tasks(&database).await
+}
+
+/// Reversible logical delete: hides the Task from live reads, preserves the row and all
+/// history. Repeating it on an already-deleted Task is an idempotent no-op.
+#[tauri::command]
+pub async fn delete_task(
+    task_id: String,
+    state: tauri::State<'_, AppState>,
+) -> Result<TaskLifecycleResult, TaskError> {
+    let database = state.database().map_err(|_| tasks_database_unavailable())?;
+    tasks::delete_task(&database, &task_id, application::unix_time_ms()).await
+}
+
+/// Restores a logically deleted Task with its original identity, fields, status and sort
+/// position. Repeating it on an already-live Task is an idempotent no-op.
+#[tauri::command]
+pub async fn restore_task(
+    task_id: String,
+    state: tauri::State<'_, AppState>,
+) -> Result<TaskLifecycleResult, TaskError> {
+    let database = state.database().map_err(|_| tasks_database_unavailable())?;
+    tasks::restore_task(&database, &task_id, application::unix_time_ms()).await
 }
