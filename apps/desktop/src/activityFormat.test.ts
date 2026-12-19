@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
 import type { ActivityEvent } from './api';
-import { describeActivityEvent, describeTaskStatus } from './pages/activityFormat';
+import {
+  COMMIT_SHORT_OID_CHARS,
+  describeActivityEvent,
+  describeTaskStatus,
+} from './pages/activityFormat';
 
 const T0 = 1_797_610_000_000;
 
@@ -181,12 +185,58 @@ describe('describeActivityEvent — controlled Task event mapping', () => {
 });
 
 describe('describeActivityEvent — generic non-TASK sources', () => {
-  it('renders only the stored title for future sources and never applies Task payload semantics', () => {
-    for (const sourceType of ['GIT', 'GITHUB', 'AGENT', 'SYSTEM', 'FUTURE_SOURCE']) {
+  it('maps only GIT_COMMIT_CREATED from Git to the stored subject plus validated short commit hash', () => {
+    const sha1 = 'a1b2c3d4'.repeat(5);
+    const sha256 = 'FEDCBA98'.repeat(8);
+    for (const oid of [sha1, sha256]) {
+      const result = describeActivityEvent(
+        makeEvent({
+          sourceType: 'GIT',
+          eventType: 'GIT_COMMIT_CREATED',
+          sourceId: oid,
+          title: 'Fix the parser crash',
+          payloadJson: '{"fromStatus":"TODO","toStatus":"DONE","status":"BACKLOG"}',
+        }),
+      );
+      expect(result.headline).toBe('提交「Fix the parser crash」');
+      expect(result.detail).toBe(`提交哈希 ${oid.slice(0, COMMIT_SHORT_OID_CHARS).toLowerCase()}`);
+      expect(result.payloadIncomplete).toBe(false);
+    }
+    expect(COMMIT_SHORT_OID_CHARS).toBe(8);
+  });
+
+  it('never invents a short hash for malformed Git source ids and keeps stored subject text verbatim', () => {
+    for (const sourceId of ['', 'abc123', 'a'.repeat(39), 'a'.repeat(41), 'g'.repeat(40), 'a'.repeat(40) + '00']) {
+      const result = describeActivityEvent(
+        makeEvent({
+          sourceType: 'GIT',
+          eventType: 'GIT_COMMIT_CREATED',
+          sourceId,
+          title: 'Subject from storage',
+        }),
+      );
+      expect(result.headline).toBe('提交「Subject from storage」');
+      expect(result.detail).toBeNull();
+    }
+    const emptySubject = describeActivityEvent(
+      makeEvent({
+        sourceType: 'GIT',
+        eventType: 'GIT_COMMIT_CREATED',
+        sourceId: 'b'.repeat(40),
+        title: '',
+      }),
+    );
+    expect(emptySubject.headline).toBe('提交「（无标题）」');
+    expect(emptySubject.detail).toBe('提交哈希 bbbbbbbb');
+  });
+
+  it('renders only the stored title for other non-TASK sources and other Git event types, without Task payload semantics', () => {
+    for (const sourceType of ['GITHUB', 'AGENT', 'SYSTEM', 'FUTURE_SOURCE']) {
       const result = describeActivityEvent(
         makeEvent({
           sourceType,
           eventType: 'GIT_COMMIT_CREATED',
+          sourceId: 'a'.repeat(40),
           title: 'Fix the parser crash',
           payloadJson: '{"fromStatus":"TODO","toStatus":"DONE","status":"BACKLOG"}',
         }),
@@ -195,6 +245,20 @@ describe('describeActivityEvent — generic non-TASK sources', () => {
       expect(result.detail, sourceType).toBeNull();
       expect(result.payloadIncomplete, sourceType).toBe(false);
     }
+    const otherGitEvent = describeActivityEvent(
+      makeEvent({
+        sourceType: 'GIT',
+        eventType: 'GIT_BRANCH_SWITCHED_FUTURE',
+        sourceId: 'a'.repeat(40),
+        title: 'Future Git action',
+        payloadJson: '{"status":"BACKLOG"}',
+      }),
+    );
+    expect(otherGitEvent).toEqual({
+      headline: 'Future Git action',
+      detail: null,
+      payloadIncomplete: false,
+    });
   });
 
   it('uses a safe stand-in title when the stored title is empty and keeps arbitrary text verbatim', () => {
