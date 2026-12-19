@@ -466,20 +466,21 @@ async fn split_in_transaction(
     let repo_ids = dedupe_ids(repo_ids);
     let task_ids = dedupe_ids(task_ids);
 
+    if path_ids.is_empty() && repo_ids.is_empty() && task_ids.is_empty() {
+        return Err(split_empty());
+    }
+    if source_id == target_id {
+        return Err(split_self());
+    }
+
     let source = load_project_state(connection, source_id)
         .await?
         .ok_or_else(not_found)?;
     let target = load_project_state(connection, target_id)
         .await?
         .ok_or_else(not_found)?;
-    if source_id == target_id {
-        return Err(split_self());
-    }
     if !source.is_active_root() {
         return Err(split_source_not_active());
-    }
-    if path_ids.is_empty() && repo_ids.is_empty() && task_ids.is_empty() {
-        return Err(split_empty());
     }
 
     let target_is_alias = target.merged_into.is_some();

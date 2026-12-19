@@ -716,7 +716,7 @@ async fn merge_moves_all_relations_preserves_tasks_history_and_marks_alias() {
     );
 
     // Repos moved with their provider / external link intact.
-    let mut keeper_repo_ids = repo_ids(&[outcome.keeper.clone()], "keeper");
+    let mut keeper_repo_ids = repo_ids(std::slice::from_ref(&outcome.keeper), "keeper");
     keeper_repo_ids.sort();
     assert_eq!(keeper_repo_ids, vec!["kr1", "r1", "r2"]);
     let moved_github = repo_row(db, "r1").await;
@@ -1349,8 +1349,14 @@ async fn split_moves_only_selected_items_and_preserves_other_fields() {
     assert_eq!(outcome.target.updated_at, NOW);
 
     // Paths: only p1 moved, target keeps its own primary, source promotes p2.
-    assert_eq!(path_ids(&[outcome.source.clone()], "ss"), vec!["p2"]);
-    assert_eq!(path_ids(&[outcome.target.clone()], "st"), vec!["p1", "tp1"]);
+    assert_eq!(
+        path_ids(std::slice::from_ref(&outcome.source), "ss"),
+        vec!["p2"]
+    );
+    assert_eq!(
+        path_ids(std::slice::from_ref(&outcome.target), "st"),
+        vec!["p1", "tp1"]
+    );
     let moved_path = path_row(db, "p1").await;
     assert_eq!(moved_path.project_id, "st");
     assert_eq!(moved_path.is_primary, 0);
@@ -1394,8 +1400,14 @@ async fn split_moves_only_selected_items_and_preserves_other_fields() {
     );
 
     // Repos: selected repo moved with all fields except project_id/updated_at; r2 untouched.
-    assert_eq!(repo_ids(&[outcome.source.clone()], "ss"), vec!["r2"]);
-    assert_eq!(repo_ids(&[outcome.target.clone()], "st"), vec!["r1", "tr1"]);
+    assert_eq!(
+        repo_ids(std::slice::from_ref(&outcome.source), "ss"),
+        vec!["r2"]
+    );
+    assert_eq!(
+        repo_ids(std::slice::from_ref(&outcome.target), "st"),
+        vec!["r1", "tr1"]
+    );
     let moved_repo = repo_row(db, "r1").await;
     let mut expected_r1 = before_r1.clone();
     expected_r1.project_id = "st".to_string();
@@ -1532,25 +1544,34 @@ async fn split_to_alias_reactivates_it_and_respects_aliases() {
     assert_eq!(outcome.source.status.as_db_str(), "ACTIVE");
 
     // Selected items live on A; unselected items remain on B.
-    assert_eq!(path_ids(&[outcome.target.clone()], "a"), vec!["ap1"]);
+    assert_eq!(
+        path_ids(std::slice::from_ref(&outcome.target), "a"),
+        vec!["ap1"]
+    );
     assert!(
         outcome.target.paths[0].is_primary,
         "only path on A becomes primary"
     );
-    assert_eq!(repo_ids(&[outcome.target.clone()], "a"), vec!["ar1"]);
+    assert_eq!(
+        repo_ids(std::slice::from_ref(&outcome.target), "a"),
+        vec!["ar1"]
+    );
     assert_eq!(task_row(db, "at1").await.project_id.as_deref(), Some("a"));
     let mut expected_at1 = at1_before.clone();
     expected_at1.project_id = Some("a".to_string());
     assert_eq!(task_row(db, "at1").await, expected_at1);
 
-    let mut b_paths = path_ids(&[outcome.source.clone()], "b");
+    let mut b_paths = path_ids(std::slice::from_ref(&outcome.source), "b");
     b_paths.sort();
     assert_eq!(b_paths, vec!["ap2", "bp1", "bp2", "xp1"]);
     assert_eq!(path_row(db, "bp1").await.is_primary, 1);
     let mut expected_ap2 = ap2_before.clone();
     expected_ap2.is_primary = 0;
     assert_eq!(path_row(db, "ap2").await, expected_ap2);
-    assert_eq!(repo_ids(&[outcome.source.clone()], "b"), vec!["ar2", "br1"]);
+    assert_eq!(
+        repo_ids(std::slice::from_ref(&outcome.source), "b"),
+        vec!["ar2", "br1"]
+    );
     assert_eq!(task_row(db, "at2").await.project_id.as_deref(), Some("b"));
     assert_eq!(task_row(db, "bt1").await.project_id.as_deref(), Some("b"));
     assert_eq!(task_row(db, "xt1").await.project_id.as_deref(), Some("b"));
