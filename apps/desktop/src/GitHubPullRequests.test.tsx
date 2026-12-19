@@ -979,8 +979,12 @@ describe('GitHub Pull Request detail', () => {
     expect(within(detailField('freshness')).getByText('新鲜')).toBeTruthy();
     expect(within(detailField('refreshedInLatest')).getByText('已确认')).toBeTruthy();
     expect(detailField('refreshedInLatest').textContent).toContain('最近一次 PR 同步');
-    expect(detailField('missingAt').textContent).toContain('当前 GitHub 列表仍返回');
-    expect(detailField('missingAt').querySelector('time')).toBeNull();
+    const notMissing = detailField('missingAt');
+    expect(notMissing.textContent).toContain('未标记缺失');
+    expect(notMissing.textContent).toContain('只有完整成功枚举未返回它时才会标记');
+    expect(notMissing.textContent).toContain('未覆盖不能说明仍存在');
+    expect(notMissing.textContent).not.toContain('仍返回');
+    expect(notMissing.querySelector('time')).toBeNull();
 
     const sourceHealth = document.querySelector<HTMLElement>('.github-detail-source-health');
     expect(sourceHealth).not.toBeNull();
@@ -1063,6 +1067,29 @@ describe('GitHub Pull Request detail', () => {
     expect(screen.queryByText(/GitHub 来源尚未初始化或尚未连接/)).toBeTruthy();
     expect(document.querySelector('.github-detail-source-health')).toBeNull();
     forbiddenMutationControl();
+  });
+
+  it('does not claim a null missingAt means GitHub currently returns the PR when the latest sync did not cover it', async () => {
+    const pr = makePr({
+      missingAt: null,
+      refreshedInLatest: false,
+      freshness: 'STALE',
+    });
+    const api = makeApi({
+      getGithubPullRequest: vi.fn().mockResolvedValue(pr),
+      listSources: vi.fn().mockResolvedValue([]),
+    });
+    renderAt('/github/pull-requests/42/9001', api);
+
+    expect(await screen.findByRole('heading', { level: 1, name: pr.title })).toBeTruthy();
+    expect(within(detailField('refreshedInLatest')).getByText('未覆盖')).toBeTruthy();
+    const missing = detailField('missingAt');
+    expect(missing.textContent).toContain('未标记缺失');
+    expect(missing.textContent).toContain('只有完整成功枚举未返回它时才会标记');
+    expect(missing.textContent).toContain('未覆盖不能说明仍存在');
+    expect(missing.textContent).not.toContain('仍返回');
+    expect(missing.textContent).not.toContain('当前 GitHub 列表仍返回');
+    expect(missing.querySelector('time')).toBeNull();
   });
 
   it('shows the real not-found error and recovers on explicit retry', async () => {

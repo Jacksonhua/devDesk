@@ -382,7 +382,12 @@ export function GitHubPullRequestDetailPage({ api = tauriApi }: GitHubPullReques
               </Fact>
               <Fact name="missingAt" label="missingAt（当前列表缺失标记）">
                 {pr.missingAt === null ? (
-                  <span>未标记缺失（当前 GitHub 列表仍返回）</span>
+                  <>
+                    <span>未标记缺失</span>
+                    <span className="github-detail-note">
+                      只有完整成功枚举未返回它时才会标记；未覆盖不能说明仍存在，也不能说明 GitHub 当前返回了它。
+                    </span>
+                  </>
                 ) : (
                   <>
                     <TimeValue value={pr.missingAt} />
