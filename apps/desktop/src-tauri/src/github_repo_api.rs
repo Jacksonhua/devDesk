@@ -17,8 +17,8 @@ use time::OffsetDateTime;
 use crate::domain::ProjectError;
 use crate::github_repository_api::GITHUB_API_BASE;
 
-const API_TIMEOUT: Duration = Duration::from_secs(15);
-const ACCEPT_GITHUB_JSON: &str = "application/vnd.github+json";
+pub(crate) const API_TIMEOUT: Duration = Duration::from_secs(15);
+pub(crate) const ACCEPT_GITHUB_JSON: &str = "application/vnd.github+json";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GitHubRepoFetchErrorKind {
@@ -218,7 +218,7 @@ impl GitHubRepoApi for HttpGitHubRepoApi {
     }
 }
 
-fn header_string(
+pub(crate) fn header_string(
     response: &reqwest::Response,
     header: reqwest::header::HeaderName,
 ) -> Option<String> {
@@ -231,13 +231,13 @@ fn header_string(
         .map(str::to_string)
 }
 
-fn parse_retry_after_seconds(value: &str) -> Option<u64> {
+pub(crate) fn parse_retry_after_seconds(value: &str) -> Option<u64> {
     value.trim().parse::<u64>().ok()
 }
 
 /// RFC 3986 path-segment encoding. `/` and any other reserved byte is
 /// percent-encoded so an owner/name can never alter the request path.
-fn encode_path_segment(value: &str) -> String {
+pub(crate) fn encode_path_segment(value: &str) -> String {
     let mut encoded = String::with_capacity(value.len());
     for byte in value.as_bytes() {
         match byte {
@@ -293,15 +293,20 @@ fn non_empty(value: String) -> Result<String, GitHubRepoFetchError> {
     }
 }
 
-fn parse_github_timestamp(value: Option<&str>) -> Result<Option<i64>, GitHubRepoFetchError> {
+/// Parse an optional GitHub ISO-8601 timestamp into UTC Unix milliseconds.
+/// Shared with the PR client, whose error type is independent of the repo
+/// client's `GitHubRepoFetchError`.
+pub(crate) fn parse_github_timestamp_value(value: Option<&str>) -> Result<Option<i64>, ()> {
     let Some(value) = value.map(str::trim).filter(|value| !value.is_empty()) else {
         return Ok(None);
     };
-    let parsed = OffsetDateTime::parse(value, &Rfc3339).map_err(|_| protocol_error())?;
+    let parsed = OffsetDateTime::parse(value, &Rfc3339).map_err(|_| ())?;
     let millis = parsed.unix_timestamp_nanos() / 1_000_000;
-    i64::try_from(millis)
-        .map(Some)
-        .map_err(|_| protocol_error())
+    i64::try_from(millis).map(Some).map_err(|_| ())
+}
+
+fn parse_github_timestamp(value: Option<&str>) -> Result<Option<i64>, GitHubRepoFetchError> {
+    parse_github_timestamp_value(value).map_err(|_| protocol_error())
 }
 
 impl RawRepository {

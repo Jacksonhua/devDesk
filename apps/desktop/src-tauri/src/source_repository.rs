@@ -414,6 +414,74 @@ impl<'a> SourceRepository<'a> {
         Ok(records)
     }
 
+    /// The most recent SyncRecord of `source_id` that carries at least one
+    /// coverage row whose scope key starts with `scope_prefix`. Recency follows
+    /// `started_at` then insertion order (`rowid`), the same tie-break as
+    /// `list_history`; later coverage-less records (for example an auth-only
+    /// or repo-only GitHub sync) never hide an earlier matching record. The
+    /// record's coverage is loaded in position order just like `list_history`.
+    pub async fn latest_sync_for_scope_prefix(
+        &self,
+        source_id: &str,
+        scope_prefix: &str,
+    ) -> Result<Option<SyncRecordView>, sqlx::Error> {
+        let row = sqlx::query(
+            "SELECT r.id, r.source_id, r.started_at, r.finished_at, r.result, \
+                    r.error_code, r.error_message \
+             FROM source_sync_records r \
+             WHERE r.source_id = ? \
+               AND EXISTS ( \
+                   SELECT 1 FROM source_sync_coverage c \
+                   WHERE c.sync_id = r.id AND c.scope_key LIKE ? || '%' \
+               ) \
+             ORDER BY r.started_at DESC, r.rowid DESC \
+             LIMIT 1",
+        )
+        .bind(source_id)
+        .bind(scope_prefix)
+        .fetch_optional(self.pool)
+        .await?;
+        let Some(row) = row else {
+            return Ok(None);
+        };
+
+        let result_text = string_column(&row, "result")?;
+        let result = SyncResult::from_db_str(&result_text).ok_or_else(|| inconsistent("result"))?;
+        let mut record = SyncRecordView {
+            id: string_column(&row, "id")?,
+            source_id: string_column(&row, "source_id")?,
+            started_at: row.try_get("started_at")?,
+            finished_at: row.try_get("finished_at")?,
+            result,
+            error: optional_reason(row.try_get("error_code")?, row.try_get("error_message")?),
+            coverage: Vec::new(),
+        };
+
+        let coverage_rows = sqlx::query(
+            "SELECT scope_key, scope_label, refreshed, confirmed_at, reason_code, reason_message \
+             FROM source_sync_coverage \
+             WHERE sync_id = ? \
+             ORDER BY position",
+        )
+        .bind(&record.id)
+        .fetch_all(self.pool)
+        .await?;
+        for coverage_row in &coverage_rows {
+            let refreshed_value: i64 = coverage_row.try_get("refreshed")?;
+            record.coverage.push(SyncCoverageView {
+                scope_key: string_column(coverage_row, "scope_key")?,
+                scope_label: string_column(coverage_row, "scope_label")?,
+                refreshed: refreshed_value != 0,
+                confirmed_at: coverage_row.try_get("confirmed_at")?,
+                reason: optional_reason(
+                    coverage_row.try_get("reason_code")?,
+                    coverage_row.try_get("reason_message")?,
+                ),
+            });
+        }
+        Ok(Some(record))
+    }
+
     /// Latest successful confirmation per coverage scope. Historical rows remain;
     /// failed/unrefreshed rows have NULL confirmed_at and never contribute here.
     pub async fn scope_confirmations(
