@@ -4,9 +4,10 @@ title: GitHubPullRequest 只读同步
 milestone: M3
 type: AFK
 label: ready-for-agent
-status: in_progress
+status: done
 blocked_by: [26]
 started_at: 2026-12-19T10:45:12.242Z
+completed_at: 2026-12-19T11:26:40.968Z
 ---
 
 # 0028 — GitHubPullRequest 只读同步
