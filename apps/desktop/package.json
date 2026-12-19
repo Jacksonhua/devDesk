@@ -8,10 +8,12 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "verify:bundle": "node scripts/verify-windows-bundle.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "2.13.0",
+    "@tauri-apps/plugin-clipboard-manager": "2.5.0",
     "lucide-react": "1.94.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",

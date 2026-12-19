@@ -2,6 +2,7 @@ import { HashRouter, Navigate, Route, Routes } from 'react-router-dom';
 
 import './styles.css';
 import { AppShell } from './AppShell';
+import { StartupGate } from './StartupGate';
 import { tauriApi, type DesktopApi } from './api';
 import { MODULES, type PlaceholderKey } from './navigation';
 import { ModulePlaceholder } from './pages/ModulePlaceholder';
@@ -31,7 +32,9 @@ export function ApplicationRoutes({ api = tauriApi }: AppProps) {
 export default function App({ api = tauriApi }: AppProps) {
   return (
     <HashRouter>
-      <ApplicationRoutes api={api} />
+      <StartupGate api={api}>
+        <ApplicationRoutes api={api} />
+      </StartupGate>
     </HashRouter>
   );
 }

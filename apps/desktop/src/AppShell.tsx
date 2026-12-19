@@ -2,17 +2,23 @@ import { NavLink, Outlet } from 'react-router-dom';
 
 import { MODULES, NAV_GROUPS } from './navigation';
 
+export function BrandLockup() {
+  return (
+    <div className="brand-lockup">
+      <span className="brand-mark" aria-hidden="true">D</span>
+      <div>
+        <div className="brand-name">DevDesk</div>
+        <div className="brand-subtitle">Personal developer workspace</div>
+      </div>
+    </div>
+  );
+}
+
 export function AppShell() {
   return (
     <div className="app-shell">
       <aside className="sidebar">
-        <div className="brand-lockup">
-          <span className="brand-mark" aria-hidden="true">D</span>
-          <div>
-            <div className="brand-name">DevDesk</div>
-            <div className="brand-subtitle">Personal developer workspace</div>
-          </div>
-        </div>
+        <BrandLockup />
 
         <nav className="primary-nav" aria-label="主导航">
           <div className="nav-groups">
