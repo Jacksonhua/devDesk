@@ -21,6 +21,7 @@ tauri-plugin-clipboard-manager = "2"
 sha2 = "0.10"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "process", "time"] }
 uuid = { version = "1", features = ["v4"] }
+tauri-plugin-dialog = "2.9.0"
 
 [dev-dependencies]
 tempfile = "3"

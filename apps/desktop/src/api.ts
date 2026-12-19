@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
+import { open as openDialog } from '@tauri-apps/plugin-dialog';
 
 export type HealthState = 'ready' | 'attention';
 
@@ -166,6 +167,8 @@ export interface DesktopApi {
   createPersistenceCheck(note: string): Promise<PersistenceCheck>;
   /** Confirmed Projects only; candidates live only in the scan result. */
   listProjects(): Promise<Project[]>;
+  /** Opens the OS-native directory chooser. Returns null when cancelled. */
+  pickProjectDirectory(): Promise<string | null>;
   /** Read-only Git discovery. Never creates a Project or deletes existing data. */
   scanProjectDirectory(root: string): Promise<ScanResult>;
   /** Explicit user confirmation of a real Git worktree candidate. */
@@ -182,6 +185,14 @@ export const tauriApi: DesktopApi = {
   listPersistenceChecks: () => invoke<PersistenceCheck[]>('list_persistence_checks'),
   createPersistenceCheck: (note: string) => invoke<PersistenceCheck>('create_persistence_check', { note }),
   listProjects: () => invoke<Project[]>('list_projects'),
+  pickProjectDirectory: async () => {
+    const selected = await openDialog({
+      directory: true,
+      multiple: false,
+      title: '选择要扫描的目录',
+    });
+    return selected ?? null;
+  },
   scanProjectDirectory: (root: string) => invoke<ScanResult>('scan_project_directory', { root }),
   confirmProjectCandidate: (rootPath: string) =>
     invoke<Project>('confirm_project_candidate', { rootPath }),

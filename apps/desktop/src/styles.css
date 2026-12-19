@@ -241,7 +241,10 @@ textarea:focus { border-color: var(--primary); }
 .project-scan-panel .ui-state-panel { max-width: none; margin-top: 16px; }
 .project-scan-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 12px; }
 .project-scan-form .ui-field { min-width: 0; }
-.project-scan-form .primary-button { min-width: 132px; margin-bottom: 1px; }
+.project-scan-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+.project-scan-actions .primary-button { min-width: 132px; min-height: 38px; }
+.project-scan-actions .project-picker-button { min-height: 38px; font-size: 12px; }
+.project-scan-hint { margin: 9px 0 0; color: var(--ink-tertiary); font-size: 11px; line-height: 1.6; }
 .scan-result { margin-top: 18px; }
 .scan-summary { margin: 0 0 12px; color: var(--ink-subtle); font-size: 12px; line-height: 1.65; }
 .form-message.is-warning { border-color: #4c3d27; background: #201809; color: #e6b889; }
@@ -316,7 +319,8 @@ textarea:focus { border-color: var(--primary); }
 }
 @media (max-width: 760px) {
   .project-scan-form { grid-template-columns: 1fr; }
-  .project-scan-form .primary-button { width: 100%; }
+  .project-scan-actions { width: 100%; justify-content: flex-start; }
+  .project-scan-actions > * { flex: 1 1 auto; }
   .project-card, .project-path-detail { padding: 17px 15px; }
   .project-card-head, .project-path-head { flex-wrap: wrap; }
   .project-card-footer { align-items: flex-start; flex-direction: column; }

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
+import { FolderOpen } from 'lucide-react';
 
 import {
   errorMessage,
@@ -168,6 +169,7 @@ export default function ProjectsPage({ api = tauriApi }: ProjectsPageProps) {
   const [projectsError, setProjectsError] = useState<string | null>(null);
   const [root, setRoot] = useState('');
   const [scanning, setScanning] = useState(false);
+  const [pickingDirectory, setPickingDirectory] = useState(false);
   const [scanError, setScanError] = useState<string | null>(null);
   const [scanResult, setScanResult] = useState<ScanResult | null>(null);
   const [confirmingRoot, setConfirmingRoot] = useState<string | null>(null);
@@ -211,7 +213,7 @@ export default function ProjectsPage({ api = tauriApi }: ProjectsPageProps) {
 
   async function handleScan(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (scanning) return;
+    if (scanning || pickingDirectory) return;
     const trimmed = root.trim();
     setScanError(null);
     setConfirmError(null);
@@ -234,7 +236,7 @@ export default function ProjectsPage({ api = tauriApi }: ProjectsPageProps) {
   }
 
   async function handleConfirm(candidate: ProjectCandidate) {
-    if (confirmingRoot !== null || scanning) return;
+    if (confirmingRoot !== null || scanning || pickingDirectory) return;
     setConfirmError(null);
     setNotice(null);
     setConfirmingRoot(candidate.rootPath);
@@ -273,10 +275,28 @@ export default function ProjectsPage({ api = tauriApi }: ProjectsPageProps) {
     }
   }
 
+  async function handlePickDirectory() {
+    if (pickingDirectory || scanning) return;
+    setPickingDirectory(true);
+    setScanError(null);
+    try {
+      const selected = await api.pickProjectDirectory();
+      if (selected) {
+        setRoot(selected);
+        setConfirmError(null);
+        setNotice(null);
+      }
+    } catch (error) {
+      setScanError(`无法打开目录选择器：${errorMessage(error)}`);
+    } finally {
+      setPickingDirectory(false);
+    }
+  }
+
   const candidates = scanResult?.candidates ?? [];
   const alreadyConfirmed = scanResult?.alreadyConfirmed ?? [];
   const warnings = scanResult?.warnings ?? [];
-  const confirmBusy = scanning || confirmingRoot !== null;
+  const confirmBusy = scanning || pickingDirectory || confirmingRoot !== null;
 
   return (
     <div className="page-frame projects-page">
@@ -297,22 +317,42 @@ export default function ProjectsPage({ api = tauriApi }: ProjectsPageProps) {
           DevDesk 递归查找实际包含 <code>.git</code> 的工作副本，只读取 Git 元数据；扫描不会创建
           Project，也不会修改仓库。
         </p>
-        <form className="project-scan-form" onSubmit={(event) => { void handleScan(event); }} noValidate>
+        <form
+          className="project-scan-form"
+          onSubmit={(event) => { void handleScan(event); }}
+          aria-describedby="project-scan-hint"
+          noValidate
+        >
           <TextField
             label="扫描目录"
             id="project-scan-root"
-            hint="输入本机目录的完整路径。DevDesk 只读其中的 Git 元数据，不会修改仓库，也不会自动确认候选。"
             placeholder="例如：D:\\Projects"
             value={root}
             onChange={(event) => { setRoot(event.target.value); }}
-            disabled={scanning}
+            disabled={scanning || pickingDirectory}
             autoComplete="off"
             spellCheck={false}
+            aria-describedby="project-scan-hint"
           />
-          <Button type="submit" disabled={scanning}>
-            {scanning ? '正在扫描…' : '扫描工作副本'}
-          </Button>
+          <div className="project-scan-actions">
+            <Button
+              variant="ghost"
+              className="project-picker-button"
+              onClick={() => { void handlePickDirectory(); }}
+              disabled={scanning || pickingDirectory}
+            >
+              <FolderOpen size={15} strokeWidth={1.8} aria-hidden="true" />
+              {pickingDirectory ? '正在打开目录…' : '选择目录'}
+            </Button>
+            <Button type="submit" disabled={scanning || pickingDirectory}>
+              {scanning ? '正在扫描…' : '扫描工作副本'}
+            </Button>
+          </div>
         </form>
+        <p id="project-scan-hint" className="project-scan-hint">
+          输入本机目录的完整路径，或点击“选择目录”打开资源管理器。DevDesk 只读其中的 Git
+          元数据，不会修改仓库，也不会自动确认候选。
+        </p>
         {scanError && <p className="form-message is-error" role="alert">{scanError}</p>}
         {scanning && (
           <StatePanel
