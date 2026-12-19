@@ -4,8 +4,9 @@ title: ProjectRepo 与 GitHubRepo 匹配和确认
 milestone: M3
 type: AFK
 label: ready-for-agent
-status: open
+status: in_progress
 blocked_by: [5, 26]
+started_at: 2026-12-19T09:52:36.450Z
 ---
 
 # 0027 — ProjectRepo 与 GitHubRepo 匹配和确认
