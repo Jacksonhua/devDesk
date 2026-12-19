@@ -4,6 +4,8 @@
 
 > 0008 后记：本文档描述的 `ActivityPage`、日期范围分桶与 `list_activity_events` IPC 由 0009 交付；0008 的 `activity::list_visible_activity_events` 查询仍是唯一的可见性／排序规则，未复制、未放宽。
 
+> **0010 后记：** 0009 的只读页面、范围语义、未知时间分区与可见性查询未变。0010 现在由真实 Git Source 采集产生 `GIT_COMMIT_CREATED`（`source_type=GIT`、完整 OID 为 `source_id`、`time_source=git_committer`、回填 `is_backfilled=true`）；`activityFormat.ts` 对 `GIT + GIT_COMMIT_CREATED` 增加聚焦映射，headline 为 `提交「<存储主题>」`，detail 为校验后完整 OID 的前 8 位 `提交哈希 <short>`（非法 OID 不显示短哈希），其余非 `TASK` 来源／事件类型仍按本文通用规则降级。卡片继续分别显示 `occurredAt`（committer 时间）与 `collectedAt`（导入／确认时间），`is_backfilled` 显示“历史回填”徽标及说明，并按 `occurredAt` 本机日历日期分桶；新提交 `is_backfilled=false` 不显示历史徽标。没有新增 Activity 写入口、IPC、字段或 migration 对 0009 行为的改写；完整 0010 设计与限制见 [git-commit-history-0010.md](git-commit-history-0010.md)。本文中“没有 Git 事件生产者／Git 事件仅通用降级”等句子是 0009 当时边界。
+
 ## 1. 范围与边界
 
 交付：

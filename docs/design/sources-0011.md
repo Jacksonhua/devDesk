@@ -4,6 +4,8 @@
 
 > **0024 后续：** GitHub Source 现在会在首次成功授权后惰性创建（`id='github'`，内部 TTL 暂定 15 分钟；其授权、刷新与清除由 [GitHub device flow 与令牌生命周期（0024）](github-device-flow-0024.md) 管理）。0011 的通用 Source 视图、健康／同步／鲜度三轴和手动刷新规则不变；GitHub Source 不提供这里的通用手动刷新，以免在仓库同步（0026）之前伪造 coverage。
 
+> **0010 后续：** Git Source 的成功刷新现在还会在既有 snapshot 验证之后只读采集本地 Git 提交历史。`refresh_source("git")`、`refresh_project` 与扫描中已验证的 Git ProjectPath 共享 `record_git_path_refresh`：其单事务同时写提交 `ActivityEvent`、每 ProjectPath cursor／anchors、Git SyncRecord 与全部 coverage；某路径提交采集失败或游标冲突时，该路径 coverage 记为未刷新并带固定原因，只有同时完成 snapshot 验证与历史采集的路径才 `refreshed=1, confirmed_at=now`。Source health 仍只由既有健康检查／实际成功验证决定；TTL 与鲜度仍只按成功 `confirmed_at` 计算，失败／部分批次不撤销已有确认。Git Source 的 scope 仍是每个活跃 Git ProjectPath；没有新增 Source、自动调度或网络。详见 [Git 提交历史回填与新提交 Activity（0010）](git-commit-history-0010.md)。
+
 ## 1. 数据与唯一身份
 
 迁移 `apps/desktop/src-tauri/migrations/0005_sources.sql` 新增：

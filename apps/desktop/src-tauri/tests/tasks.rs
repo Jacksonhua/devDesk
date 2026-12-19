@@ -1318,6 +1318,8 @@ async fn schema_adds_only_tasks_and_activity_events_with_constraints_fks_and_ind
             "github_repos",
             "github_sync_repositories",
             "persistence_checks",
+            "project_path_git_commit_baseline_anchors",
+            "project_path_git_commit_cursors",
             "project_path_git_snapshots",
             "project_paths",
             "project_repos",

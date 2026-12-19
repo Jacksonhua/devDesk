@@ -1890,6 +1890,8 @@ async fn schema_adds_only_project_repos_with_per_project_dedupe_and_restrict_fk(
             "github_repos",
             "github_sync_repositories",
             "persistence_checks",
+            "project_path_git_commit_baseline_anchors",
+            "project_path_git_commit_cursors",
             "project_path_git_snapshots",
             "project_paths",
             "project_repos",
