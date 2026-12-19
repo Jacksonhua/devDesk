@@ -17,7 +17,7 @@ started_at: 2026-12-19T01:50:26.934Z
 
 ## Acceptance criteria
 
-- [ ] 应用壳承载主导航与路由：Overview、Projects、Agents、Tasks、GitHub、Activity、Settings；当前未接入的功能显示可解释的未接入状态，不编造假数据或指标。
+- [x] 应用壳承载主导航与路由：Overview、Projects、Agents、Tasks、GitHub、Activity、Settings；当前未接入的功能显示可解释的未接入状态，不编造假数据或指标。
 - [ ] 把 DESIGN.md 的 linear.app 约束落为共享 tokens：画布／表面／文字／细线／主强调色／成功色、圆角、间距、字体层级与焦点环；页面不得自行发明不一致的视觉体系。
 - [ ] 交付共用控件与状态：按钮、输入／选择、搜索、状态徽章、面板或卡片、模态／抽屉基础；Loading、Empty、Error、Permission Denied、Unavailable 有文字说明、可恢复动作且不只靠颜色。
 - [ ] 现有 0001 的最小数据库健康页迁入新壳并继续展示真实数据，作为新壳首条真实界面切片。
