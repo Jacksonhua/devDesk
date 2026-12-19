@@ -1,5 +1,13 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import {
+  act,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
+import { MemoryRouter, RouterProvider, createMemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 
 import { ApplicationRoutes } from './App';
@@ -10,7 +18,9 @@ import type {
   Source,
   SourceSyncRecord,
 } from './api';
+import GitHubRepoDetailPage from './pages/GitHubRepoDetailPage';
 import { isoDateTime, localTimestamp } from './pages/projectFormat';
+import { useGithubRepos } from './pages/useGithubRepos';
 
 const T0 = 1_797_610_000_000;
 const GAP_MESSAGE = 'GitHub 服务器请求失败，请稍后重试。';
@@ -158,6 +168,9 @@ describe('GitHub repository list and diagnostics', () => {
     expect(screen.getByText('正在读取 GitHub 仓库…')).toBeTruthy();
     expect(screen.getByRole('heading', { level: 1, name: 'GitHub' })).toBeTruthy();
     expect(screen.getByRole('button', { name: '同步所选仓库' })).toBeTruthy();
+    expect(
+      (screen.getByRole('button', { name: '同步所选仓库' }) as HTMLButtonElement).disabled,
+    ).toBe(true);
     expect(screen.queryByRole('heading', { level: 1, name: 'GitHub 尚未接入' })).toBeNull();
     expect(screen.queryByText('这里不会显示占位统计或虚构数据。')).toBeNull();
 
@@ -182,6 +195,9 @@ describe('GitHub repository list and diagnostics', () => {
 
     expect(await screen.findByRole('heading', { level: 3, name: 'acme/alpha' })).toBeTruthy();
     await waitFor(() => expect(screen.queryByText('正在读取 GitHub 仓库…')).toBeNull());
+    expect(
+      (screen.getByRole('button', { name: '同步所选仓库' }) as HTMLButtonElement).disabled,
+    ).toBe(false);
 
     const alphaCard = repoCard('42');
     expect(within(alphaCard).getByText('Alpha repo description')).toBeTruthy();
@@ -346,6 +362,43 @@ describe('GitHub repository list and diagnostics', () => {
     expect(within(repoCard('43')).getByText('FAILED')).toBeTruthy();
     expect(within(repoCard('43')).getByText(GAP_MESSAGE)).toBeTruthy();
     expect(within(repoCard('43')).getByText('github-server-error')).toBeTruthy();
+  });
+
+  it('does not claim full coverage when the latest sync record has no coverage entries', async () => {
+    const latestSync = makeRecord({ result: 'SUCCEEDED', coverage: [] });
+    const source = makeSource({ latestSync, history: [latestSync], scopes: [] });
+    const api = makeApi({
+      listGithubRepos: vi.fn().mockResolvedValue([makeRepo()]),
+      listSources: vi.fn().mockResolvedValue([source]),
+    });
+    renderAt('/github', api);
+
+    await screen.findByRole('heading', { level: 3, name: 'acme/alpha' });
+    const panel = screen.getByRole('region', { name: 'GitHub 来源状态' });
+    expect(within(panel).getByText('SUCCEEDED')).toBeTruthy();
+    expect(within(panel).getByText('最近一次同步记录没有覆盖明细（未记录范围）。')).toBeTruthy();
+    expect(within(panel).queryByText('最近一次同步没有未覆盖的范围。')).toBeNull();
+    const gapSection = within(panel).getByRole('region', { name: '最近一次同步未覆盖的范围' });
+    expect(within(gapSection).queryByRole('list')).toBeNull();
+    expect(within(gapSection).queryByText('未覆盖')).toBeNull();
+  });
+
+  it('says there are no gaps only when coverage exists and every scope refreshed', async () => {
+    const api = makeApi({
+      listGithubRepos: vi.fn().mockResolvedValue([makeRepo()]),
+      listSources: vi.fn().mockResolvedValue([makeSource()]),
+    });
+    renderAt('/github', api);
+
+    await screen.findByRole('heading', { level: 3, name: 'acme/alpha' });
+    const panel = screen.getByRole('region', { name: 'GitHub 来源状态' });
+    expect(within(panel).getByText('最近一次同步没有未覆盖的范围。')).toBeTruthy();
+    expect(within(panel).queryByText('最近一次同步记录没有覆盖明细（未记录范围）。')).toBeNull();
+    expect(
+      within(panel).getByRole('heading', { level: 3, name: '最近一次同步未覆盖的范围' }),
+    ).toBeTruthy();
+    expect(within(panel).queryByRole('heading', { level: 4 })).toBeNull();
+    expect(screen.queryByRole('heading', { level: 4 })).toBeNull();
   });
 
   it('disables the sync button while busy and applies the returned outcome', async () => {
@@ -516,6 +569,143 @@ describe('GitHub repository list and diagnostics', () => {
     expect(listGithubRepos).toHaveBeenCalledTimes(2);
     expect(listSources).toHaveBeenCalledTimes(2);
   });
+
+  it('shows the real list load error and recovers on explicit retry', async () => {
+    const message = '本地数据库暂时不可用。';
+    const listGithubRepos = vi
+      .fn()
+      .mockRejectedValueOnce(new Error(message))
+      .mockResolvedValueOnce([makeRepo()]);
+    const api = makeApi({
+      listGithubRepos,
+      listSources: vi.fn().mockResolvedValue([makeSource()]),
+    });
+    renderAt('/github', api);
+
+    expect(await screen.findByText(message)).toBeTruthy();
+    expect(screen.getByRole('alert').textContent).toContain(message);
+    expect(screen.getByText('无法读取 GitHub 仓库')).toBeTruthy();
+    expect(screen.queryByRole('heading', { level: 3, name: 'acme/alpha' })).toBeNull();
+    expect(listGithubRepos).toHaveBeenCalledOnce();
+
+    fireEvent.click(screen.getByRole('button', { name: '重试' }));
+
+    expect(await screen.findByRole('heading', { level: 3, name: 'acme/alpha' })).toBeTruthy();
+    expect(listGithubRepos).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(message)).toBeNull();
+    expect(screen.queryByText('无法读取 GitHub 仓库')).toBeNull();
+  });
+
+  it('keeps the loaded repository list visible with an inline alert when source diagnostics fail', async () => {
+    const message = '来源状态暂时不可用。';
+    const api = makeApi({
+      listGithubRepos: vi.fn().mockResolvedValue([makeRepo()]),
+      listSources: vi.fn().mockRejectedValue(new Error(message)),
+    });
+    renderAt('/github', api);
+
+    expect(await screen.findByRole('heading', { level: 3, name: 'acme/alpha' })).toBeTruthy();
+    const alert = screen.getByRole('alert');
+    expect(alert.textContent).toContain('无法读取 GitHub 来源状态：');
+    expect(alert.textContent).toContain(message);
+    expect(within(repoCard('42')).getByText('Alpha repo description')).toBeTruthy();
+    expect(screen.queryByText(/GitHub 来源尚未初始化或尚未连接/)).toBeNull();
+    expect(document.querySelector('[data-health]')).toBeNull();
+    expect(document.querySelector('[data-freshness]')).toBeNull();
+    expect(screen.getByRole('button', { name: '重试读取来源' })).toBeTruthy();
+  });
+});
+
+describe('GitHub repository state guards', () => {
+  it('keeps a newer sync outcome when an older pending list request resolves last', async () => {
+    const pendingList = deferred<GitHubRepo[]>();
+    const listGithubRepos = vi.fn(() => pendingList.promise);
+    const listSources = vi.fn().mockResolvedValue([makeSource()]);
+    const pendingSync = deferred<GitHubRepoSyncOutcome>();
+    const syncGithubRepos = vi.fn(() => pendingSync.promise);
+    const api = makeApi({ listGithubRepos, listSources, syncGithubRepos });
+    const { result } = renderHook(() => useGithubRepos(api));
+
+    expect(result.current.loading).toBe(true);
+    expect(result.current.repos).toBeNull();
+
+    // The page disables the sync button while loading; the generation guard also protects
+    // programmatic callers that start a sync while an older load is still pending.
+    let syncing!: Promise<void>;
+    act(() => {
+      syncing = result.current.sync();
+    });
+    expect(result.current.busy).toBe(true);
+
+    const syncedRepos = [makeRepo({ freshness: 'FRESH' })];
+    await act(async () => {
+      pendingSync.resolve({
+        source: makeSource({ freshness: 'FRESH' }),
+        repos: syncedRepos,
+        refreshed: 1,
+        failed: 0,
+      });
+      await syncing;
+    });
+    expect(result.current.repos).toEqual(syncedRepos);
+    expect(result.current.notice).toBe('已同步 1 个仓库。');
+    expect(result.current.loading).toBe(false);
+    expect(result.current.busy).toBe(false);
+
+    // The older initial list resolves last and must never overwrite the sync outcome.
+    await act(async () => {
+      pendingList.resolve([
+        makeRepo({ repositoryId: '99', name: 'old', fullName: 'acme/old' }),
+      ]);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(result.current.repos).toEqual(syncedRepos);
+    expect(result.current.notice).toBe('已同步 1 个仓库。');
+    expect(result.current.loadError).toBeNull();
+    expect(result.current.loading).toBe(false);
+  });
+
+  it('ignores reloads while sync owns state and performs exactly one bounded reload after a sync error', async () => {
+    const listGithubRepos = vi.fn().mockResolvedValue([makeRepo()]);
+    const listSources = vi.fn().mockResolvedValue([makeSource()]);
+    const failure = {
+      code: 'github-authorization-revoked',
+      message: 'GitHub 授权已失效，请重新授权。',
+    };
+    const pendingSync = deferred<GitHubRepoSyncOutcome>();
+    const syncGithubRepos = vi.fn(() => pendingSync.promise);
+    const api = makeApi({ listGithubRepos, listSources, syncGithubRepos });
+    const { result } = renderHook(() => useGithubRepos(api));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(listGithubRepos).toHaveBeenCalledOnce();
+
+    let syncing!: Promise<void>;
+    act(() => {
+      syncing = result.current.sync();
+    });
+    expect(result.current.busy).toBe(true);
+
+    // An explicit reload cannot start a competing load while the sync is in flight.
+    await act(async () => {
+      await result.current.reload();
+    });
+    expect(listGithubRepos).toHaveBeenCalledOnce();
+    expect(listSources).toHaveBeenCalledOnce();
+
+    await act(async () => {
+      pendingSync.reject(failure);
+      await syncing;
+    });
+    expect(result.current.actionError).toBe(failure.message);
+    expect(listGithubRepos).toHaveBeenCalledTimes(2);
+    expect(result.current.repos).toEqual([makeRepo()]);
+    expect(result.current.loading).toBe(false);
+    expect(result.current.busy).toBe(false);
+    expect(syncGithubRepos).toHaveBeenCalledOnce();
+
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(listGithubRepos).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe('GitHub repository detail', () => {
@@ -673,5 +863,72 @@ describe('GitHub repository detail', () => {
     expect(within(nav).getByRole('link', { name: 'GitHub' }).getAttribute('aria-current')).toBe(
       'page',
     );
+  });
+
+  it('never renders a stale repo when repositoryId changes while the first request is pending', async () => {
+    const first = deferred<GitHubRepo>();
+    const second = deferred<GitHubRepo>();
+    const getGithubRepo = vi.fn((repositoryId: string) =>
+      repositoryId === '42' ? first.promise : second.promise,
+    );
+    const api = makeApi({
+      getGithubRepo,
+      listSources: vi.fn().mockResolvedValue([]),
+    });
+    const router = createMemoryRouter(
+      [{ path: '/github/:repositoryId', element: <GitHubRepoDetailPage api={api} /> }],
+      { initialEntries: ['/github/42'] },
+    );
+    render(<RouterProvider router={router} />);
+
+    expect(screen.getByText('正在读取 GitHub 仓库详情…')).toBeTruthy();
+    expect(getGithubRepo).toHaveBeenCalledWith('42');
+
+    await act(async () => {
+      await router.navigate('/github/43');
+    });
+    expect(getGithubRepo).toHaveBeenCalledWith('43');
+
+    const beta = makeRepo({
+      repositoryId: '43',
+      name: 'beta',
+      fullName: 'acme/beta',
+      htmlUrl: 'https://github.com/acme/beta',
+      description: 'Beta repo description',
+    });
+    await act(async () => {
+      second.resolve(beta);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(await screen.findByRole('heading', { level: 1, name: 'acme/beta' })).toBeTruthy();
+    expect(within(detailField('repositoryId')).getByText('43')).toBeTruthy();
+
+    // The previous route's request resolves last and must never show its stale repo.
+    await act(async () => {
+      first.resolve(makeRepo());
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(screen.getByRole('heading', { level: 1, name: 'acme/beta' })).toBeTruthy();
+    expect(screen.queryByText('acme/alpha')).toBeNull();
+    expect(screen.queryByText('Alpha repo description')).toBeNull();
+    expect(screen.getByText('Beta repo description')).toBeTruthy();
+    expect(within(detailField('repositoryId')).getByText('43')).toBeTruthy();
+    expect(getGithubRepo).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the repository detail visible with an inline alert when source diagnostics fail', async () => {
+    const message = '来源状态暂时不可用。';
+    const api = makeApi({
+      getGithubRepo: vi.fn().mockResolvedValue(makeRepo()),
+      listSources: vi.fn().mockRejectedValue(new Error(message)),
+    });
+    renderAt('/github/42', api);
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'acme/alpha' })).toBeTruthy();
+    expect(within(detailField('repositoryId')).getByText('42')).toBeTruthy();
+    const alert = screen.getByRole('alert');
+    expect(alert.textContent).toContain('无法读取 GitHub 来源状态：');
+    expect(alert.textContent).toContain(message);
+    expect(within(detailField('fullName')).getByText('acme/alpha')).toBeTruthy();
   });
 });

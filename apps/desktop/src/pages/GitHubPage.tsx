@@ -1,25 +1,18 @@
-import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 
-import {
-  errorMessage,
-  tauriApi,
-  type DesktopApi,
-  type GitHubRepo,
-  type Source,
-} from '../api';
+import { tauriApi, type DesktopApi, type GitHubRepo, type Source } from '../api';
 import { Button, PageHeader, StatePanel, StatusBadge } from '../ui';
 import {
-  findGithubSource,
+  SOURCE_FRESHNESS_LABEL,
+  SOURCE_HEALTH_LABEL,
+  SOURCE_SYNC_LABEL,
   formatSourceTtl,
-  GITHUB_FRESHNESS_LABEL,
-  GITHUB_HEALTH_LABEL,
-  GITHUB_SYNC_LABEL,
-  githubFreshnessTone,
-  githubHealthTone,
-  githubSyncTone,
-} from './githubFormat';
+  sourceFreshnessTone,
+  sourceHealthTone,
+  sourceSyncTone,
+} from './sourceFormat';
 import { isoDateTime, localTimestamp } from './projectFormat';
+import { useGithubRepos } from './useGithubRepos';
 
 interface GitHubPageProps {
   api?: DesktopApi;
@@ -31,11 +24,13 @@ function GitHubSourceSummary({
   sourceError,
   onRetry,
   reloading,
+  busy,
 }: {
   source: Source | null;
   sourceError: string | null;
   onRetry: () => void;
   reloading: boolean;
+  busy: boolean;
 }) {
   const gaps = source?.latestSync
     ? source.latestSync.coverage.filter((coverage) => !coverage.refreshed)
@@ -61,7 +56,7 @@ function GitHubSourceSummary({
             无法读取 GitHub 来源状态：{sourceError}
             {source ? '（下方为上一次成功读取的诊断，可能不是最新。）' : ''}
           </p>
-          <Button variant="quiet" onClick={onRetry} disabled={reloading}>
+          <Button variant="quiet" onClick={onRetry} disabled={reloading || busy}>
             {reloading ? '正在重试…' : '重试读取来源'}
           </Button>
         </div>
@@ -80,7 +75,7 @@ function GitHubSourceSummary({
       {source && (
         <>
           {!source.enabled && (
-            <p className="github-source-paused" role="status">
+            <p className="github-scope-paused" role="status">
               GitHub 来源已停用；请在 Settings 的 GitHub 连接区域重新启用后再同步。下方是停用前仍保留的真实诊断。
             </p>
           )}
@@ -89,11 +84,11 @@ function GitHubSourceSummary({
             <div className="github-source-fact">
               <span className="metric-label">健康 · HEALTH</span>
               <div className="source-fact-value">
-                <StatusBadge tone={githubHealthTone(source.health.status)}>
+                <StatusBadge tone={sourceHealthTone(source.health.status)}>
                   {source.health.status}
                 </StatusBadge>
                 <span className="source-status-label">
-                  {GITHUB_HEALTH_LABEL[source.health.status]}
+                  {SOURCE_HEALTH_LABEL[source.health.status]}
                 </span>
               </div>
               {source.health.reason && (
@@ -121,11 +116,11 @@ function GitHubSourceSummary({
               {source.latestSync ? (
                 <>
                   <div className="source-fact-value">
-                    <StatusBadge tone={githubSyncTone(source.latestSync.result)}>
+                    <StatusBadge tone={sourceSyncTone(source.latestSync.result)}>
                       {source.latestSync.result}
                     </StatusBadge>
                     <span className="source-status-label">
-                      {GITHUB_SYNC_LABEL[source.latestSync.result]}
+                      {SOURCE_SYNC_LABEL[source.latestSync.result]}
                     </span>
                   </div>
                   {source.latestSync.error && (
@@ -153,11 +148,11 @@ function GitHubSourceSummary({
             <div className="github-source-fact">
               <span className="metric-label">数据鲜度 · FRESHNESS</span>
               <div className="source-fact-value">
-                <StatusBadge tone={githubFreshnessTone(source.freshness)}>
+                <StatusBadge tone={sourceFreshnessTone(source.freshness)}>
                   {source.freshness}
                 </StatusBadge>
                 <span className="source-status-label">
-                  {GITHUB_FRESHNESS_LABEL[source.freshness]}
+                  {SOURCE_FRESHNESS_LABEL[source.freshness]}
                 </span>
               </div>
               <p className="source-time">
@@ -177,9 +172,11 @@ function GitHubSourceSummary({
           </div>
 
           <section className="source-block" aria-label="最近一次同步未覆盖的范围">
-            <h4>最近一次同步未覆盖的范围</h4>
+            <h3>最近一次同步未覆盖的范围</h3>
             {!source.latestSync ? (
               <p className="source-empty">尚无同步记录，暂无覆盖明细。</p>
+            ) : source.latestSync.coverage.length === 0 ? (
+              <p className="source-empty">最近一次同步记录没有覆盖明细（未记录范围）。</p>
             ) : gaps.length === 0 ? (
               <p className="source-empty">最近一次同步没有未覆盖的范围。</p>
             ) : (
@@ -220,7 +217,7 @@ function GitHubSourceSummary({
                       </time>
                     </span>
                     <span className="source-history-result">
-                      {record.result} · {GITHUB_SYNC_LABEL[record.result]}
+                      {record.result} · {SOURCE_SYNC_LABEL[record.result]}
                     </span>
                     {record.error && (
                       <span className="source-reason">
@@ -271,10 +268,10 @@ function GitHubRepoCard({ repo }: { repo: GitHubRepo }) {
           <div>
             <dt>数据鲜度 · FRESHNESS</dt>
             <dd>
-              <StatusBadge tone={githubFreshnessTone(repo.freshness)}>
+              <StatusBadge tone={sourceFreshnessTone(repo.freshness)}>
                 {repo.freshness}
               </StatusBadge>
-              <span className="source-status-label">{GITHUB_FRESHNESS_LABEL[repo.freshness]}</span>
+              <span className="source-status-label">{SOURCE_FRESHNESS_LABEL[repo.freshness]}</span>
             </dd>
           </div>
           <div>
@@ -290,11 +287,11 @@ function GitHubRepoCard({ repo }: { repo: GitHubRepo }) {
             <dd>
               {repo.lastSyncResult ? (
                 <>
-                  <StatusBadge tone={githubSyncTone(repo.lastSyncResult)}>
+                  <StatusBadge tone={sourceSyncTone(repo.lastSyncResult)}>
                     {repo.lastSyncResult}
                   </StatusBadge>
                   <span className="source-status-label">
-                    {GITHUB_SYNC_LABEL[repo.lastSyncResult]}
+                    {SOURCE_SYNC_LABEL[repo.lastSyncResult]}
                   </span>
                 </>
               ) : (
@@ -322,67 +319,18 @@ function GitHubRepoCard({ repo }: { repo: GitHubRepo }) {
 }
 
 export function GitHubPage({ api = tauriApi }: GitHubPageProps) {
-  const [repos, setRepos] = useState<GitHubRepo[] | null>(null);
-  const [source, setSource] = useState<Source | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [sourceError, setSourceError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [actionError, setActionError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-
-  async function load() {
-    setLoading(true);
-    setLoadError(null);
-    setSourceError(null);
-    const [reposResult, sourcesResult] = await Promise.allSettled([
-      api.listGithubRepos(),
-      api.listSources(),
-    ]);
-    if (reposResult.status === 'fulfilled') {
-      setRepos(reposResult.value);
-    } else {
-      setLoadError(errorMessage(reposResult.reason));
-    }
-    if (sourcesResult.status === 'fulfilled') {
-      setSource(findGithubSource(sourcesResult.value));
-    } else {
-      setSourceError(errorMessage(sourcesResult.reason));
-    }
-    setLoading(false);
-  }
-
-  useEffect(() => {
-    void load();
-    // The API object is the IPC boundary for this mount; explicit retries call load again.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [api]);
-
-  async function sync() {
-    if (busy) return;
-    setBusy(true);
-    setActionError(null);
-    setNotice(null);
-    try {
-      const outcome = await api.syncGithubRepos();
-      setRepos(outcome.repos);
-      setSource(outcome.source);
-      setLoadError(null);
-      setSourceError(null);
-      setNotice(
-        outcome.failed > 0
-          ? `已同步 ${outcome.refreshed} 个仓库，${outcome.failed} 个失败。`
-          : `已同步 ${outcome.refreshed} 个仓库。`,
-      );
-    } catch (error) {
-      setActionError(errorMessage(error));
-      // One bounded reload after a failed sync (for example 401 or no active targets);
-      // never an automatic retry loop. Existing data stays visible while reloading.
-      await load();
-    } finally {
-      setBusy(false);
-    }
-  }
+  const {
+    repos,
+    source,
+    loading,
+    loadError,
+    sourceError,
+    busy,
+    actionError,
+    notice,
+    reload,
+    sync,
+  } = useGithubRepos(api);
 
   const initialLoading = loading && repos === null && loadError === null;
 
@@ -393,7 +341,7 @@ export function GitHubPage({ api = tauriApi }: GitHubPageProps) {
         title="GitHub"
         description="只读查看已同步的 GitHub 仓库快照、稳定身份与同步诊断。DevDesk 不会在 GitHub 上创建、修改、评审或触发任何操作。"
         actions={(
-          <Button onClick={() => { void sync(); }} disabled={busy}>
+          <Button onClick={() => { void sync(); }} disabled={busy || loading}>
             {busy ? '正在同步…' : '同步所选仓库'}
           </Button>
         )}
@@ -420,7 +368,7 @@ export function GitHubPage({ api = tauriApi }: GitHubPageProps) {
           title="无法读取 GitHub 仓库"
           description={loadError}
           action={(
-            <Button onClick={() => { void load(); }} disabled={loading}>
+            <Button onClick={() => { void reload(); }} disabled={loading || busy}>
               {loading ? '正在重试…' : '重试'}
             </Button>
           )}
@@ -431,8 +379,9 @@ export function GitHubPage({ api = tauriApi }: GitHubPageProps) {
         <GitHubSourceSummary
           source={source}
           sourceError={sourceError}
-          onRetry={() => { void load(); }}
+          onRetry={() => { void reload(); }}
           reloading={loading}
+          busy={busy}
         />
       )}
 

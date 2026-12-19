@@ -1,8 +1,11 @@
 import type { DataFreshness, Source, SourceHealthStatus, SyncResult } from '../api';
 import type { BadgeTone } from '../ui';
 
-/** Raw enum values stay visible next to these Chinese labels; status never relies on color. */
-export const GITHUB_HEALTH_LABEL: Record<SourceHealthStatus, string> = {
+/**
+ * Shared display helpers for Source health, Sync Result and Data Freshness.
+ * Raw enum values stay visible next to these Chinese labels; state never relies on color alone.
+ */
+export const SOURCE_HEALTH_LABEL: Record<SourceHealthStatus, string> = {
   AVAILABLE: '可用',
   UNAVAILABLE: '不可用',
   PERMISSION_DENIED: '权限被拒绝',
@@ -11,32 +14,32 @@ export const GITHUB_HEALTH_LABEL: Record<SourceHealthStatus, string> = {
   UNKNOWN: '未知',
 };
 
-export const GITHUB_FRESHNESS_LABEL: Record<DataFreshness, string> = {
+export const SOURCE_FRESHNESS_LABEL: Record<DataFreshness, string> = {
   UNVERIFIED: '尚未确认',
   FRESH: '新鲜',
   STALE: '已过期',
 };
 
-export const GITHUB_SYNC_LABEL: Record<SyncResult, string> = {
+export const SOURCE_SYNC_LABEL: Record<SyncResult, string> = {
   SUCCEEDED: '完整成功',
   PARTIAL: '部分完成',
   FAILED: '失败',
   CANCELLED: '已取消',
 };
 
-export function githubHealthTone(status: SourceHealthStatus): BadgeTone {
+export function sourceHealthTone(status: SourceHealthStatus): BadgeTone {
   if (status === 'AVAILABLE') return 'success';
   if (status === 'UNKNOWN' || status === 'UNSUPPORTED') return 'neutral';
   return 'attention';
 }
 
-export function githubFreshnessTone(freshness: DataFreshness): BadgeTone {
+export function sourceFreshnessTone(freshness: DataFreshness): BadgeTone {
   if (freshness === 'FRESH') return 'success';
   if (freshness === 'STALE') return 'attention';
   return 'neutral';
 }
 
-export function githubSyncTone(result: SyncResult): BadgeTone {
+export function sourceSyncTone(result: SyncResult): BadgeTone {
   if (result === 'SUCCEEDED') return 'success';
   if (result === 'PARTIAL' || result === 'FAILED') return 'attention';
   return 'neutral';

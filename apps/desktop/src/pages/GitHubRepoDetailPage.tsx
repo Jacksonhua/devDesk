@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 
 import {
@@ -10,14 +10,14 @@ import {
 } from '../api';
 import { Button, PageHeader, StatePanel, StatusBadge } from '../ui';
 import {
+  SOURCE_FRESHNESS_LABEL,
+  SOURCE_HEALTH_LABEL,
+  SOURCE_SYNC_LABEL,
   findGithubSource,
-  GITHUB_FRESHNESS_LABEL,
-  GITHUB_HEALTH_LABEL,
-  GITHUB_SYNC_LABEL,
-  githubFreshnessTone,
-  githubHealthTone,
-  githubSyncTone,
-} from './githubFormat';
+  sourceFreshnessTone,
+  sourceHealthTone,
+  sourceSyncTone,
+} from './sourceFormat';
 import { isoDateTime, localTimestamp } from './projectFormat';
 
 interface GitHubRepoDetailPageProps {
@@ -59,21 +59,39 @@ export function GitHubRepoDetailPage({ api = tauriApi }: GitHubRepoDetailPagePro
   const [sourceError, setSourceError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  // The route id whose request produced the state above; renders for another id are loading.
+  const [stateId, setStateId] = useState(repositoryId);
+  const generationRef = useRef(0);
+  const mountedRef = useRef(true);
+  const requestedIdRef = useRef(repositoryId);
+  requestedIdRef.current = repositoryId;
 
   async function load() {
-    if (!repositoryId) {
+    const requestedId = repositoryId;
+    const token = ++generationRef.current;
+    setStateId(requestedId);
+    setSourceError(null);
+    setLoadError(null);
+    if (!requestedId) {
       setRepo(null);
       setLoadError('未提供 GitHub 仓库 ID。');
       setLoading(false);
       return;
     }
+    setRepo(null);
     setLoading(true);
-    setLoadError(null);
-    setSourceError(null);
     const [repoResult, sourcesResult] = await Promise.allSettled([
-      api.getGithubRepo(repositoryId),
+      api.getGithubRepo(requestedId),
       api.listSources(),
     ]);
+    // A newer request or route id wins; stale results never commit state.
+    if (
+      !mountedRef.current ||
+      token !== generationRef.current ||
+      requestedIdRef.current !== requestedId
+    ) {
+      return;
+    }
     if (repoResult.status === 'fulfilled') {
       setRepo(repoResult.value);
     } else {
@@ -89,18 +107,29 @@ export function GitHubRepoDetailPage({ api = tauriApi }: GitHubRepoDetailPagePro
   }
 
   useEffect(() => {
+    mountedRef.current = true;
     void load();
+    return () => {
+      mountedRef.current = false;
+      // Invalidate pending results for the previous repositoryId and on unmount.
+      generationRef.current += 1;
+    };
     // The API object and repositoryId are the boundary for this view; retries call load again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [api, repositoryId]);
 
+  const stateIsForRoute = stateId === repositoryId;
+  const showLoading = !stateIsForRoute || loading;
+  const showLoadError = stateIsForRoute && !loading && loadError !== null;
+  const showRepo = stateIsForRoute && !loading && loadError === null && repo !== null;
+
   return (
-    <div className="page-frame github-page github-detail-page" aria-busy={loading}>
+    <div className="page-frame github-page github-detail-page" aria-busy={showLoading}>
       <p className="github-detail-back">
         <Link className="quiet-link" to="/github">← 返回 GitHub 仓库列表</Link>
       </p>
 
-      {loading && (
+      {showLoading && (
         <StatePanel
           kind="loading"
           title="正在读取 GitHub 仓库详情…"
@@ -108,7 +137,7 @@ export function GitHubRepoDetailPage({ api = tauriApi }: GitHubRepoDetailPagePro
         />
       )}
 
-      {!loading && loadError && (
+      {showLoadError && (
         <>
           <PageHeader
             eyebrow="CONNECTIONS / GITHUB / REPOSITORY"
@@ -127,7 +156,7 @@ export function GitHubRepoDetailPage({ api = tauriApi }: GitHubRepoDetailPagePro
         </>
       )}
 
-      {!loading && !loadError && repo && (
+      {showRepo && repo && (
         <>
           <PageHeader
             eyebrow="CONNECTIONS / GITHUB / REPOSITORY"
@@ -152,10 +181,10 @@ export function GitHubRepoDetailPage({ api = tauriApi }: GitHubRepoDetailPagePro
             <StatusBadge tone="neutral">{repo.visibility}</StatusBadge>
             {repo.archived && <StatusBadge tone="attention">已归档</StatusBadge>}
             {repo.fork && <StatusBadge tone="neutral">Fork</StatusBadge>}
-            <StatusBadge tone={githubFreshnessTone(repo.freshness)}>
+            <StatusBadge tone={sourceFreshnessTone(repo.freshness)}>
               {repo.freshness}
             </StatusBadge>
-            <span className="source-status-label">{GITHUB_FRESHNESS_LABEL[repo.freshness]}</span>
+            <span className="source-status-label">{SOURCE_FRESHNESS_LABEL[repo.freshness]}</span>
           </div>
 
           <section className="github-detail-card" aria-labelledby="github-identity-title">
@@ -245,21 +274,21 @@ export function GitHubRepoDetailPage({ api = tauriApi }: GitHubRepoDetailPagePro
                 <TimeValue value={repo.lastConfirmedAt} empty="尚未记录" />
               </Fact>
               <Fact name="freshness" label="数据鲜度 · FRESHNESS">
-                <StatusBadge tone={githubFreshnessTone(repo.freshness)}>
+                <StatusBadge tone={sourceFreshnessTone(repo.freshness)}>
                   {repo.freshness}
                 </StatusBadge>
                 <span className="source-status-label">
-                  {GITHUB_FRESHNESS_LABEL[repo.freshness]}
+                  {SOURCE_FRESHNESS_LABEL[repo.freshness]}
                 </span>
               </Fact>
               <Fact name="lastSyncResult" label="最近单仓库同步结果 · SYNC RESULT">
                 {repo.lastSyncResult ? (
                   <>
-                    <StatusBadge tone={githubSyncTone(repo.lastSyncResult)}>
+                    <StatusBadge tone={sourceSyncTone(repo.lastSyncResult)}>
                       {repo.lastSyncResult}
                     </StatusBadge>
                     <span className="source-status-label">
-                      {GITHUB_SYNC_LABEL[repo.lastSyncResult]}
+                      {SOURCE_SYNC_LABEL[repo.lastSyncResult]}
                     </span>
                   </>
                 ) : (
@@ -282,11 +311,11 @@ export function GitHubRepoDetailPage({ api = tauriApi }: GitHubRepoDetailPagePro
               <div className="github-detail-source-health" data-health={source.health.status}>
                 <h3>GitHub 来源健康</h3>
                 <div className="source-fact-value">
-                  <StatusBadge tone={githubHealthTone(source.health.status)}>
+                  <StatusBadge tone={sourceHealthTone(source.health.status)}>
                     {source.health.status}
                   </StatusBadge>
                   <span className="source-status-label">
-                    {GITHUB_HEALTH_LABEL[source.health.status]}
+                    {SOURCE_HEALTH_LABEL[source.health.status]}
                   </span>
                 </div>
                 {source.health.reason && (
