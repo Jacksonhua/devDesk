@@ -4,9 +4,10 @@ title: GitHubRepo 基础同步与稳定身份
 milestone: M3
 type: AFK
 label: ready-for-agent
-status: in_progress
+status: done
 blocked_by: [25]
 started_at: 2026-12-19T08:58:24.817Z
+completed_at: 2026-12-19T09:39:48.123Z
 ---
 
 # 0026 — GitHubRepo 基础同步与稳定身份
