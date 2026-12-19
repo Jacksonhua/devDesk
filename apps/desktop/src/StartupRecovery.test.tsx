@@ -52,6 +52,11 @@ function makeFailedApi(overrides: Partial<DesktopApi> = {}): DesktopApi {
     getHealth: vi.fn().mockResolvedValue(readyHealth),
     listPersistenceChecks: vi.fn().mockResolvedValue([]),
     createPersistenceCheck: vi.fn(),
+    listProjects: vi.fn().mockResolvedValue([]),
+    scanProjectDirectory: vi.fn(),
+    confirmProjectCandidate: vi.fn(),
+    getProject: vi.fn(),
+    refreshProject: vi.fn(),
     ...overrides,
   };
 }

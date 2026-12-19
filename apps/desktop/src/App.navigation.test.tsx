@@ -23,6 +23,11 @@ function makeApi(): DesktopApi {
     getHealth: vi.fn().mockResolvedValue(readyHealth),
     listPersistenceChecks: vi.fn().mockResolvedValue([]),
     createPersistenceCheck: vi.fn(),
+    listProjects: vi.fn().mockResolvedValue([]),
+    scanProjectDirectory: vi.fn(),
+    confirmProjectCandidate: vi.fn(),
+    getProject: vi.fn(),
+    refreshProject: vi.fn(),
   };
 }
 
@@ -72,7 +77,6 @@ describe('application navigation shell', () => {
 
   it.each([
     ['/overview', 'Overview'],
-    ['/projects', 'Projects'],
     ['/tasks', 'Tasks'],
     ['/activity', 'Activity'],
     ['/agents', 'Agents'],
@@ -88,13 +92,24 @@ describe('application navigation shell', () => {
     expect(api.listPersistenceChecks).not.toHaveBeenCalled();
   });
 
-  it('navigates from a placeholder to diagnostics with keyboard-activatable links', async () => {
+  it('renders the real Projects page at /projects and marks Projects current', async () => {
     const api = renderAt('/projects');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Projects' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Projects' }).getAttribute('aria-current')).toBe('page');
+    expect(screen.queryByRole('heading', { level: 1, name: 'Projects 尚未接入' })).toBeNull();
+    expect(screen.getByText('还没有已确认的 Project')).toBeTruthy();
+    expect(api.listProjects).toHaveBeenCalledOnce();
+    expect(api.getHealth).not.toHaveBeenCalled();
+    expect(api.listPersistenceChecks).not.toHaveBeenCalled();
+  });
+
+  it('navigates from a placeholder to diagnostics with keyboard-activatable links', async () => {
+    const api = renderAt('/tasks');
     const settings = screen.getByRole('link', { name: 'Settings' });
     fireEvent.click(settings);
     expect(await screen.findByText('基础链路就绪')).toBeTruthy();
     expect(settings.getAttribute('aria-current')).toBe('page');
     expect(api.getHealth).toHaveBeenCalledOnce();
-    expect(screen.queryByRole('heading', { level: 1, name: 'Projects 尚未接入' })).toBeNull();
+    expect(screen.queryByRole('heading', { level: 1, name: 'Tasks 尚未接入' })).toBeNull();
   });
 });
