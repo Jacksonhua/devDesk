@@ -2177,15 +2177,15 @@ async fn migration_0009_adds_only_github_repos_with_stable_identity_schema() {
     let app_data = tempdir().unwrap();
     let database = initialize_database(app_data.path()).await.unwrap();
     let health = inspect_health(&database).await.unwrap();
-    assert_eq!(health.migration_version, 9);
-    assert_eq!(health.migrations.len(), 9);
+    assert_eq!(health.migration_version, 10);
+    assert_eq!(health.migrations.len(), 10);
     assert_eq!(
         health
             .migrations
             .iter()
             .map(|migration| migration.version)
             .collect::<Vec<_>>(),
-        vec![1, 2, 3, 4, 5, 6, 7, 8, 9]
+        vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     );
     assert!(health.migrations.iter().all(|migration| migration.success));
 
@@ -2202,6 +2202,8 @@ async fn migration_0009_adds_only_github_repos_with_stable_identity_schema() {
         vec![
             "activity_events",
             "github_connection",
+            "github_pull_request_pages",
+            "github_pull_requests",
             "github_repos",
             "github_sync_repositories",
             "persistence_checks",
@@ -2216,7 +2218,6 @@ async fn migration_0009_adds_only_github_repos_with_stable_identity_schema() {
         ]
     );
     for absent in [
-        "github_pull_requests",
         "github_issues",
         "github_reviews",
         "github_repo_activity",
@@ -2229,7 +2230,7 @@ async fn migration_0009_adds_only_github_repos_with_stable_identity_schema() {
         .fetch_one(database.pool())
         .await
         .unwrap();
-        assert_eq!(found, 0, "{absent} is out of scope for 0026");
+        assert_eq!(found, 0, "{absent} is out of scope for 0026–0028");
     }
 
     let columns: Vec<(String, String, i64, i64)> = sqlx::query_as(

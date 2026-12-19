@@ -9,6 +9,9 @@ pub mod git;
 pub mod github_auth;
 pub mod github_auth_repository;
 pub mod github_matching;
+pub mod github_pull_request;
+pub mod github_pull_request_api;
+pub mod github_pull_request_repository;
 pub mod github_repo;
 pub mod github_repo_api;
 pub mod github_repo_repository;
@@ -177,6 +180,9 @@ pub fn run() {
             commands::list_github_repos,
             commands::get_github_repo,
             commands::sync_github_repos,
+            commands::list_github_pull_requests,
+            commands::get_github_pull_request,
+            commands::sync_github_pull_requests,
             commands::list_tasks,
             commands::create_task,
             commands::update_task,

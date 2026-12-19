@@ -13,6 +13,8 @@ import TasksPage from './pages/TasksPage';
 import ActivityPage from './pages/ActivityPage';
 import GitHubPage from './pages/GitHubPage';
 import GitHubRepoDetailPage from './pages/GitHubRepoDetailPage';
+import GitHubPullRequestsPage from './pages/GitHubPullRequestsPage';
+import GitHubPullRequestDetailPage from './pages/GitHubPullRequestDetailPage';
 
 interface AppProps {
   api?: DesktopApi;
@@ -33,6 +35,11 @@ export function ApplicationRoutes({ api = tauriApi }: AppProps) {
         <Route path="tasks" element={<TasksPage api={api} />} />
         <Route path="activity" element={<ActivityPage api={api} />} />
         <Route path="github" element={<GitHubPage api={api} />} />
+        <Route path="github/pull-requests" element={<GitHubPullRequestsPage api={api} />} />
+        <Route
+          path="github/pull-requests/:repositoryId/:pullRequestId"
+          element={<GitHubPullRequestDetailPage api={api} />}
+        />
         <Route path="github/:repositoryId" element={<GitHubRepoDetailPage api={api} />} />
         <Route path="settings" element={<DiagnosticsPage api={api} />} />
         <Route path="*" element={<Navigate to={MODULES.settings.path} replace />} />

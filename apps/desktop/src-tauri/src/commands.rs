@@ -10,6 +10,11 @@ use crate::github_auth::{
     GitHubDeviceFlowView, HttpGitHubTransport,
 };
 use crate::github_matching::{self, ProjectRepoGithubMatch, ProjectRepoGithubMatchesView};
+use crate::github_pull_request::{
+    self, GitHubPullRequestSyncOutcome, GitHubPullRequestSyncPolicy, GitHubPullRequestView,
+    GitHubPullRequestsView,
+};
+use crate::github_pull_request_api::HttpGitHubPullRequestApi;
 use crate::github_repo::{self, GitHubRepoSyncOutcome, GitHubRepoSyncPolicy, GitHubRepoView};
 use crate::github_repo_api::HttpGitHubRepoApi;
 use crate::github_repository_api::HttpGitHubRepositoryApi;
@@ -458,6 +463,62 @@ pub async fn sync_github_repos(
         &api,
         application::unix_time_ms(),
         &GitHubRepoSyncPolicy::default(),
+    )
+    .await
+}
+
+fn github_pull_request_database_unavailable() -> ProjectError {
+    ProjectError::new(
+        "database-unavailable",
+        "本地数据库尚未就绪，无法读取或同步 GitHub Pull Request。",
+    )
+}
+
+#[tauri::command]
+pub async fn list_github_pull_requests(
+    state: tauri::State<'_, AppState>,
+) -> Result<GitHubPullRequestsView, ProjectError> {
+    let database = state
+        .database()
+        .map_err(|_| github_pull_request_database_unavailable())?;
+    github_pull_request::list_github_pull_requests(&database, application::unix_time_ms()).await
+}
+
+#[tauri::command]
+pub async fn get_github_pull_request(
+    repository_id: String,
+    pull_request_id: String,
+    state: tauri::State<'_, AppState>,
+) -> Result<GitHubPullRequestView, ProjectError> {
+    let database = state
+        .database()
+        .map_err(|_| github_pull_request_database_unavailable())?;
+    github_pull_request::get_github_pull_request(
+        &database,
+        &repository_id,
+        &pull_request_id,
+        application::unix_time_ms(),
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn sync_github_pull_requests(
+    state: tauri::State<'_, AppState>,
+) -> Result<GitHubPullRequestSyncOutcome, ProjectError> {
+    let database = state
+        .database()
+        .map_err(|_| github_pull_request_database_unavailable())?;
+    let store = OsCredentialStore::new();
+    let auth_transport = HttpGitHubTransport::new()?;
+    let api = HttpGitHubPullRequestApi::new()?;
+    let auth = GitHubAuthService::new(&database, &store, &auth_transport, state.github_flows());
+    github_pull_request::sync_selected_github_pull_requests(
+        &database,
+        &auth,
+        &api,
+        application::unix_time_ms(),
+        &GitHubPullRequestSyncPolicy::default(),
     )
     .await
 }

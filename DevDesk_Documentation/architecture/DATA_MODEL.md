@@ -169,6 +169,8 @@ Task 当前状态表是事实源。Task Service 处理创建、状态变更、�
 
 **0027 实现：** 不新增表或 migration，复用 `project_repos.provider`／`external_repo_id`：用户显式确认匹配后 `provider='github'`、`external_repo_id` 指向 `github_repos.repository_id`（GitHub 外部 Repository ID 十进制 TEXT）。`external_repo_id` 是应用层引用，目标必须存在于 `github_repos`；同一 GitHubRepo 可被多个 ProjectRepo／Project 共用（不建唯一约束），一个 ProjectRepo 只存一个匹配。URL 只用于按 `github.com/<owner>/<repo>` 规范化键生成候选，不自动确认、不充当身份；未同步仓库不可匹配。修正 ProjectRepo locator 的 `update_repo` 保留 provider／external_repo_id；`unlink` 仅清匹配字段并保留 ProjectRepo、GitHubRepo 与历史。详见 [ProjectRepo ↔ GitHubRepo 匹配和确认（0027）](../../docs/design/github-repo-matching-0027.md)。
 
+**0028 实现：** 新增 `github_pull_requests`：复合主键 `(repository_id, pull_request_id)`（GitHub 外部 Repository ID／PR 外部 `id` 的十进制 TEXT），`UNIQUE(repository_id, number)` 仅仓库内编号；保存 title、state（`OPEN`／`CLOSED`／`MERGED`）、html_url、可空 author_login／draft、来源时间 source_created_at／source_updated_at／merged_at／closed_at（仅元数据，`updated_at` 不作事件时间）、first_seen_at、last_synced_at（仅 200 快照写入推进）、last_confirmed_at（200／304 成功确认）、last_confirmed_sync_id（`refreshedInLatest` 精确比较最近 PR 同步记录）与 missing_at（仅完整成功枚举不再返回时标记，历史保留）。新增 `github_pull_request_pages`：每仓库每页 ETag、pull_request_ids（200 返回成员 JSON）、has_next 与 last_confirmed_at 作分页游标。并发的 200 快照 upsert／304 确认／分页游标／missing 标记／GitHub Source SyncRecord+coverage（每页 scope `github_prs:<repoId>:page:<n>`）／health 在同一事务，失败回滚且游标不前进。PR 与 Issue 分表（0029 不把 PR 写入 Issue）；不新增 Review／Branch 表，不写 ActivityEvent（0030）。详见 [GitHubPullRequest 只读同步（0028）](../../docs/design/github-pull-request-sync-0028.md)。
+
 `Notification` 完全不属于 V1：不建立通知实体、通知表、通知中心或规则引擎。Dashboard 的被动 Needs Attention 是应用查询结果，每项带来源、原因和时间。通知只有作为独立后续项目重新决策后才进入范围。
 
 ## 3. 关系概览
