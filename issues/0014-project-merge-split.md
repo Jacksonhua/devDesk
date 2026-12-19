@@ -23,7 +23,7 @@ started_at: 2026-12-19T15:22:54.256Z
 - [x] 既有 ActivityEvent 的原始 Project 归因保持不变，通过别名从保留者下可访问全部历史；不伪造它“一直属于保留者”。
 - [x] 拆分只移动明确勾选的关联或条目，未选项保持原归属；Task 的单个直接 Project 归属更新后其 Activity 历史仍可追溯，不删除历史。
 - [x] 路径／仓库唯一性、别名链／归档状态一致、跨事务失败回滚；不删除 Session、Task、Activity 或产生孤立引用。
-- [ ] 后续实现的 TaskLink、Session 归属与 Overview 查询遵守别名与归档规则；V1 不提供硬删除、历史清除或与 0008 冲突的物理操作。
+- [x] 后续实现的 TaskLink、Session 归属与 Overview 查询遵守别名与归档规则；V1 不提供硬删除、历史清除或与 0008 冲突的物理操作。
 
 ## Blocked by
 
