@@ -1,6 +1,6 @@
 # DevDesk V1 本地工单
 
-本文件由任务看板从 issues/*.md 生成。共 5 个里程碑、38 个任务；已完成 15／进行中 0／待开始 23。初始 V1 范围为 35 项，0036 是本地任务看板工作流。状态由 pnpm board／pnpm board:build 维护，不要手工改这张表。
+本文件由任务看板从 issues/*.md 生成。共 5 个里程碑、38 个任务；已完成 15／进行中 1／待开始 22。初始 V1 范围为 35 项，0036 是本地任务看板工作流。状态由 pnpm board／pnpm board:build 维护，不要手工改这张表。
 
 范围以 [V1 基线决定](../README.md) 为准，术语以 [GLOSSARY](../GLOSSARY.md) 为准，阶段目标以 [开发计划](../DevDesk_Documentation/development/DEVELOPMENT_PLAN.md) 为准。
 
@@ -33,7 +33,7 @@
 | 0005 | [从本地 remote 证据确认 ProjectRepo 关联](0005-project-repo-association.md) | M1 | AFK | done | 0003 |
 | 0006 | [Task 看板与原子活动写入](0006-task-kanban-slice.md) | M1 | AFK | done | 0003 |
 | 0007 | [Task 优先级、本机截止日期与排序](0007-task-priority-and-due-date.md) | M1 | AFK | done | 0006 |
-| 0008 | [Task 逻辑删除、恢复与历史保留](0008-task-soft-delete-restore.md) | M1 | AFK | open | 0006 |
+| 0008 | [Task 逻辑删除、恢复与历史保留](0008-task-soft-delete-restore.md) | M1 | AFK | in_progress | 0006 |
 | 0009 | [Task 活动时间线](0009-task-activity-timeline.md) | M1 | AFK | open | 0006 |
 | 0010 | [Git 提交回填与新提交活动](0010-git-commit-history-events.md) | M1 | AFK | open | 0003, 0009 |
 | 0011 | [Source 健康、同步结果、覆盖与鲜度](0011-source-health-sync-freshness.md) | M1 | AFK | done | 0003 |
