@@ -4,9 +4,10 @@ title: 确认本地 Git 工作副本为 Project
 milestone: M1
 type: AFK
 label: ready-for-agent
-status: in_progress
+status: done
 blocked_by: [1, 37]
 started_at: 2026-12-19T03:25:36.732Z
+completed_at: 2026-12-19T04:05:52.724Z
 ---
 
 # 0003 — 确认本地 Git 工作副本为 Project
