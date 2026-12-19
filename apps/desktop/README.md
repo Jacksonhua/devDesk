@@ -1,79 +1,167 @@
-# DevDesk Desktop — 应用壳与基础诊断（0001 + 0037）
+# DevDesk Desktop — 应用壳、Windows 安装包与脱敏诊断（0001 + 0002 + 0037）
 
-这是 DevDesk 的桌面应用：Tauri 2 + React + TypeScript + Rust + SQLx/SQLite。0001 提供数据库基础与健康页；0037 在其上建立应用导航壳、共享控件和真实未接入状态。Overview、Project、Task 等业务逻辑仍属于各自切片，尚未实现。
+这是 DevDesk 的桌面应用：Tauri 2 + React + TypeScript + Rust + SQLx/SQLite。0001 提供数据库基础与健康页；0037 建立应用导航壳、共享控件和真实未接入状态；0002 增加可安装的 Windows 包、结构化脱敏诊断日志和可重试的启动失败恢复界面。Overview、Project、Task 等业务逻辑仍属于各自切片，尚未实现。
 
 ## 前置环境
 
-- Windows 10/11，已安装 WebView2 Runtime；
+- Windows 10/11，已安装 WebView2 Runtime（Windows 11 通常自带；缺失时 NSIS 安装器会用官方 bootstrapper 联网安装）；
 - Rust stable（MSVC 工具链）与 Visual Studio Build Tools（含 C++ 工具）；
-- Node.js 24+ 与 pnpm。
+- Node.js 24+ 与 pnpm；
+- 首次构建需要联网下载 Cargo / npm 依赖；Tauri 首次打包 NSIS 时会下载固定版本的 NSIS 工具链（之后使用缓存）。
 
-## 命令
-
-在仓库根目录：
+首次在本 worktree 使用前端依赖，在仓库根目录运行：
 
 ```powershell
-pnpm desktop:dev       # Vite 开发服务 + Tauri 桌面窗口
-pnpm desktop:test      # Vitest 前端测试 + Cargo 数据库测试
-pnpm desktop:build     # 构建桌面可执行文件（--no-bundle；安装包由 0002 负责）
-pnpm test              # 看板测试 + 桌面测试
+pnpm --dir apps/desktop install --frozen-lockfile
 ```
 
-首次使用前端依赖时在 `apps/desktop` 运行 `pnpm install`。`pnpm desktop:build` 运行前会先做 TypeScript 检查和 Vite 生产构建，然后编译 Rust；不需要 `/no-bundle` 之外的打包工具。
+## 命令（在仓库根目录运行）
 
-## 最小健康页
+| 命令 | 作用 |
+|---|---|
+| `pnpm desktop:dev` | Vite 开发服务 + Tauri 桌面窗口 |
+| `pnpm desktop:test` | Vitest 前端测试 + 全部 Cargo 单元／集成测试（`tests/*.rs`） |
+| `pnpm desktop:build` | **正常构建**：`tsc --noEmit` + Vite 生产构建 + Cargo release + Tauri NSIS 安装包 |
+| `pnpm desktop:build:exe` | 只构建原始可执行文件（`tauri build --no-bundle`），不生成安装包 |
+| `pnpm desktop:verify:bundle` | 校验安装器配置与产物（存在、大小、MZ 头、版本、比源码新、SHA-256） |
+| `pnpm test` | 看板测试 + 桌面测试 |
 
-页面真实读取当前本地状态：
+构建产物（默认 Cargo target 目录）：
 
-- 数据库文件的真实路径（由 Tauri `app.path().app_data_dir()` 派生）；
-- SQLite 版本、`journal_mode`、`PRAGMA foreign_keys`；
-- SQLx Migration 记录、当前 schema 版本与成功标记；
-- **持久化探针**：写入一条诊断文本，完全退出桌面程序再打开后验证记录仍存在。它不是用户 Task，也不属于未来看板业务数据。
+```
+apps/desktop/src-tauri/target/release/DevDesk.exe
+apps/desktop/src-tauri/target/release/bundle/nsis/DevDesk_0.1.0_x64-setup.exe
+```
 
-READY 只在 migration 成功、WAL 开启、外键启用时显示；错误显示真实消息，不展示伪造的“正常”。
+如果设置了 `CARGO_TARGET_DIR`，上面两个路径位于该目录下（`release/...`）。`pnpm desktop:verify:bundle` 会自动使用 `CARGO_TARGET_DIR`，也支持 `node apps/desktop/scripts/verify-windows-bundle.mjs --target-dir <dir>`；`--config-only` 只检查配置。验证脚本不安装、不卸载、不访问用户数据。
 
-## 应用导航壳（0037）
+环境提示：
 
-- 路由使用 `HashRouter`（兼容 Tauri 打包后的本地文件）：`#/overview`、`#/projects`、`#/tasks`、`#/activity`、`#/agents`、`#/github`、`#/settings`；根路径默认进入 `/settings`，因为 Settings 是当前唯一有真实数据的模块。
-- 左侧主导航按工作台、连接、系统分组，使用统一 Lucide 图标；参考视频只用于分组、层级与减少重复入口，实际视觉仍是 [DESIGN.md](../../DESIGN.md) 的 `linear.app` 深色体系。
-- 六条尚未接入的导航页只显示解释与真实未接入状态，不调用 IPC、不显示虚构指标或占位统计。Settings 内保留真实数据库健康页和持久化探针。
-- 共用组件在 `src/ui.tsx`（样式 `src/ui.css`），tokens 在 `src/styles.css`；新页面不得自创第二套设计系统。完整指南：[docs/design/ui-foundation.md](../../docs/design/ui-foundation.md)。
-- 断点：≤980px 缩窄侧栏，≤760px 左导航改成顶部可换行导航标签、诊断页转单列；500px 实机截图验证七个入口都可见。
+- 从干净状态构建：先删除 `apps/desktop/dist`、`apps/desktop/src-tauri/target`（或自定义 `CARGO_TARGET_DIR`）再运行 `pnpm desktop:build`。依赖版本由 `pnpm-lock.yaml` 与 `Cargo.lock` 固定；仓库不承诺跨机器逐字节相同的安装器（PE 时间戳／压缩），但同一提交与配置会产出同一可安装包结构。
+- 本机若 F: 盘空间不足，可把 Cargo 目标目录放到空间充足的盘再构建：`$env:CARGO_TARGET_DIR='C:\devdesk-target'; pnpm desktop:build`。这只改变构建缓存位置，不改变应用安装或数据位置。
+- 某些全新 MSVC 环境在 debug 编译 C 依赖时会遇到 `cl D8050`；可设置 `$env:CARGO_PROFILE_DEV_DEBUG='0'` 后运行 `cargo test`。它只降低 debug 符号信息，不跳过测试、不改变 release 安装包；若仍失败请按真实编译器错误诊断。
+- 安装器未配置代码签名；Windows SmartScreen 可能提示未知发布者。可用 `pnpm desktop:verify:bundle` 打印的 SHA-256 核对产物。
+
+## Windows 安装、启动、升级与卸载
+
+### 安装与启动
+
+1. 运行 `pnpm desktop:build`，再运行 `pnpm desktop:verify:bundle`，确认输出 `Windows installer verification passed` 并记录安装器路径与 SHA-256。
+2. 双击 `apps/desktop/src-tauri/target/release/bundle/nsis/DevDesk_0.1.0_x64-setup.exe` 按向导安装。配置为 **NSIS `currentUser`**，默认安装到 `%LOCALAPPDATA%\DevDesk`，不需要管理员权限；HKCU 下写入卸载信息与开始菜单快捷方式。
+   - 静默安装（用于脚本验证）：`& '.\DevDesk_0.1.0_x64-setup.exe' /S`，等待进程结束后再继续。
+3. 从开始菜单 **DevDesk** 或运行 `%LOCALAPPDATA%\DevDesk\DevDesk.exe` 启动。
+4. 进入 Settings（默认页）应显示 `READY` 与真实数据库路径 `%APPDATA%\com.devdesk.desktop\data\devdesk.db`。写入一条“持久化探针”，完全退出后重新打开，记录应仍然存在。
+
+首次启动会创建 `%APPDATA%\com.devdesk.desktop\data\devdesk.db`（以及 SQLite 管理的 `-wal` / `-shm`）和 `%LOCALAPPDATA%\com.devdesk.desktop\logs\devdesk.log`。
+
+### 升级、重装、卸载与数据保留
+
+- **应用数据与安装目录、日志目录分离**：数据始终在 `%APPDATA%\com.devdesk.desktop\data\devdesk.db`，由 Tauri `app.path().app_data_dir()` 派生；日志在 `%LOCALAPPDATA%\com.devdesk.desktop\logs\`；程序只在 `%LOCALAPPDATA%\DevDesk`。安装器不会把数据库写到安装目录或当前工作目录。
+- **普通升级／同版本重装**：安装器识别已有安装并覆盖程序文件；应用数据目录不变，历史探针与后续任务数据保留。`bundle.windows.allowDowngrades=false`，旧版安装器会拒绝覆盖较新版本（避免旧 schema 打开较新数据）。
+- **卸载**：使用“设置 → 应用”或 `%LOCALAPPDATA%\DevDesk\uninstall.exe`（静默：`/S`）。卸载器移除程序文件、快捷方式与卸载登记。Tauri 2 的 NSIS 卸载确认页带有一个**默认未勾选**的“删除应用程序数据 / Delete the application data”复选框；只有用户显式勾选，或静默卸载时显式传入 `/DELETEAPPDATA`，才会删除 `%APPDATA%\com.devdesk.desktop` 与 `%LOCALAPPDATA%\com.devdesk.desktop`（数据、日志与 WebView 缓存）。**默认不要勾选它，也不要传 `/DELETEAPPDATA`**；默认流程保留用户数据。本任务没有自定义 installer hook/template，也没有加入自动清理、保留期或物理 purge。已在实机用静默 `/S`（不带 `/DELETEAPPDATA`）验证卸载后数据与日志仍在。
+- **卸载后重新安装／升级后**：仍读取同一个 `%APPDATA%\com.devdesk.desktop\data\devdesk.db`，原探针与历史数据保留。
+- **备份注意**：需要备份时复制整个 `data` 目录（包含 `devdesk.db`、`devdesk.db-wal`、`devdesk.db-shm`）；WAL 安全备份属于后续 0032，本任务不实现自动备份或保留策略。
+- 0002 的实机验证记录（安装 → 启动 → 探针 → 卸载 → 仍保留 → 重装 → 升级 → 仍保留）见任务报告；验收命令与结果应在合并前重新核对。
+
+### 安装器配置（`src-tauri/tauri.conf.json`）
+
+- `bundle.active: true`，`bundle.targets: ["nsis"]`（单一、明确的 Windows 安装器目标）；
+- `bundle.windows.nsis.installMode: "currentUser"`，`displayLanguageSelector: false`，`languages: ["English", "SimpChinese"]`，`compression: "lzma"`；
+- `bundle.windows.webviewInstallMode: { type: "downloadBootstrapper", silent: true }`（仅系统缺少 WebView2 时需要联网）；
+- `bundle.windows.allowDowngrades: false`；
+- 无自定义 installer hook/template，无 updater 配置；不引入自动更新、云服务、分析或遥测依赖（有 Rust 配置测试守卫）。
+
+## 结构化诊断日志与脱敏规则（0002）
+
+### 位置与格式
+
+- 日志目录来自 Tauri `app.path().app_log_dir()`：Windows 为 **`%LOCALAPPDATA%\com.devdesk.desktop\logs\devdesk.log`**（若该目录无法解析则回退到应用数据根下的 `logs`）。本地追加写入，不发送到网络、不依赖数据库、不采集外部数据。
+- **JSON Lines**：每个事件一行、一个完整 JSON 对象。公共字段：`ts`（UTC ISO-8601，毫秒）、`tsMs`（Unix 毫秒）、`level`（`info` / `warn` / `error`）、`event`（稳定事件名）、`app`（`devdesk`）、`appVersion`、`os`、`context`（扁平字符串字段）。
+- 启动事件在数据库打开之前创建 logger：`startup.started` → 成功时 `database.ready`（`phase=ready`、`migrationVersion`、`migrationsApplied`、`durationMs`）与 `startup.ready`；失败时 `database.initialization_failed` 与 `startup.failed`（`phase`、`reasonCode`、`reason`、`logFile`、`durationMs`）。数据库／Migration 失败时日志仍然写入。
+- 如果日志文件无法创建，不阻止启动：logger 结构化降级到 stderr，并以 `logger.file_unavailable` 记录；启动失败界面中的 `logLocation` 会显示显式的不可用占位符而不是不存在的路径。
+- 单个日志文件达到 1 MiB 时，下次启动会把它轮转为 `devdesk.log.1`（只保留一个旧文件）再新建；这是诊断日志轮转，不涉及用户数据。日志本身不是业务数据或备份。
+
+示例（字段均为真实结构；`reason` 已经过下方脱敏规则）：
+
+```json
+{"ts":"2026-12-19T02:30:00.000Z","tsMs":1797647400000,"level":"error","event":"database.initialization_failed","app":"devdesk","appVersion":"0.1.0","os":"windows","context":{"phase":"migrate","reasonCode":"migration-failed","reason":"error returned from database: (code: 1) table persistence_checks already exists","durationMs":"37"}}
+```
+
+### 显式脱敏规则（实现于 `src-tauri/src/logging.rs`，写入时强制）
+
+1. **凭据类字段名**：字段名大小写／分隔符不敏感地包含 `password`、`passwd`、`passphrase`、`pwd`、`secret`、`token`、`apiKey`、`authorization`、`cookie`、`credential`、`privateKey`、`accessKey`、`sessionKey`、`bearer` 之一时，值一律写成 `[REDACTED]`，不读取也不保存原值。
+2. **Agent 内容类字段名**：包含 `prompt`、`message`、`conversation`、`transcript`、`toolOutput`、`toolResult`、`stdout`、`stderr`、`content`、`summary`、`completion`、`response`、`reasoning`、`output`、`assistant`、`dialogue`、`instruction`、`chat`、`body` 之一时，值一律写成 `[REDACTED]`。这些键在日志 API 层被拦截；本切片不接入任何 Agent 采集，也不把探针内容、任务文本或数据库行值传给 logger。
+3. **允许字段里的凭据形态**：对其他字符串值（如 `reason`）执行形状清洗：`scheme://userinfo@host` 的 userinfo；`Bearer …` / `Basic …`；`password=…`、`token: …`、`api_key=…` 等敏感键赋值（包括带引号的值）；`github_pat_…`、`ghp_…`、`gho_…`、`ghu_…`、`ghs_…`、`ghr_…`、`sk-…`、`xoxb-…`、`xoxp-…`、`AKIA…`、JWT `eyJ…` 形态，均替换为 `[REDACTED]`。
+4. **路径**：应用数据根写成 `<APP_DATA>`，日志根写成 `<APP_LOG>`，占位符后的路径分隔符统一显示为 `/`（例如 `<APP_DATA>/data/devdesk.db`、`<APP_LOG>/devdesk.log`）。其他绝对路径（Windows 盘符路径、UNC、`/Users/…`、`/home/…`、`/root/…`、`/var/folders/…`、`/tmp/…`）一律从首次出现处到该字段末尾替换为 `<redacted-path>`（保守处理，因为路径可能含空格）。
+5. **行与长度**：值中的控制字符（CR/LF/Tab 等）变成空格，保证一个事件只占一行，值不能伪造额外日志记录；字符串值最多 600 个字符，超出后截断并加 `[truncated]`；字段名只保留字母数字与 `_ . -`（最多 64 字符）。
+6. **测试证明**：`tests/logging.rs` 覆盖凭据类字段、Agent 对话／消息／转录／工具输出字段、凭据形状、占位符路径（含用户名与临时目录）、多行注入、截断、追加写入、日志目录不可用降级与 UTC 时间格式。`tests/diagnostics.rs` 证明真实数据库失败时的日志仍写入且不含本机路径／用户名。
+
+限制：上述值清洗是模式匹配，是纵深防御而不是允许把任意敏感文本写入日志的许可。新增日志字段只应来自允许清单并附带测试；不要记录探针内容、Agent 正文、工具输出、令牌或数据库业务数据。日志文件是当前 Windows 用户的本机文件，本任务不做加密或上传。
+
+## 启动失败恢复界面（0002）
+
+- `src/StartupGate.tsx` 在渲染应用壳与路由前调用 `get_startup_status`。只有 Rust 启动层真实返回 `{ state: "ready" }` 才渲染 `AppShell`；`{ state: "failed", failure }` 时不显示主导航、不调用健康查询、不显示 READY，而是渲染 `src/pages/StartupRecovery.tsx`。
+- Rust 侧 `AppState` 只保存真实初始化的 `Option<Database>` 与 `StartupStatus`。`database()` 在失败时返回错误，不会伪造句柄；`get_startup_status` 只读内存状态；`retry_startup` 会**重新执行** `startup::initialize`（日志 → 打开 → Migration），仍失败就返回新的失败详情，只有成功才替换为 Ready 与数据库句柄。
+- 恢复页复用共享 `PageHeader`、`StatePanel kind="error"`、`Button`、`StatusBadge`、`ui.tsx` 控件与 `styles.css` tokens（无第二套设计系统、无第二套导航）。内容：真实失败标题／摘要、按错误分类的恢复步骤、明确“不自动删除／重建数据”的说明、脱敏诊断文本（可聚焦、可选择、可滚动）、原因代码／阶段／日志占位符／发生时间／版本、`重试初始化` 与 `复制脱敏诊断`。
+- 错误分类（`startup::recovery_for`）：`permission-denied`、`disk-full`、`database-locked`、`corrupt-database`、`data-directory-unavailable`、`database-open-failed`、`migration-failed`；`stage` 为 `directory` / `open` / `migrate`。每类都带可执行的恢复建议与备份提醒；诊断文本由 Rust 用同一份已清洗的 reason 生成，UI 不自行拼接或补全路径。
+- 剪贴板：优先使用官方 `@tauri-apps/plugin-clipboard-manager`（后端 `tauri-plugin-clipboard-manager`；capability 只允许 `clipboard-manager:allow-write-text`），失败时回退 `navigator.clipboard.writeText`，最后回退临时 textarea + `document.execCommand('copy')`；全部失败时显示 `role="alert"` 的手动复制指引（诊断文本始终可手动选择）。`src/clipboard.ts` 与 `src/clipboard.test.ts` 有对应测试。
+- 如果 `get_startup_status` RPC 本身失败（例如在普通浏览器直接打开 Vite 页面），`StartupGate` 会让路由渲染，由 Settings 诊断页展示真实的 IPC 读取错误，不伪造健康或 READY。
+
+### 可靠地复现真实数据库失败（测试入口）
+
+`src-tauri/src/startup.rs` 的 `initialize(&StartupPaths)` 与 `AppState::retry_startup` 是 Tauri 启动实际调用的同一路径，测试用真实临时目录触发：
+
+| 故障 | 触发方式（`tests/diagnostics.rs`） | 期望 |
+|---|---|---|
+| 数据目录不可用 | 在应创建 `data` 目录的位置放普通文件 | `stage=directory`、`code=data-directory-unavailable`、日志仍写入、`AppState::database()` 报错；移走阻塞文件后 `retry_startup()` 真正恢复 Ready |
+| 数据库文件损坏 | 写入非 SQLite 字节到 `data/devdesk.db` | `code=corrupt-database`、`database=None`、原文件字节保持不变（不删除／重建） |
+| Migration 失败 | 用 SQLx 预先创建冲突的 `persistence_checks` 表并插入一行 | `stage=migrate`、`code=migration-failed`、不产生 Ready、原表与原行仍在 |
+| 日志目录也不可用 | 日志路径被普通文件阻塞 | 启动仍返回失败详情；`logLocation` 明确为 unavailable，不 panic |
+| 分类矩阵 | `recovery_for` 对权限／磁盘满／锁占用／损坏／迁移等真实错误文本 | 稳定 code 与可执行 advice |
+
+这些测试走应用层 `startup::initialize` / `AppState`，不是给 UI 喂 mock 状态；前端测试（`src/StartupRecovery.test.tsx`）只验证恢复界面、复制、重试与“不伪造 READY”的呈现逻辑。
 
 ## 分层
 
 ```
-React App（只调用 typed invoke 包装）
-  → Tauri IPC commands
+React App（StartupGate → AppShell → 页面；只调用 typed invoke 包装）
+  → Tauri IPC commands（get_startup_status / retry_startup / get_database_health / 探针）
     → application（健康检查 / 探针验证 / UTC 毫秒）
-      → repositories（参数化 SQL）
-        → SQLite（应用数据目录的 data/devdesk.db）
+    → repositories（参数化 SQL）
+      → SQLite（%APPDATA%\com.devdesk.desktop\data\devdesk.db）
+  startup（Logger → initialize_database → migration；失败分类与诊断）
 ```
 
-- `src-tauri/src/database.rs`：创建应用数据目录、SQLite 连接池、SQLx Migrator。
+- `src-tauri/src/database.rs`：数据目录、SQLite 连接池、SQLx Migrator，以及带 `phase` 的 `DatabaseInitError`。
 - `src-tauri/src/repositories.rs`：查询健康指标与持久化探针。
 - `src-tauri/src/application.rs`：健康判定、输入验证与业务编排。
-- `src-tauri/src/commands.rs`：IPC 适配；`lib.rs` 组装 Tauri 与启动初始化。
-- `migrations/0001_initial.sql`：`persistence_checks` 表。Migration 已发布后只能追加，不修改历史。
-- `src/api.ts`：前端唯一 IPC 入口；`src/pages/DiagnosticsPage.tsx` 只依赖 `DesktopApi`，可独立做组件测试。
-- `src/App.tsx`、`AppShell.tsx`、`navigation.ts`：路由和唯一应用壳；`src/ui.tsx`：可复用控件与状态。
-- `src/App.test.tsx`：0001 健康页原行为；`App.navigation.test.tsx`：0037 导航、占位状态和切换；`ui.test.tsx`：共享组件与无障碍语义。
+- `src-tauri/src/logging.rs`：本地 JSON Lines 日志与写入时的脱敏规则（不依赖数据库／网络）。
+- `src-tauri/src/startup.rs`：启动编排、失败分类与恢复建议、脱敏诊断文本、`StartupStatus` 序列化契约。
+- `src-tauri/src/commands.rs`：IPC 适配；`lib.rs` 组装 Tauri、剪贴板插件、`AppState` 与启动。
+- `migrations/0001_initial.sql`：`persistence_checks` 表（未修改）。Migration 已发布后只能追加。
+- `src/api.ts`：前端唯一 IPC 入口（含 `StartupStatus` / `StartupFailure` 类型）；`src/clipboard.ts`：分层剪贴板适配。
+- `src/StartupGate.tsx`、`src/pages/StartupRecovery.tsx`：启动门禁与失败恢复页。
+- `src/pages/DiagnosticsPage.tsx`：Settings 真实健康页与持久化探针。
+- `src/App.tsx`、`AppShell.tsx`、`navigation.ts`、`ui.tsx`、`ui.css`、`styles.css`：唯一应用壳、路由、共享控件与 tokens。
+- 测试：`src/App.test.tsx`（0001 健康页原行为）、`App.navigation.test.tsx`（0037 导航）、`ui.test.tsx`、`StartupRecovery.test.tsx`（恢复／复制／重试）、`clipboard.test.ts`；`src-tauri/tests/database.rs`、`logging.rs`、`diagnostics.rs`、`installer_config.rs`。
+- `scripts/verify-windows-bundle.mjs`：安装器配置与产物验证（`pnpm desktop:verify:bundle`）。
 
 ## 本地数据
 
-数据库路径从 `app.path().app_data_dir()` 得到，再加 `data/devdesk.db`。本次 Windows 实机运行的位置是：
+数据库路径从 `app.path().app_data_dir()` 得到，再加 `data/devdesk.db`。Windows 实机位置：
 
-`%APPDATA%\com.devdesk.desktop\data\devdesk.db`
+`%APPDATA%\com.devdesk.desktop\data\devdesk.db`（`-wal` / `-shm` 同目录）
 
-WAL／SHM 文件由 SQLite 管理。不要硬编码此路径；不要只复制主 DB 文件当作备份。V1 后续的 WAL 安全备份由 0032 负责。
+日志位置：`%LOCALAPPDATA%\com.devdesk.desktop\logs\devdesk.log`（轮转文件 `devdesk.log.1`）。不要硬编码这些目录到产品逻辑；不要只复制主 DB 文件当作备份。WAL 安全备份由后续 0032 负责；本切片没有自动清理／保留期／物理清除入口。
 
 ## UI 约束
 
-[`DESIGN.md`](../../DESIGN.md) 与 [`UI_UX_SPEC.md`](../../DevDesk_Documentation/design/UI_UX_SPEC.md) 约束页面：Awesome Design MD 的 `linear.app` 风格、深色表面、淡紫蓝主操作、文字和颜色双重状态表达、无远程字体或 CDN。此尺寸的窗口为 1280×860，最小 760×560，窄屏布局在 760px 以下切换单列。
+[`DESIGN.md`](../../DESIGN.md) 与 [`UI_UX_SPEC.md`](../../DevDesk_Documentation/design/UI_UX_SPEC.md) 约束页面：Awesome Design MD 的 `linear.app` 风格、深色表面、淡紫蓝主操作、文字和颜色双重状态表达、无远程字体或 CDN。窗口默认 1280×860，最小 760×560，窄屏布局在 760px 以下切换单列。启动恢复页复用相同 tokens／控件并在 980px 以下改为单列；没有远程资源或新设计系统。
 
 ## 本切片边界
 
-- 没有外部项目、Git、GitHub 或 Agent 采集。
-- 导航中的 Overview／Projects／Tasks／Activity／Agents／GitHub 是诚实的未接入页；没有业务 Tasks、通知、AI 摘要或真实业务指标。
-- 不进安装器、升级或备份恢复：这些属于 0002／0032 等后续任务。
-- 不修改全局 DSH 设置；本任务本身仍在自己的 worktree 开发与合并。
+- 没有外部项目、Git、GitHub 或 Agent 采集；不读取任何 Agent 正文／工具输出。
+- 导航中的 Overview／Projects／Tasks／Activity／Agents／GitHub 仍是诚实的未接入页；没有业务 Tasks、通知、AI 摘要或真实业务指标。
+- 不引入自动更新、云服务、分析／遥测；安装器不联网收集数据。仅当系统缺少 WebView2 时，NSIS bootstrapper 按 Tauri 默认行为联网安装运行时。
+- 不实现自动保留期／彻底删除、备份恢复、迁移升级外的 schema 变更或安装器签名。
+- 不修改全局 DSH 设置；本任务仍在自己的 worktree 开发、测试并提交。

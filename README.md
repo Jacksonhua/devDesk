@@ -21,10 +21,37 @@
 | [AGENTS.md](AGENTS.md) | AI Coding 工具的项目级执行约束 |
 | [DESIGN.md](DESIGN.md) | UI 风格路由：Awesome Design MD 的 `linear.app` 与项目约束 |
 | [docs/workflows/task-board.md](docs/workflows/task-board.md) | 本地 HTML 看板、工单状态与 Git worktree 开发流程 |
-| [apps/desktop/README.md](apps/desktop/README.md) | 0001 桌面壳：依赖、开发／测试／构建命令、最小健康页与本地数据库 |
+| [apps/desktop/README.md](apps/desktop/README.md) | 桌面应用：依赖、开发／测试／安装包构建、脱敏诊断日志、启动失败恢复、本地数据库与数据保留 |
 | [docs/design/ui-foundation.md](docs/design/ui-foundation.md) | 0037 应用导航壳、共享布局、设计 tokens、UI 控件与状态规范 |
 | [adr/ADR.md](DevDesk_Documentation/adr/ADR.md) | 重要架构决策记录索引；各编号文件为正文 |
 | [GLOSSARY.md](GLOSSARY.md) | 已确认的 DevDesk 领域术语；只定义概念，不记录实现 |
+
+## 1.1 桌面应用：构建、安装与诊断（0002）
+
+前置：Windows 10/11 + WebView2 Runtime（Windows 11 通常自带）、Rust stable MSVC + Visual Studio Build Tools（C++）、Node.js 24+ 与 pnpm。首次构建前在仓库根目录安装前端依赖：
+
+```powershell
+pnpm --dir apps/desktop install --frozen-lockfile
+```
+
+在仓库根目录运行：
+
+| 命令 | 作用 |
+|---|---|
+| `pnpm desktop:dev` | Vite 开发服务 + Tauri 桌面窗口 |
+| `pnpm desktop:test` | Vitest 前端测试 + 全部 Cargo 单元／集成测试 |
+| `pnpm desktop:build` | **正常构建**：TypeScript 检查 + Vite 生产构建 + Cargo release + Windows NSIS 安装包 |
+| `pnpm desktop:build:exe` | 只构建原始可执行文件（不生成安装包） |
+| `pnpm desktop:verify:bundle` | 校验安装器配置与产物（MZ 头、大小、版本、产物新于源码、SHA-256） |
+| `pnpm test` | 看板测试 + 桌面测试 |
+
+- **安装包路径**：`apps/desktop/src-tauri/target/release/bundle/nsis/DevDesk_0.1.0_x64-setup.exe`（若设置 `CARGO_TARGET_DIR`，位于该目录的 `release/bundle/nsis/`）。`bundle.targets` 固定为 `nsis`，`installMode` 为 `currentUser`，默认安装到 `%LOCALAPPDATA%\DevDesk`，不需要管理员权限。安装器未签名，SmartScreen 可能提示未知发布者；用 `pnpm desktop:verify:bundle` 输出的 SHA-256 核对产物。
+- **安装／启动**：运行安装器按向导安装（静默安装加 `/S` 并等待结束）；从开始菜单 **DevDesk** 或 `%LOCALAPPDATA%\DevDesk\DevDesk.exe` 启动。默认进入 Settings，应显示 `READY` 与真实数据库路径；写入持久化探针，完全退出后重开仍在。
+- **数据位置**：`%APPDATA%\com.devdesk.desktop\data\devdesk.db`（`-wal` / `-shm` 同目录）。安装／升级／卸载不改变此路径，也不写工作目录。日志在 `%LOCALAPPDATA%\com.devdesk.desktop\logs\devdesk.log`。
+- **升级／重装／卸载**：同版本重装与普通升级覆盖程序文件并保留用户数据；`allowDowngrades=false` 拒绝旧版覆盖新版。Tauri 2 NSIS 卸载器移除程序与快捷方式；卸载确认页有一个**默认未勾选**的“删除应用程序数据”复选框（静默卸载对应显式 `/DELETEAPPDATA` 参数），**不要勾选／不要传该参数**。默认卸载／重装流程不删除用户数据目录；本任务不实现自动保留期或物理清除。备份需复制整个 `data` 目录（含 WAL／SHM）；WAL 安全备份属于后续 0032。
+- **脱敏诊断**：本地 JSON Lines 日志在数据库启动之前初始化，数据库／Migration 失败时仍写入；凭据类字段、Agent 对话／工具输出／转录字段被阻断，路径替换为 `<APP_DATA>` / `<APP_LOG>` / `<redacted-path>`。规则与测试见 [apps/desktop/README.md](apps/desktop/README.md)。
+- **启动失败**：数据库打开或 Migration 失败时显示恢复界面（恢复建议、可复制的脱敏诊断、`重试初始化`），不渲染应用壳或 READY；Rust 侧是真实失败状态，不会伪造数据库句柄。
+- **边界**：本切片不引入自动更新、云服务、分析或遥测；没有 GitHub／Agent 数据采集，也不修改外部只读边界。
 
 ## 2. 当前已确定的产品决策
 
