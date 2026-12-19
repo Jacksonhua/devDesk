@@ -10,7 +10,8 @@ import {
 } from 'lucide-react';
 
 export type ModuleKey = 'overview' | 'projects' | 'agents' | 'tasks' | 'github' | 'activity' | 'settings';
-export type PlaceholderKey = Exclude<ModuleKey, 'settings'>;
+/** Modules that still render the honest unavailable placeholder; implemented pages are excluded. */
+export type PlaceholderKey = Extract<ModuleKey, 'overview' | 'activity' | 'agents'>;
 
 export interface ModuleInfo {
   path: string;

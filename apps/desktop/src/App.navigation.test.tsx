@@ -47,6 +47,9 @@ function makeApi(): DesktopApi {
     listGithubAvailableRepositories: vi.fn(),
     addGithubSyncRepositories: vi.fn(),
     removeGithubSyncRepositories: vi.fn(),
+    listGithubRepos: vi.fn().mockResolvedValue([]),
+    getGithubRepo: vi.fn(),
+    syncGithubRepos: vi.fn(),
     confirmProjectRepo: vi.fn(),
     updateProjectRepo: vi.fn(),
     removeProjectRepo: vi.fn(),
@@ -105,7 +108,6 @@ describe('application navigation shell', () => {
     ['/overview', 'Overview'],
     ['/activity', 'Activity'],
     ['/agents', 'Agents'],
-    ['/github', 'GitHub'],
   ])('%s is an honest, non-fake unavailable module', (path, label) => {
     const api = renderAt(path);
     expect(screen.getByRole('heading', { level: 1, name: `${label} 尚未接入` })).toBeTruthy();
@@ -113,6 +115,20 @@ describe('application navigation shell', () => {
     expect(screen.getByText('这里不会显示占位统计或虚构数据。')).toBeTruthy();
     expect(screen.getByRole('status').textContent).toContain('尚未接入');
     expect(screen.queryByText('基础链路就绪')).toBeNull();
+    expect(api.getHealth).not.toHaveBeenCalled();
+    expect(api.listPersistenceChecks).not.toHaveBeenCalled();
+  });
+
+  it('renders the real GitHub page at /github and marks GitHub current', async () => {
+    const api = renderAt('/github');
+    expect(await screen.findByRole('heading', { level: 1, name: 'GitHub' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'GitHub' }).getAttribute('aria-current')).toBe('page');
+    expect(screen.queryByRole('heading', { level: 1, name: 'GitHub 尚未接入' })).toBeNull();
+    expect(screen.queryByText('这里不会显示占位统计或虚构数据。')).toBeNull();
+    expect(await screen.findByText('还没有同步的 GitHub 仓库')).toBeTruthy();
+    expect(api.listGithubRepos).toHaveBeenCalledOnce();
+    expect(await screen.findByText(/GitHub 来源尚未初始化或尚未连接/)).toBeTruthy();
+    expect(api.listSources).toHaveBeenCalledOnce();
     expect(api.getHealth).not.toHaveBeenCalled();
     expect(api.listPersistenceChecks).not.toHaveBeenCalled();
   });

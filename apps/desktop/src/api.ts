@@ -390,6 +390,44 @@ export interface GitHubRepositorySelectionResult {
   problems: GitHubRepositoryProblem[];
 }
 
+/**
+ * A synced GitHub repository snapshot (0026). `repositoryId` is the GitHub external
+ * Repository ID and the stable identity: renames, transfers and different remote URL
+ * forms never create a new object. `sourceUpdatedAt` is source metadata only and is
+ * never an event time. Nullable source fields are honestly unknown, never invented.
+ */
+export interface GitHubRepo {
+  repositoryId: string;
+  installationId: string;
+  ownerLogin: string;
+  name: string;
+  fullName: string;
+  htmlUrl: string;
+  description: string | null;
+  private: boolean;
+  fork: boolean;
+  archived: boolean;
+  visibility: string;
+  defaultBranch: string | null;
+  sourceCreatedAt: number | null;
+  sourceUpdatedAt: number | null;
+  sourcePushedAt: number | null;
+  firstSeenAt: number;
+  lastSyncedAt: number;
+  lastConfirmedAt: number;
+  freshness: DataFreshness;
+  lastSyncResult: SyncResult | null;
+  lastSyncError: SourceReason | null;
+}
+
+/** Result of one explicit sync of the selected GitHub sync scope. */
+export interface GitHubRepoSyncOutcome {
+  source: Source;
+  repos: GitHubRepo[];
+  refreshed: number;
+  failed: number;
+}
+
 export interface DesktopApi {
   /** In-memory startup status from the Rust app state; does not run a new DB init. */
   getStartupStatus(): Promise<StartupStatus>;
@@ -458,6 +496,12 @@ export interface DesktopApi {
   addGithubSyncRepositories(repositoryIds: string[]): Promise<GitHubRepositorySelectionResult>;
   /** Soft-remove local sync scope; saved history is retained and reselect is idempotent. */
   removeGithubSyncRepositories(repositoryIds: string[]): Promise<GitHubSyncRepository[]>;
+  /** Locally saved GitHub repo snapshots; never reads the network. */
+  listGithubRepos(): Promise<GitHubRepo[]>;
+  /** One locally saved GitHub repo snapshot by stable GitHub Repository ID. */
+  getGithubRepo(repositoryId: string): Promise<GitHubRepo>;
+  /** Read-only sync of the currently selected GitHub sync scope; never writes to GitHub. */
+  syncGithubRepos(): Promise<GitHubRepoSyncOutcome>;
   /** All live personal Tasks, ordered by creation time then UUID. */
   listTasks(): Promise<Task[]>;
   /**
@@ -541,6 +585,10 @@ export const tauriApi: DesktopApi = {
     invoke<GitHubRepositorySelectionResult>('add_github_sync_repositories', { repositoryIds }),
   removeGithubSyncRepositories: (repositoryIds: string[]) =>
     invoke<GitHubSyncRepository[]>('remove_github_sync_repositories', { repositoryIds }),
+  listGithubRepos: () => invoke<GitHubRepo[]>('list_github_repos'),
+  getGithubRepo: (repositoryId: string) =>
+    invoke<GitHubRepo>('get_github_repo', { repositoryId }),
+  syncGithubRepos: () => invoke<GitHubRepoSyncOutcome>('sync_github_repos'),
   listTasks: () => invoke<Task[]>('list_tasks'),
   createTask: (title: string, description: string | null, projectId: string | null) =>
     invoke<Task>('create_task', { title, description, projectId }),
