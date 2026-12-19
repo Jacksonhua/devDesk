@@ -24,7 +24,7 @@ started_at: 2026-12-19T06:31:36.306Z
 - [x] Task 活动发生时间为 DevDesk 直接确认的用户操作时间，`collected_at` 另存确认时间；不靠定时扫描 Task 表生成事件。
 - [x] 新 Task 的优先级／截止日期为未设置；刷新或重启后看板数据、状态与完成时间保持。
 - [x] 无外部 Agent 或 GitHub 数据时页面也可用；不根据 Session／PR 状态自动改 Task，不实现逻辑删除（由 0008 负责）或 TaskLink（由 0020 开始）。
-- [ ] 覆盖创建、编辑、归属、任意流转、重复流转、完成时间与事务回滚测试；界面有基本 Loading／Empty／Error。
+- [x] 覆盖创建、编辑、归属、任意流转、重复流转、完成时间与事务回滚测试；界面有基本 Loading／Empty／Error。
 
 ## Blocked by
 
