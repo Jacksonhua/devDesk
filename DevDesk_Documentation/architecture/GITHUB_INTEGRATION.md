@@ -22,6 +22,8 @@
 - **不进入 V1 验收：** Review 状态／请求与远端 Branch 快照。V1 的分支状态仅来自本地 Git；未来若重新纳入，必须另行定义实体、存储、增量与验收。
 - GitHub Actions、Commit Checks 等可以后续扩展，不作为 V1 的强制项。
 
+**0025 实现：** Settings 只读 `GET /user/installations` 与各安装的 `/repositories` 列出 App 已安装且当前账号可访问的仓库；初始选择为空，只有用户逐个／批量明确加入的仓库写入 `github_sync_repositories`（`repository_id`、`installation_id` 与最小显示元数据）。移除仅写 `removed_at`，不删行；重选同 id 幂等复用。`active_sync_repositories` 只在 GitHub 连接为 `CONNECTED`、刷新令牌未过期且 GitHub Source 启用时返回活跃选择，供 0026–0029 使用。目录读取是只读 GET，不修改 GitHub 安装范围；权限／安装／组织审批等错误以可恢复问题显示。详见 [GitHub 同步仓库的显式选择（0025）](../../docs/design/github-sync-repository-selection-0025.md)。
+
 ## 4. 只读约束
 
 V1 只调用读取型 API：
