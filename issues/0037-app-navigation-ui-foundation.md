@@ -4,9 +4,10 @@ title: "DevDesk 应用导航壳与共用 UI 基座"
 milestone: M0
 type: AFK
 label: ready-for-agent
-status: in_progress
+status: done
 blocked_by: [1]
 started_at: 2026-12-19T01:50:26.934Z
+completed_at: 2026-12-19T02:12:42.373Z
 ---
 
 # 0037 — DevDesk 应用导航壳与共用 UI 基座
