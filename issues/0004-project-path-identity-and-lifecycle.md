@@ -4,8 +4,9 @@ title: ProjectPath 身份、共享根、失联与归档
 milestone: M1
 type: AFK
 label: ready-for-agent
-status: open
+status: in_progress
 blocked_by: [3]
+started_at: 2026-12-19T04:37:11.152Z
 ---
 
 # 0004 — ProjectPath 身份、共享根、失联与归档
