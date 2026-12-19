@@ -18,7 +18,7 @@ started_at: 2026-12-19T06:31:36.306Z
 ## Acceptance criteria
 
 - [x] 用户从看板创建 Task，打开并可修改标题、描述、Project 归属；Task 直接归属至多一个 Project，未关联合法。
-- [ ] 六个固定状态均有真实列／详情控制，箭头只是建议顺序；普通 Task 可以移动到任意状态。
+- [x] 六个固定状态均有真实列／详情控制，箭头只是建议顺序；普通 Task 可以移动到任意状态。
 - [ ] 进入 DONE 写入 `completed_at`，DONE → 任意非 DONE 状态清空；CANCELLED 不写完成时间，也不视为完成。
 - [ ] 创建、状态变更、完成生成对应内部 `TASK_*` ActivityEvent；Task 当前状态写入、事件与必要关联校验在同一数据库事务提交。注入任一写入失败时两者一起回滚，不出现单边更新。
 - [ ] Task 活动发生时间为 DevDesk 直接确认的用户操作时间，`collected_at` 另存确认时间；不靠定时扫描 Task 表生成事件。
