@@ -6,17 +6,15 @@ import type {
   Project,
   ProjectRepo,
   ProjectRepoCandidate,
-  RemoteLocatorKind,
 } from '../api';
 import { Button, StatusBadge } from '../ui';
 import { isoDateTime, localTimestamp } from './projectFormat';
-import { ConfirmRepoModal, CorrectRepoModal, UnlinkRepoModal } from './ProjectRepoModals';
-
-const LOCATOR_KIND_LABEL: Record<RemoteLocatorKind, string> = {
-  network: '网络地址',
-  local: '本地路径',
-  generic: '原始地址',
-};
+import {
+  ConfirmRepoModal,
+  CorrectRepoModal,
+  LOCATOR_KIND_LABEL,
+  UnlinkRepoModal,
+} from './ProjectRepoModals';
 
 /**
  * 0005 — read-time candidate evidence + user-confirmed ProjectRepo associations.
@@ -57,7 +55,7 @@ export function ProjectRepoAssociations({
     onProjectUpdated(updated);
     setCorrecting(null);
     setNotice(
-      '已修正 ProjectRepo 关联。关联 ID 与创建时间保持不变；未修改 Project、路径、Git 配置或远程。',
+      '已修正 ProjectRepo 关联。关联 ID 与创建时间保持不变；Project 名称／状态、路径、Git 配置与远程未改动；仅关联地址／类别、关联与 Project 的 updated_at 时间记录按实际变化更新。',
     );
   }
 
@@ -101,13 +99,16 @@ export function ProjectRepoAssociations({
               <li
                 key={repo.id}
                 className="project-repo-item"
-                aria-label={`已确认 ProjectRepo 关联 ${repo.repoUrl}`}
+                aria-label={`已确认 ProjectRepo 关联 ${LOCATOR_KIND_LABEL[repo.locatorKind]} ${repo.repoUrl}`}
               >
                 <div className="project-repo-item-head">
                   <code className="project-repo-url">{repo.repoUrl}</code>
                   <div className="project-repo-badges">
                     <StatusBadge tone="success">已确认</StatusBadge>
                     <StatusBadge tone="neutral">本地确认</StatusBadge>
+                    <StatusBadge tone="neutral">
+                      {LOCATOR_KIND_LABEL[repo.locatorKind]}
+                    </StatusBadge>
                   </div>
                 </div>
                 {repo.normalizedRepoUrl !== repo.repoUrl && (
@@ -140,7 +141,7 @@ export function ProjectRepoAssociations({
                 <div className="project-repo-actions">
                   <Button
                     variant="ghost"
-                    aria-label={`修正 ProjectRepo 关联：${repo.repoUrl}`}
+                    aria-label={`修正 ProjectRepo 关联：${LOCATOR_KIND_LABEL[repo.locatorKind]} ${repo.repoUrl}`}
                     onClick={() => {
                       setNotice(null);
                       setCorrecting(repo);
@@ -150,7 +151,7 @@ export function ProjectRepoAssociations({
                   </Button>
                   <Button
                     variant="ghost"
-                    aria-label={`解除 ProjectRepo 关联：${repo.repoUrl}`}
+                    aria-label={`解除 ProjectRepo 关联：${LOCATOR_KIND_LABEL[repo.locatorKind]} ${repo.repoUrl}`}
                     onClick={() => {
                       setNotice(null);
                       setRemoving(repo);
@@ -181,7 +182,7 @@ export function ProjectRepoAssociations({
               <li
                 key={`${candidate.locatorKind}:${candidate.normalizedLocator}`}
                 className="project-repo-candidate"
-                aria-label={`remote 候选 ${candidate.normalizedLocator}`}
+                aria-label={`remote 候选 ${LOCATOR_KIND_LABEL[candidate.locatorKind]} ${candidate.normalizedLocator}`}
               >
                 <div className="project-repo-candidate-head">
                   <div className="project-repo-badges">
@@ -196,7 +197,7 @@ export function ProjectRepoAssociations({
                   </div>
                   {!candidate.confirmed && (
                     <Button
-                      aria-label={`确认 remote 候选 ${candidate.normalizedLocator}`}
+                      aria-label={`确认 remote 候选 ${LOCATOR_KIND_LABEL[candidate.locatorKind]} ${candidate.normalizedLocator}`}
                       onClick={() => {
                         setNotice(null);
                         setConfirming(candidate);

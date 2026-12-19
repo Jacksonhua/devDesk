@@ -181,6 +181,8 @@ export interface ProjectRepo {
   projectId: string;
   provider: string;
   externalRepoId: string | null;
+  /** Candidate family this association was confirmed from; part of candidate identity. */
+  locatorKind: RemoteLocatorKind;
   repoUrl: string;
   normalizedRepoUrl: string;
   createdAt: number;
@@ -250,8 +252,15 @@ export interface DesktopApi {
   shareProjectPath(pathId: string, targetProjectId: string): Promise<AddProjectPathResult>;
   /** Non-destructively removes one ProjectPath association from a Project. */
   removeProjectPath(projectId: string, pathId: string): Promise<Project>;
-  /** Explicitly confirms one observed remote candidate as a ProjectRepo (no remote access). */
-  confirmProjectRepo(projectId: string, locator: string): Promise<ConfirmProjectRepoResult>;
+  /**
+   * Explicitly confirms one exact observed remote candidate identified by
+   * `(locatorKind, normalizedLocator)` as a ProjectRepo (no remote access).
+   */
+  confirmProjectRepo(
+    projectId: string,
+    locatorKind: RemoteLocatorKind,
+    normalizedLocator: string,
+  ): Promise<ConfirmProjectRepoResult>;
   /** Corrects the confirmed locator of one ProjectRepo in place; keeps the row id. */
   updateProjectRepo(projectId: string, repoId: string, locator: string): Promise<Project>;
   /** Non-destructively unlinks one ProjectRepo association (never deletes other data). */
@@ -288,8 +297,16 @@ export const tauriApi: DesktopApi = {
     invoke<AddProjectPathResult>('share_project_path', { pathId, targetProjectId }),
   removeProjectPath: (projectId: string, pathId: string) =>
     invoke<Project>('remove_project_path', { projectId, pathId }),
-  confirmProjectRepo: (projectId: string, locator: string) =>
-    invoke<ConfirmProjectRepoResult>('confirm_project_repo', { projectId, locator }),
+  confirmProjectRepo: (
+    projectId: string,
+    locatorKind: RemoteLocatorKind,
+    normalizedLocator: string,
+  ) =>
+    invoke<ConfirmProjectRepoResult>('confirm_project_repo', {
+      projectId,
+      locatorKind,
+      normalizedLocator,
+    }),
   updateProjectRepo: (projectId: string, repoId: string, locator: string) =>
     invoke<Project>('update_project_repo', { projectId, repoId, locator }),
   removeProjectRepo: (projectId: string, repoId: string) =>

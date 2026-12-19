@@ -7,11 +7,19 @@ import {
   type Project,
   type ProjectRepo,
   type ProjectRepoCandidate,
+  type RemoteLocatorKind,
 } from '../api';
 import { Button, Modal, SelectField, StatusBadge, TextField } from '../ui';
 import { isoDateTime, localTimestamp } from './projectFormat';
 
 const EMPTY_LOCATOR_ERROR = '请输入或选择一个 remote 地址。';
+
+/** Display label for the candidate family; also part of distinguishing UI labels. */
+export const LOCATOR_KIND_LABEL: Record<RemoteLocatorKind, string> = {
+  network: '网络地址',
+  local: '本地路径',
+  generic: '原始地址',
+};
 
 interface ObservedOption {
   url: string;
@@ -107,7 +115,11 @@ export function ConfirmRepoModal({
     setPending(true);
     setError(null);
     try {
-      const result = await api.confirmProjectRepo(project.id, candidate.normalizedLocator);
+      const result = await api.confirmProjectRepo(
+        project.id,
+        candidate.locatorKind,
+        candidate.normalizedLocator,
+      );
       onDone(result);
     } catch (confirmError) {
       setError(errorMessage(confirmError));
@@ -126,11 +138,14 @@ export function ConfirmRepoModal({
     >
       <p>
         本地观察到的 remote URL 只是证据。确认只会创建 DevDesk 内部的 ProjectRepo 关联，不会访问、同步或修改任何远程仓库，也不会修改
-        Project、ProjectPath 或 Git remote 配置。
+        Project 的名称、状态、ProjectPath 或 Git remote 配置；只会写入这条关联并更新关联与 Project 的 updated_at 时间记录。
       </p>
       <p>
         将确认以下规范化候选地址（它是用户确认的当前显示地址，不是稳定的外部仓库身份）：
       </p>
+      <div className="project-repo-badges">
+        <StatusBadge tone="neutral">{LOCATOR_KIND_LABEL[candidate.locatorKind]}</StatusBadge>
+      </div>
       <code className="project-root">{candidate.normalizedLocator}</code>
       <EvidenceSummary candidate={candidate} />
       {error && (
@@ -213,7 +228,9 @@ export function CorrectRepoModal({
       <form className="project-modal-form" onSubmit={(event) => { void submit(event); }} noValidate>
         <p className="project-modal-copy">
           只修改这一条 ProjectRepo 关联的当前显示地址，保留关联的 UUID 与创建时间。不会修改
-          Project、ProjectPath、Git 快照或 remote 配置，也不会访问网络或同步远程仓库。
+          Project 的名称、状态、ProjectPath、Git 快照或 remote
+          配置，也不会访问网络或同步远程仓库；仅更新这条关联的地址／类别／updated_at 与所属 Project 的
+          updated_at 时间记录（无变化时不更新时间）。
         </p>
         <SelectField
           label="从已观察到的 remote 地址中选择"
@@ -246,7 +263,7 @@ export function CorrectRepoModal({
           hint="保存时会移除 URL 中的凭据与用户信息、query 和 fragment。保存的地址只是用户确认的显示元数据，不是稳定的仓库身份。"
         />
         <p className="project-modal-copy">
-          规范化结果仅用于这个 Project 内的查重，不会访问网络验证地址，也不会推断远程仓库身份。若与另一条已确认关联的规范化地址相同，会提示冲突并保留两条记录不变。
+          规范化结果仅用于这个 Project 内的查重（按类别＋规范化地址），不会访问网络验证地址，也不会推断远程仓库身份。若与另一条已确认关联的类别和规范化地址都相同，会提示冲突并保留两条记录不变。
         </p>
         {error && (
           <p className="form-message is-error" role="alert">
@@ -319,7 +336,7 @@ export function UnlinkRepoModal({
       <p>
         只解除这个 Project 与下面地址之间的内部关联。不会删除 Project、ProjectPath、Git
         快照或其他 ProjectRepo 关联，也不会删除未来的任务／会话／活动历史，也不会触碰磁盘上的目录、Git
-        配置或任何远程仓库。
+        配置或任何远程仓库。只会更新这条关联的解除时间与所属 Project 的 updated_at 时间记录。
       </p>
       <code className="project-root">{repo.repoUrl}</code>
       <p className="project-modal-note">
