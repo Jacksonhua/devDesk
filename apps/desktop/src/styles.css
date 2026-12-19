@@ -721,3 +721,29 @@ textarea:focus { border-color: var(--primary); }
   .project-repo-github-candidate > button { width: 100%; }
   .project-repo-match-actions > * { flex: 1 1 auto; }
 }
+
+/* 0028 — read-only GitHub Pull Requests: list, partial-coverage diagnostics and detail.
+   Layout only; colors, surfaces, buttons, badges and focus rings reuse the shared tokens,
+   ui.tsx components and the 0026 github-* classes above. */
+.github-pr-page .ui-page-actions,
+.github-pr-detail-page .ui-page-actions { flex-wrap: wrap; }
+.github-pr-page .ui-page-actions .ui-link-button,
+.github-pr-detail-page .ui-page-actions .ui-link-button { min-height: 38px; }
+.github-pr-eyebrow { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
+.github-pr-number { color: var(--ink-muted); font-family: var(--mono); font-size: 11px; }
+.github-pr-repo { margin: 6px 0 0; color: var(--ink-subtle); font-family: var(--mono); font-size: 11px; line-height: 1.55; overflow-wrap: anywhere; }
+.github-pr-card .github-repo-badges { align-items: center; max-width: 100%; }
+.github-pr-facts { margin-top: 14px; }
+.github-pr-card-footer .quiet-link { display: inline-flex; align-items: center; min-height: 28px; }
+.github-pr-diagnostics .source-block { margin-top: 17px; }
+.github-pr-detail-page .github-detail-source-freshness { margin-top: 12px; padding-top: 11px; border-top: 1px solid var(--hairline); }
+@media (max-width: 760px) {
+  .github-pr-page .ui-page-actions,
+  .github-pr-detail-page .ui-page-actions { width: 100%; align-items: flex-start; }
+  .github-pr-page .ui-page-actions .primary-button,
+  .github-pr-page .ui-page-actions .ui-link-button,
+  .github-pr-detail-page .ui-page-actions .ui-link-button { min-height: 40px; }
+  .github-pr-card-footer { justify-content: flex-start; }
+  .github-pr-card-footer .quiet-link { display: inline-flex; align-items: center; min-height: 34px; }
+  .github-pr-detail-page .github-detail-facts { grid-template-columns: 1fr; }
+}

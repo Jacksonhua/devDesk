@@ -341,9 +341,14 @@ export function GitHubPage({ api = tauriApi }: GitHubPageProps) {
         title="GitHub"
         description="只读查看已同步的 GitHub 仓库快照、稳定身份与同步诊断。DevDesk 不会在 GitHub 上创建、修改、评审或触发任何操作。"
         actions={(
-          <Button onClick={() => { void sync(); }} disabled={busy || loading}>
-            {busy ? '正在同步…' : '同步所选仓库'}
-          </Button>
+          <>
+            <Link className="ui-link-button" to="/github/pull-requests">
+              查看 Pull Requests
+            </Link>
+            <Button onClick={() => { void sync(); }} disabled={busy || loading}>
+              {busy ? '正在同步…' : '同步所选仓库'}
+            </Button>
+          </>
         )}
       />
 

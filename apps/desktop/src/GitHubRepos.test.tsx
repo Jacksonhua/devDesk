@@ -121,6 +121,9 @@ function makeApi(overrides: Partial<DesktopApi> = {}): DesktopApi {
     listGithubRepos: vi.fn().mockResolvedValue([]),
     getGithubRepo: vi.fn(),
     syncGithubRepos: vi.fn(),
+    listGithubPullRequests: vi.fn().mockResolvedValue({ pullRequests: [], latestSync: null }),
+    getGithubPullRequest: vi.fn(),
+    syncGithubPullRequests: vi.fn(),
     listSources: vi.fn().mockResolvedValue([]),
     ...overrides,
   } as unknown as DesktopApi;

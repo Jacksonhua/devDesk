@@ -475,6 +475,59 @@ export interface GitHubRepoSyncOutcome {
   failed: number;
 }
 
+export type GitHubPullRequestState = 'OPEN' | 'CLOSED' | 'MERGED';
+
+/**
+ * A synced GitHub Pull Request snapshot (0028). `(repositoryId, pullRequestId)` is the
+ * stable identity; `number` is unique only within its repository. `sourceUpdatedAt` is
+ * source metadata only and is never an event time. Nullable fields are honestly unknown
+ * and are never invented.
+ */
+export interface GitHubPullRequest {
+  /** GitHub external repository id as decimal text (never a JS number). */
+  repositoryId: string;
+  /** Current repository full name; renames/transfers keep the same repositoryId. */
+  repositoryFullName: string;
+  /** GitHub external Pull Request id as decimal text; part of the stable identity. */
+  pullRequestId: string;
+  /** Repository-local number only; never a cross-repository identity. */
+  number: number;
+  title: string;
+  state: GitHubPullRequestState;
+  htmlUrl: string;
+  authorLogin: string | null;
+  draft: boolean | null;
+  sourceCreatedAt: number | null;
+  /** Source metadata (GitHub updated_at) only; never an event time. */
+  sourceUpdatedAt: number | null;
+  mergedAt: number | null;
+  closedAt: number | null;
+  firstSeenAt: number;
+  lastSyncedAt: number;
+  lastConfirmedAt: number;
+  missingAt: number | null;
+  freshness: DataFreshness;
+  refreshedInLatest: boolean;
+}
+
+/**
+ * Locally saved Pull Request snapshots plus the latest GitHub sync record that carried
+ * Pull Request coverage scopes (`github_prs:`). `latestSync` is independent from later
+ * repo/auth-only sync records on the GitHub Source.
+ */
+export interface GitHubPullRequestsView {
+  pullRequests: GitHubPullRequest[];
+  latestSync: SourceSyncRecord | null;
+}
+
+/** Result of one explicit read-only sync of selected repositories' Pull Requests. */
+export interface GitHubPullRequestSyncOutcome {
+  source: Source;
+  view: GitHubPullRequestsView;
+  refreshedPages: number;
+  failedPages: number;
+}
+
 export interface DesktopApi {
   /** In-memory startup status from the Rust app state; does not run a new DB init. */
   getStartupStatus(): Promise<StartupStatus>;
@@ -565,6 +618,12 @@ export interface DesktopApi {
   getGithubRepo(repositoryId: string): Promise<GitHubRepo>;
   /** Read-only sync of the currently selected GitHub sync scope; never writes to GitHub. */
   syncGithubRepos(): Promise<GitHubRepoSyncOutcome>;
+  /** Locally saved Pull Request snapshots plus the latest PR-scoped sync record. */
+  listGithubPullRequests(): Promise<GitHubPullRequestsView>;
+  /** One locally saved Pull Request snapshot by stable (repositoryId, pullRequestId). */
+  getGithubPullRequest(repositoryId: string, pullRequestId: string): Promise<GitHubPullRequest>;
+  /** Read-only paged Pull Request sync; never writes comments, reviews or merges on GitHub. */
+  syncGithubPullRequests(): Promise<GitHubPullRequestSyncOutcome>;
   /**
    * All live personal Tasks, ordered by priority weight descending
    * (URGENT > HIGH > MEDIUM > LOW > unset), due date ascending with unset last,
@@ -700,6 +759,12 @@ export const tauriApi: DesktopApi = {
   getGithubRepo: (repositoryId: string) =>
     invoke<GitHubRepo>('get_github_repo', { repositoryId }),
   syncGithubRepos: () => invoke<GitHubRepoSyncOutcome>('sync_github_repos'),
+  listGithubPullRequests: () =>
+    invoke<GitHubPullRequestsView>('list_github_pull_requests'),
+  getGithubPullRequest: (repositoryId: string, pullRequestId: string) =>
+    invoke<GitHubPullRequest>('get_github_pull_request', { repositoryId, pullRequestId }),
+  syncGithubPullRequests: () =>
+    invoke<GitHubPullRequestSyncOutcome>('sync_github_pull_requests'),
   listTasks: () => invoke<Task[]>('list_tasks'),
   createTask: (
     title: string,
