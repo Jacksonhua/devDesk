@@ -698,7 +698,7 @@ impl<'a> GitHubAuthService<'a> {
                 let _ = self.credentials.delete();
                 self.mark_auth_reauth(&reason, SourceHealthStatus::Unavailable, now)
                     .await?;
-                return Ok(self.reauth_view_after_update(&repository, now).await?);
+                return self.reauth_view_after_update(&repository, now).await;
             }
             Some(raw) => match parse_credential(raw) {
                 Ok(credential) => credential,
@@ -706,7 +706,7 @@ impl<'a> GitHubAuthService<'a> {
                     let _ = self.credentials.delete();
                     self.mark_auth_reauth(&reason, SourceHealthStatus::Unavailable, now)
                         .await?;
-                    return Ok(self.reauth_view_after_update(&repository, now).await?);
+                    return self.reauth_view_after_update(&repository, now).await;
                 }
             },
         };
@@ -717,7 +717,7 @@ impl<'a> GitHubAuthService<'a> {
             let _ = self.credentials.delete();
             self.mark_auth_reauth(&reason, SourceHealthStatus::PermissionDenied, now)
                 .await?;
-            return Ok(self.reauth_view_after_update(&repository, now).await?);
+            return self.reauth_view_after_update(&repository, now).await;
         }
 
         Ok(GitHubConnectionView {

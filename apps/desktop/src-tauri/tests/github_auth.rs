@@ -422,13 +422,12 @@ async fn refresh_rotates_credentials_at_access_expiry_and_keeps_secrets_out_of_s
     let access_expires_at = connection.access_expires_at.unwrap();
     let service = harness.service();
 
-    assert_eq!(
-        service
+    assert!(
+        !service
             .connection(access_expires_at - 1)
             .await
             .unwrap()
-            .needs_refresh,
-        false
+            .needs_refresh
     );
     assert_eq!(
         service
@@ -464,7 +463,7 @@ async fn refresh_rotates_credentials_at_access_expiry_and_keeps_secrets_out_of_s
 
     let rotated = service.connection(access_expires_at).await.unwrap();
     assert_eq!(rotated.state, GitHubConnectionState::Connected);
-    assert_eq!(rotated.needs_refresh, false);
+    assert!(!rotated.needs_refresh);
     assert_eq!(rotated.access_expires_at, Some(access_expires_at + 30_000));
     assert_eq!(rotated.last_refreshed_at, Some(access_expires_at));
     assert!(rotated.last_error.is_none());
@@ -518,18 +517,15 @@ async fn transient_refresh_failure_keeps_credentials_and_health_but_records_sync
         .await
         .unwrap_err();
     assert_eq!(error.code, "github-network-error");
-    assert_eq!(
-        harness
-            .store
-            .load()
-            .unwrap()
-            .unwrap()
-            .contains(ORIGINAL_ACCESS),
-        true
-    );
+    assert!(harness
+        .store
+        .load()
+        .unwrap()
+        .unwrap()
+        .contains(ORIGINAL_ACCESS));
     let still_connected = service.connection(access_expires_at).await.unwrap();
     assert_eq!(still_connected.state, GitHubConnectionState::Connected);
-    assert_eq!(still_connected.needs_refresh, true);
+    assert!(still_connected.needs_refresh);
     assert_eq!(
         still_connected.last_error.as_ref().unwrap().code,
         "github-network-error"
@@ -552,7 +548,7 @@ async fn transient_refresh_failure_keeps_credentials_and_health_but_records_sync
     assert_eq!(error.code, "github-rate-limited");
     let after_limit = service.connection(access_expires_at + 1).await.unwrap();
     assert_eq!(after_limit.state, GitHubConnectionState::Connected);
-    assert_eq!(after_limit.needs_refresh, true);
+    assert!(after_limit.needs_refresh);
     let source = get_source(&harness.database, GITHUB_SOURCE_ID, access_expires_at + 1)
         .await
         .unwrap();

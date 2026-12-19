@@ -76,13 +76,14 @@ impl GitHubAuthTransport for FakeAuthServer {
 
 #[derive(Default)]
 struct FakeRepositoryApi {
-    installation_queue: Mutex<VecDeque<Result<Vec<GitHubInstallation>, GitHubRepositoryApiError>>>,
-    repository_queues: Mutex<
-        HashMap<String, VecDeque<Result<Vec<GitHubRepositoryInfo>, GitHubRepositoryApiError>>>,
-    >,
+    installation_queue: InstallationQueue,
+    repository_queues: Mutex<HashMap<String, RepositoryQueue>>,
     installation_calls: Mutex<Vec<String>>,
     repository_calls: Mutex<Vec<(String, String)>>,
 }
+
+type InstallationQueue = Mutex<VecDeque<Result<Vec<GitHubInstallation>, GitHubRepositoryApiError>>>;
+type RepositoryQueue = VecDeque<Result<Vec<GitHubRepositoryInfo>, GitHubRepositoryApiError>>;
 
 impl FakeRepositoryApi {
     fn queue_installations(
