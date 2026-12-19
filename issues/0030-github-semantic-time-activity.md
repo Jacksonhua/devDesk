@@ -4,9 +4,10 @@ title: GitHub PR／Issue 语义时间活动
 milestone: M3
 type: AFK
 label: ready-for-agent
-status: in_progress
+status: done
 blocked_by: [9, 28, 29]
 started_at: 2026-12-19T13:05:34.051Z
+completed_at: 2026-12-19T15:14:25.497Z
 ---
 
 # 0030 — GitHub PR／Issue 语义时间活动
