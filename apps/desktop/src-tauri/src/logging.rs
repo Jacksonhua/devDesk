@@ -433,7 +433,7 @@ fn root_replacements(
         add(root, APP_LOG_PLACEHOLDER);
     }
     // Longest first so a log directory nested inside the app data root wins.
-    roots.sort_by(|left, right| right.0.len().cmp(&left.0.len()));
+    roots.sort_by_key(|(needle, _)| std::cmp::Reverse(needle.len()));
     roots
 }
 
@@ -524,10 +524,7 @@ fn is_value_delimiter(byte: u8) -> bool {
 fn scrub_url_credentials(input: &str) -> String {
     let mut text = input.to_string();
     let mut search_from = 0usize;
-    loop {
-        let Some(relative) = text[search_from..].find("://") else {
-            break;
-        };
+    while let Some(relative) = text[search_from..].find("://") {
         let authority_start = search_from + relative + 3;
         let bytes = text.as_bytes();
         let mut authority_end = authority_start;
@@ -610,7 +607,7 @@ fn scrub_key_value_assignments(input: &str) -> String {
                         while cursor < bytes.len() && matches!(bytes[cursor], b' ' | b'\t') {
                             cursor += 1;
                         }
-                        if next.map_or(true, |(existing_start, _)| start < existing_start) {
+                        if next.is_none_or(|(existing_start, _)| start < existing_start) {
                             next = Some((start, cursor));
                         }
                         break;
@@ -667,7 +664,7 @@ fn scrub_prefixed_tokens(input: &str) -> String {
             if !before_ok {
                 continue;
             }
-            if earliest.map_or(true, |(existing, _)| start < existing) {
+            if earliest.is_none_or(|(existing, _)| start < existing) {
                 earliest = Some((start, prefix.len()));
             }
         }
@@ -713,7 +710,7 @@ fn first_absolute_path_byte(text: &str) -> Option<usize> {
             && index + 2 < bytes.len()
             && bytes[index + 1] == b':'
             && (bytes[index + 2] == b'\\' || bytes[index + 2] == b'/')
-            && previous.map_or(true, |value| !value.is_ascii_alphanumeric())
+            && previous.is_none_or(|value| !value.is_ascii_alphanumeric())
         {
             return Some(index);
         }
@@ -722,16 +719,14 @@ fn first_absolute_path_byte(text: &str) -> Option<usize> {
         if byte == b'\\'
             && index + 1 < bytes.len()
             && bytes[index + 1] == b'\\'
-            && previous.map_or(true, |value| value != b'\\')
+            && previous.is_none_or(|value| value != b'\\')
         {
             return Some(index);
         }
 
         // Home-directory style paths on Unix-like hosts.
         if byte == b'/'
-            && previous.map_or(true, |value| {
-                !value.is_ascii_alphanumeric() && value != b':'
-            })
+            && previous.is_none_or(|value| !value.is_ascii_alphanumeric() && value != b':')
         {
             let rest = &text[index..];
             if ["/Users/", "/home/", "/root/", "/var/folders/", "/tmp/"]

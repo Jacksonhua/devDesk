@@ -30,6 +30,10 @@ impl StartupPaths {
     }
 }
 
+// `Failed` carries the full redacted recovery report while `Ready` is a unit variant. The
+// status is cloned rarely (startup/retry/IPC reads); keeping the failure inline preserves a
+// simple serialized contract and ergonomic construction in tests.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(tag = "state", rename_all = "lowercase")]
 pub enum StartupStatus {
