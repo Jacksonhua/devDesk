@@ -223,6 +223,29 @@ export interface AddProjectPathResult {
   added: boolean;
 }
 
+export type TaskStatus = 'BACKLOG' | 'TODO' | 'IN_PROGRESS' | 'REVIEW' | 'DONE' | 'CANCELLED';
+export type TaskPriority = 'LOW' | 'MEDIUM' | 'HIGH' | 'URGENT';
+
+/**
+ * A DevDesk personal Task (DATA_MODEL §2.6). It belongs directly to at most one Project;
+ * `projectId: null` is a valid unassociated Task. `priority` / `dueDate` are carried in the
+ * contract but are always null in 0006 (editing and sorting arrive with 0007).
+ * `completedAt` is set only while the status is DONE; CANCELLED is never complete.
+ */
+export interface Task {
+  id: string;
+  title: string;
+  description: string | null;
+  status: TaskStatus;
+  priority: TaskPriority | null;
+  /** Local calendar date (`YYYY-MM-DD`) when introduced by 0007; never a UTC instant. */
+  dueDate: string | null;
+  projectId: string | null;
+  createdAt: number;
+  updatedAt: number;
+  completedAt: number | null;
+}
+
 export type SourceType = 'PROJECT_SCANNER' | 'GIT' | 'AGENT' | 'GITHUB';
 export type SourceHealthStatus =
   | 'AVAILABLE'
@@ -337,6 +360,23 @@ export interface DesktopApi {
   updateProjectRepo(projectId: string, repoId: string, locator: string): Promise<Project>;
   /** Non-destructively unlinks one ProjectRepo association (never deletes other data). */
   removeProjectRepo(projectId: string, repoId: string): Promise<Project>;
+  /** All live personal Tasks, ordered by creation time then UUID. */
+  listTasks(): Promise<Task[]>;
+  /**
+   * Creates a BACKLOG Task with priority / due date unset and completed_at NULL, plus its
+   * TASK_CREATED ActivityEvent in the same database transaction. A blank description or
+   * Project id is sent as null (unassociated).
+   */
+  createTask(title: string, description: string | null, projectId: string | null): Promise<Task>;
+  /** Edits only title, description and Project attribution; status / completed_at stay put. */
+  updateTask(
+    taskId: string,
+    title: string,
+    description: string | null,
+    projectId: string | null,
+  ): Promise<Task>;
+  /** Moves a Task to any of the six statuses; the Task row and TASK_* event commit together. */
+  setTaskStatus(taskId: string, status: TaskStatus): Promise<Task>;
 }
 
 export const tauriApi: DesktopApi = {
@@ -387,6 +427,17 @@ export const tauriApi: DesktopApi = {
     invoke<Project>('update_project_repo', { projectId, repoId, locator }),
   removeProjectRepo: (projectId: string, repoId: string) =>
     invoke<Project>('remove_project_repo', { projectId, repoId }),
+  listTasks: () => invoke<Task[]>('list_tasks'),
+  createTask: (title: string, description: string | null, projectId: string | null) =>
+    invoke<Task>('create_task', { title, description, projectId }),
+  updateTask: (
+    taskId: string,
+    title: string,
+    description: string | null,
+    projectId: string | null,
+  ) => invoke<Task>('update_task', { taskId, title, description, projectId }),
+  setTaskStatus: (taskId: string, status: TaskStatus) =>
+    invoke<Task>('set_task_status', { taskId, status }),
 };
 
 export function isApiError(error: unknown): error is ApiError {
