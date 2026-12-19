@@ -13,6 +13,7 @@
 - App 只安装到用户明确选择的仓库，申请读取 Repo／PR／Issue 所需的最小只读权限；0023 锁定的初始最小集合为 Repository permissions 的 Metadata、Pull requests、Issues Read-only，真实令牌的逐端点验证在 0024／0035 完成，见 [GitHub App 只读前置记录（0023）](../../docs/integrations/github-app-readonly-0023.md)。如实测需要额外权限，先回写说明并让用户确认，不能默默扩大权限。App 权限而非 scopes 决定访问范围。
 - 使用短时会过期的 user access token 与 refresh token；令牌只存操作系统安全凭据存储，数据库只保存凭据引用或授权元数据，不保存明文 Token。
 - 刷新令牌、撤销授权与清除本地凭据都是正常流程；授权失效时停止同步并提示用户重新授权，不无限重试。
+- 0024 已实现上述 device flow 与凭据生命周期：`github_connection` 只保存凭据引用、过期时间、状态与固定错误，token／refresh token／device_code 不进入 SQLite、日志或 IPC 响应；GitHub Source 只在首次成功授权后创建，0024 只记录凭据健康检查（空 coverage，数据鲜度仍为 `UNVERIFIED`）。状态机、错误码、刷新边界与清除语义见 [GitHub device flow 与令牌生命周期（0024）](../../docs/design/github-device-flow-0024.md)。Repo／PR／Issue 同步仍由 0026–0029 实现。
 
 ## 3. V1 数据范围
 

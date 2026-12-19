@@ -26,11 +26,16 @@ use crate::source_repository::{
 
 pub const PROJECT_SCANNER_SOURCE_ID: &str = "project_scanner";
 pub const GIT_SOURCE_ID: &str = "git";
+pub const GITHUB_SOURCE_ID: &str = "github";
 
 /// Internal freshness thresholds. These are deliberately not polling intervals
 /// or SLAs, and 0034 calibrates them against measured load.
 pub const PROJECT_SCANNER_TTL_MS: i64 = 15 * 60 * 1000;
 pub const GIT_TTL_MS: i64 = 5 * 60 * 1000;
+/// Placeholder freshness threshold for the GitHub Source. 0024 only manages
+/// authorization; repository coverage is added by 0025/0026 and 0034 calibrates
+/// the final value. It is internal and not editable in Settings.
+pub const GITHUB_TTL_MS: i64 = 15 * 60 * 1000;
 
 /// Number of recent sync records exposed in a Source view.
 pub const SOURCE_HISTORY_LIMIT: i64 = 10;
@@ -591,6 +596,12 @@ pub async fn refresh_source(
     };
     if !row.enabled {
         return Err(source_disabled());
+    }
+    if row.source_type == SourceType::GitHub {
+        return Err(ProjectError::new(
+            "source-managed-by-github-auth",
+            "GitHub 来源的授权与刷新由 GitHub 连接管理。",
+        ));
     }
 
     let (health, health_reason) = check_source_health(&row).await;

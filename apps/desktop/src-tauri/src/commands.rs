@@ -1,6 +1,11 @@
 use crate::application;
+use crate::credential_store::OsCredentialStore;
 use crate::domain::{
     HealthReport, PersistenceCheck, Project, ProjectError, RemoteLocatorKind, ScanResult,
+};
+use crate::github_auth::{
+    cancel_device_flow, GitHubAuthService, GitHubConnectionView, GitHubDeviceFlowPoll,
+    GitHubDeviceFlowView, HttpGitHubTransport,
 };
 use crate::projects::{self, AddProjectPathOutcome};
 use crate::sources::{self, SourceView};
@@ -262,6 +267,89 @@ pub async fn refresh_source(
         .database()
         .map_err(|_| sources_database_unavailable())?;
     sources::refresh_source(&database, &source_id, application::unix_time_ms()).await
+}
+
+fn github_database_unavailable() -> ProjectError {
+    ProjectError::new(
+        "database-unavailable",
+        "本地数据库尚未就绪，无法读取 GitHub 连接状态。",
+    )
+}
+
+#[tauri::command]
+pub async fn get_github_connection(
+    state: tauri::State<'_, AppState>,
+) -> Result<GitHubConnectionView, ProjectError> {
+    let database = state
+        .database()
+        .map_err(|_| github_database_unavailable())?;
+    let store = OsCredentialStore::new();
+    let transport = HttpGitHubTransport::new()?;
+    GitHubAuthService::new(&database, &store, &transport, state.github_flows())
+        .connection(application::unix_time_ms())
+        .await
+}
+
+#[tauri::command]
+pub async fn begin_github_device_flow(
+    state: tauri::State<'_, AppState>,
+) -> Result<GitHubDeviceFlowView, ProjectError> {
+    let database = state
+        .database()
+        .map_err(|_| github_database_unavailable())?;
+    let store = OsCredentialStore::new();
+    let transport = HttpGitHubTransport::new()?;
+    GitHubAuthService::new(&database, &store, &transport, state.github_flows())
+        .begin_device_flow(application::unix_time_ms())
+        .await
+}
+
+#[tauri::command]
+pub async fn poll_github_device_flow(
+    flow_id: String,
+    state: tauri::State<'_, AppState>,
+) -> Result<GitHubDeviceFlowPoll, ProjectError> {
+    let database = state
+        .database()
+        .map_err(|_| github_database_unavailable())?;
+    let store = OsCredentialStore::new();
+    let transport = HttpGitHubTransport::new()?;
+    GitHubAuthService::new(&database, &store, &transport, state.github_flows())
+        .poll_device_flow(&flow_id, application::unix_time_ms())
+        .await
+}
+
+#[tauri::command]
+pub fn cancel_github_device_flow(flow_id: String, state: tauri::State<'_, AppState>) -> bool {
+    cancel_device_flow(state.github_flows(), &flow_id)
+}
+
+#[tauri::command]
+pub async fn refresh_github_credentials(
+    state: tauri::State<'_, AppState>,
+) -> Result<GitHubConnectionView, ProjectError> {
+    let database = state
+        .database()
+        .map_err(|_| github_database_unavailable())?;
+    let store = OsCredentialStore::new();
+    let transport = HttpGitHubTransport::new()?;
+    GitHubAuthService::new(&database, &store, &transport, state.github_flows())
+        .refresh_credentials(application::unix_time_ms())
+        .await
+}
+
+#[tauri::command]
+pub async fn clear_github_credentials(
+    state: tauri::State<'_, AppState>,
+) -> Result<GitHubConnectionView, ProjectError> {
+    let database = state
+        .database()
+        .map_err(|_| github_database_unavailable())?;
+    let store = OsCredentialStore::new();
+    let transport = HttpGitHubTransport::new()?;
+    GitHubAuthService::new(&database, &store, &transport, state.github_flows())
+        .clear_credentials(application::unix_time_ms())
+        .await
 }
 
 #[tauri::command]

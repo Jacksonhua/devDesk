@@ -169,6 +169,34 @@ impl<'a> SourceRepository<'a> {
         Self { pool }
     }
 
+    /// Idempotently create a Source row for a collector identity. Existing rows
+    /// keep their user-controlled enabled flag and all history. The caller then
+    /// records the real health obtained from the collector/auth service.
+    pub async fn ensure_source(
+        &self,
+        source_id: &str,
+        source_type: SourceType,
+        display_name: &str,
+        refresh_ttl_ms: i64,
+        now: i64,
+    ) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            "INSERT OR IGNORE INTO sources \
+             (id, source_type, provider_key, display_name, enabled, health, config_json, \
+              refresh_ttl_ms, created_at, updated_at) \
+             VALUES (?, ?, NULL, ?, 1, 'UNKNOWN', '{}', ?, ?, ?)",
+        )
+        .bind(source_id)
+        .bind(source_type.as_db_str())
+        .bind(display_name)
+        .bind(refresh_ttl_ms)
+        .bind(now)
+        .bind(now)
+        .execute(self.pool)
+        .await?;
+        Ok(())
+    }
+
     pub async fn list_rows(&self) -> Result<Vec<SourceRow>, sqlx::Error> {
         let rows = sqlx::query(
             "SELECT id, source_type, provider_key, display_name, enabled, health, \

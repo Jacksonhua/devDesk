@@ -230,4 +230,20 @@ describe('SourcesPanel', () => {
     expect(await screen.findByRole('heading', { name: 'Git' })).toBeTruthy();
     expect(listSources).toHaveBeenCalledTimes(2);
   });
+
+  it('delegates GitHub source authorization and refresh to the connection panel', async () => {
+    const github = makeSource({
+      id: 'github',
+      sourceType: 'GITHUB',
+      displayName: 'GitHub',
+    });
+    const api = makeApi({
+      listSources: vi.fn().mockResolvedValue([github]),
+    });
+    render(<SourcesPanel api={api} />);
+
+    expect(await screen.findByRole('heading', { name: 'GitHub' })).toBeTruthy();
+    expect(screen.getByText('GitHub 的授权与刷新由“GitHub 连接”管理。')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '手动刷新 GitHub' })).toBeNull();
+  });
 });

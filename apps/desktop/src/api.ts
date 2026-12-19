@@ -289,6 +289,43 @@ export interface Source {
   scopes: SourceScope[];
 }
 
+export type GitHubConnectionState = 'DISCONNECTED' | 'CONNECTED' | 'REAUTH_REQUIRED';
+
+/** Non-secret connection view. Tokens never cross the IPC boundary. */
+export interface GitHubConnection {
+  state: GitHubConnectionState;
+  connectedAt: number | null;
+  accessExpiresAt: number | null;
+  refreshExpiresAt: number | null;
+  lastRefreshedAt: number | null;
+  lastError: SourceReason | null;
+  needsRefresh: boolean;
+}
+
+/** One-time device-flow data shown to the user. The device_code stays in Rust memory. */
+export interface GitHubDeviceFlow {
+  flowId: string;
+  userCode: string;
+  verificationUri: string;
+  expiresAt: number;
+  intervalSeconds: number;
+}
+
+export type GitHubDeviceFlowStatus =
+  | 'PENDING'
+  | 'SLOW_DOWN'
+  | 'CONNECTED'
+  | 'EXPIRED'
+  | 'DENIED'
+  | 'ERROR';
+
+export interface GitHubDeviceFlowPoll {
+  status: GitHubDeviceFlowStatus;
+  intervalSeconds: number | null;
+  reason: SourceReason | null;
+  connection: GitHubConnection | null;
+}
+
 export interface DesktopApi {
   /** In-memory startup status from the Rust app state; does not run a new DB init. */
   getStartupStatus(): Promise<StartupStatus>;
@@ -337,6 +374,18 @@ export interface DesktopApi {
   updateProjectRepo(projectId: string, repoId: string, locator: string): Promise<Project>;
   /** Non-destructively unlinks one ProjectRepo association (never deletes other data). */
   removeProjectRepo(projectId: string, repoId: string): Promise<Project>;
+  /** Non-secret GitHub connection metadata; never returns a token. */
+  getGitHubConnection(): Promise<GitHubConnection>;
+  /** Begin GitHub App device flow; returns the one-time user code, not device_code. */
+  beginGitHubDeviceFlow(): Promise<GitHubDeviceFlow>;
+  /** Poll once for the given flow; the caller schedules the next poll by intervalSeconds. */
+  pollGitHubDeviceFlow(flowId: string): Promise<GitHubDeviceFlowPoll>;
+  /** Cancel only a matching pending flow. */
+  cancelGitHubDeviceFlow(flowId: string): Promise<boolean>;
+  /** Refresh an expired access token using the stored refresh token; returns metadata only. */
+  refreshGitHubCredentials(): Promise<GitHubConnection>;
+  /** Clear local credential and metadata; Source history stays. Never calls GitHub. */
+  clearGitHubCredentials(): Promise<GitHubConnection>;
 }
 
 export const tauriApi: DesktopApi = {
@@ -387,6 +436,14 @@ export const tauriApi: DesktopApi = {
     invoke<Project>('update_project_repo', { projectId, repoId, locator }),
   removeProjectRepo: (projectId: string, repoId: string) =>
     invoke<Project>('remove_project_repo', { projectId, repoId }),
+  getGitHubConnection: () => invoke<GitHubConnection>('get_github_connection'),
+  beginGitHubDeviceFlow: () => invoke<GitHubDeviceFlow>('begin_github_device_flow'),
+  pollGitHubDeviceFlow: (flowId: string) =>
+    invoke<GitHubDeviceFlowPoll>('poll_github_device_flow', { flowId }),
+  cancelGitHubDeviceFlow: (flowId: string) =>
+    invoke<boolean>('cancel_github_device_flow', { flowId }),
+  refreshGitHubCredentials: () => invoke<GitHubConnection>('refresh_github_credentials'),
+  clearGitHubCredentials: () => invoke<GitHubConnection>('clear_github_credentials'),
 };
 
 export function isApiError(error: unknown): error is ApiError {
