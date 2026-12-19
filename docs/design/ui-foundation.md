@@ -6,15 +6,15 @@
 
 - **唯一应用壳：** `apps/desktop/src/AppShell.tsx`。左侧是持久导航，右侧是 `Outlet`；不在业务页面内再造第二套侧栏、全局头部或独立主题。
 - **路由：** `apps/desktop/src/App.tsx` 用 `HashRouter` 承载，打包后的 Tauri 本地页面也稳定。`navigation.ts` 是路径、标签、图标、描述的单一注册表。
-- **真实数据边界：** 只有 Settings 诊断页已调用 0001 的真实 IPC。其余六路由诚实显示“尚未接入”，不调用数据库、不展示假统计、不从 mock 初始化 UI。
-- **不是业务实现：** 这里不实现 Overview 聚合（0012）、Tasks（0006 起）、Projects（0003 起）等；后续任务把自己的真实内容渲染进这个壳并复用控件。
+- **真实数据边界：** Settings 诊断页调用 0001/0002 的真实 IPC；`/projects` 与 `/projects/:projectId` 已由 0003 接入真实 Projects 数据。其余五路由诚实显示“尚未接入”，不调用数据库、不展示假统计、不从 mock 初始化 UI。
+- **不是业务实现：** 这里不实现 Overview 聚合（0012）、Tasks（0006 起）等；0003 的 Projects 内容渲染进这个壳并复用控件（见第 8 节）；后续任务同样把自己的真实内容渲染进这个壳。
 
 ## 2. 导航与窗口
 
 | 分组 | 路由 | 标签 | 图标（lucide-react） | 当前状态 |
 |---|---|---|---|---|
 | 工作台 | `#/overview` | Overview | `LayoutDashboard` | 未接入 |
-| 工作台 | `#/projects` | Projects | `FolderKanban` | 未接入 |
+| 工作台 | `#/projects` | Projects | `FolderKanban` | 0003 真实页面：扫描本地 Git 工作副本、候选、显式确认、列表与详情 |
 | 工作台 | `#/tasks` | Tasks | `SquareCheckBig` | 未接入 |
 | 工作台 | `#/activity` | Activity | `Activity` | 未接入 |
 | 连接 | `#/agents` | Agents | `Bot` | 未接入 |
@@ -96,7 +96,7 @@
 
 ## 6. 验证与相关文件
 
-- `apps/desktop/src/App.navigation.test.tsx`：七个导航项顺序／href、根重定向、六条真实未接入路由、导航切换、占位页不调用 IPC。
+- `apps/desktop/src/App.navigation.test.tsx`：七个导航项顺序／href、根重定向、五条真实未接入路由、Projects 真实路由（`/projects` 不再显示占位页）、导航切换、占位页不调用 IPC。
 - `apps/desktop/src/ui.test.tsx`：五类状态，aria role，按钮禁用，字段标签与交互，模态打开／Escape 关闭。
 - `apps/desktop/src/App.test.tsx`：0001 原健康页的 loading／error／attention／持久化探针测试保持通过。
 - 走查：1440px Projects 占位、1024px Settings 真实错误、500px 导航换行、1280×860 Tauri 真窗口 Settings 真实数据库与持久化探针。
@@ -110,3 +110,10 @@
 - 980px 以下恢复页改单列；诊断 `<pre>` 可聚焦（`tabIndex=0`）、可选择、可滚动，复制成功与失败分别用 `role="status"` / `role="alert"` 的文本反馈，不只靠颜色。
 - 复制优先走 Tauri clipboard-manager 插件，逐级回退到 Web Clipboard 与 `execCommand`；全部失败时明确提示手动选择复制，诊断文本始终保留。
 - `src/StartupRecovery.test.tsx` 覆盖：不调用健康查询／不显示 READY、复制精确的脱敏文本、复制失败的手动路径、重试仍失败显示新原因、重试 IPC 错误，以及启动状态 RPC 本身失败时由 Settings 显示真实读取错误。
+
+## 8. 0003 补充：Projects 真实页面
+
+- `/projects` 由 `src/pages/ProjectsPage.tsx` 渲染：复用 `PageHeader`、`StatePanel`、`Button`、`TextField`、`StatusBadge` 与共享 tokens；扫描期间显示真实 loading，候选（未确认）与已确认项目分区展示；只有用户点击“确认为 Project”才会调用确认 IPC。`/projects/:projectId` 由 `ProjectDetailPage.tsx` 渲染，仍使用唯一 AppShell；`AppShell.tsx` 仅让 Projects 导航在详情子路由保持当前（`end={key !== 'projects'}`），其他导航行为不变。
+- 详情展示规范工作树根、真实分支/分离 HEAD、工作区计数/干净状态、最近提交（真实短哈希/主题/committer 时间）、观察时间、观察到的 remotes、可访问性与原因；remote 只是观察证据，UI 明确说明不会创建 ProjectRepo 关联或同步 GitHub。不可访问时保留上次成功快照并明确标注不代表当前状态；无快照则显示原因而不编造字段。
+- 视觉只用 `styles.css` 已有固定色值/tokens 和 `ui.css` 共享控件；新增 `.projects-page`／`.project-*` 仅为布局。证据网格 ≤980px 单列、扫描表单和卡片头尾 ≤760px 换行/单列；链接和控件有可见 `:focus-visible`，错误/状态有 `role=alert`/`role=status`，候选 article 有 accessible name。
+- 完整行为、schema、只读 Git 方法/限制、测试命令见 [projects-0003.md](projects-0003.md) 与 [apps/desktop/README.md](../../apps/desktop/README.md)。
