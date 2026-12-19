@@ -303,6 +303,25 @@ pub enum RemoteLocatorKind {
     Generic,
 }
 
+impl RemoteLocatorKind {
+    pub fn as_db_str(self) -> &'static str {
+        match self {
+            Self::Network => "NETWORK",
+            Self::Local => "LOCAL",
+            Self::Generic => "GENERIC",
+        }
+    }
+
+    pub fn from_db_str(value: &str) -> Option<Self> {
+        match value {
+            "NETWORK" => Some(Self::Network),
+            "LOCAL" => Some(Self::Local),
+            "GENERIC" => Some(Self::Generic),
+            _ => None,
+        }
+    }
+}
+
 /// A user-confirmed Project to remote-repository association (DATA_MODEL §2.3).
 ///
 /// The row identity is `id` (internal UUID). `repo_url` / `normalized_repo_url` are
@@ -316,6 +335,10 @@ pub struct ProjectRepo {
     pub project_id: String,
     pub provider: String,
     pub external_repo_id: Option<String>,
+    /// Which normalized candidate family this confirmed association was created from
+    /// (`network` / `local` / `generic`). Part of the candidate identity pair together
+    /// with `normalized_repo_url`; it is not an external provider identity.
+    pub locator_kind: RemoteLocatorKind,
     /// User-confirmed current locator (display metadata only; credentials stripped).
     pub repo_url: String,
     /// Normalized locator used only for candidate matching and per-Project dedupe.

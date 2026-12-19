@@ -279,9 +279,10 @@ fn compute_repo_candidates(
     groups
         .into_iter()
         .map(|group| ProjectRepoCandidate {
-            confirmed: repos
-                .iter()
-                .any(|repo| repo.normalized_repo_url == group.normalized_locator),
+            confirmed: repos.iter().any(|repo| {
+                repo.locator_kind == group.locator_kind
+                    && repo.normalized_repo_url == group.normalized_locator
+            }),
             normalized_locator: group.normalized_locator,
             locator_kind: group.locator_kind,
             evidence: group.evidence,
@@ -894,60 +895,50 @@ pub async fn set_project_archived(
     Ok(enrich_project(project))
 }
 
-/// Explicitly confirms one observed remote candidate as a ProjectRepo association.
+/// Explicitly confirms ONE exact observed remote candidate as a ProjectRepo association.
 ///
-/// The locator must correspond (after conservative normalization) to a candidate derived
-/// from a local Git snapshot remote of this Project. Confirmation only writes DevDesk
-/// metadata: it never adds a Git remote, rewrites a Project or ProjectPath, reads the
-/// network or talks to GitHub. Repeating an already-active confirmation returns the
-/// existing row with `created = false`; the confirmed locator is not rewritten.
+/// The caller supplies the candidate identity pair `(locator_kind, normalized_locator)`
+/// exactly as derived by `compute_repo_candidates` (and shown as that candidate's kind
+/// badge + normalized locator in the UI). The normalized locator is matched **verbatim**
+/// against the candidates of this Project and is deliberately NOT re-parsed or
+/// re-normalized here: an already-normalized network key containing an explicit port
+/// (for example `example.com:2222/team/mirror`) would otherwise look like SCP-like input
+/// for a different candidate (`example.com/2222/team/mirror`). The kind is also part of
+/// the identity, so two candidate families with the same locator string stay distinct.
+///
+/// Confirmation only writes DevDesk metadata: it never adds a Git remote, modifies a
+/// Project name/status/ProjectPath, reads the network or talks to GitHub. It does advance
+/// the association's and owning Project's `updated_at` bookkeeping. Repeating an
+/// already-active confirmation returns the existing row with `created = false`; the
+/// confirmed locator is not rewritten.
 pub async fn confirm_project_repo(
     database: &Database,
     project_id: &str,
-    locator: &str,
+    locator_kind: RemoteLocatorKind,
+    normalized_locator: &str,
     now: i64,
 ) -> Result<ConfirmProjectRepoOutcome, ProjectError> {
-    let trimmed = locator.trim();
-    if trimmed.is_empty() {
+    let locator = normalized_locator.trim();
+    if locator.is_empty() {
         return Err(invalid_repo_locator_error());
     }
-    let confirmed_locator = sanitize_confirmed_locator(trimmed);
-    let normalized = normalize_remote_locator(&confirmed_locator);
     let repository = ProjectRepository::new(database.pool());
     let project = repository
         .get_project(project_id)
         .await?
         .ok_or_else(not_found)?;
     let candidates = compute_repo_candidates(&project.paths, &project.repos);
-    // Accept either an observed URL form (normalized here) or the candidate's displayed
-    // normalized locator itself. Both resolve to the same observed candidate group.
-    let (confirmed_locator, normalized_locator) = match normalized {
-        Some(normalized)
-            if candidates.iter().any(|candidate| {
-                candidate.normalized_locator == normalized.locator
-                    && candidate.locator_kind == normalized.kind
-            }) =>
-        {
-            (confirmed_locator, normalized.locator)
-        }
-        _ => match candidates
-            .iter()
-            .find(|candidate| candidate.normalized_locator == trimmed)
-        {
-            Some(candidate) => (
-                candidate.normalized_locator.clone(),
-                candidate.normalized_locator.clone(),
-            ),
-            None => {
-                return Err(ProjectError::new(
-                    "repo-candidate-not-found",
-                    "这个地址不是此 Project 当前或最近一次成功观察到的 Git remote 候选。请刷新观察后从候选中确认。",
-                ))
-            }
-        },
-    };
+    let matches_exact_candidate = candidates.iter().any(|candidate| {
+        candidate.locator_kind == locator_kind && candidate.normalized_locator == locator
+    });
+    if !matches_exact_candidate {
+        return Err(ProjectError::new(
+            "repo-candidate-not-found",
+            "这个地址不是此 Project 当前或最近一次成功观察到的 Git remote 候选。请刷新观察后从候选中确认。",
+        ));
+    }
     let outcome = repository
-        .confirm_repo(project_id, &confirmed_locator, &normalized_locator, now)
+        .confirm_repo(project_id, locator_kind, locator, locator, now)
         .await?
         .ok_or_else(not_found)?;
     let refreshed = repository
@@ -964,11 +955,13 @@ pub async fn confirm_project_repo(
 /// Corrects the user-confirmed locator of one active ProjectRepo in place.
 ///
 /// The row id and `created_at` are kept. The new locator is explicit user input (it may
-/// be chosen from observed evidence or edited by hand); it is sanitized (credentials,
-/// query and fragment removed; SCP userinfo dropped) and normalized only for the
-/// per-Project duplicate check. Nothing here validates reachability, rewrites Project /
-/// ProjectPath / Git snapshots / Git configuration or touches the network. Colliding with
-/// another active association of the same Project returns `project-repo-exists`.
+/// be chosen from observed evidence or edited by hand); it is sanitized (credential-like
+/// userinfo/query/fragment removed as documented on `sanitize_confirmed_locator`) and
+/// normalized together with its kind. Nothing here validates reachability, changes a
+/// Project's name/status or ProjectPath, rewrites snapshots / Git configuration or touches
+/// the network; the association and Project `updated_at` bookkeeping advance on an actual
+/// change. Colliding with another active association of the same candidate identity
+/// (`locator_kind` + normalized locator) in the same Project returns `project-repo-exists`.
 pub async fn update_project_repo(
     database: &Database,
     project_id: &str,
@@ -990,6 +983,7 @@ pub async fn update_project_repo(
         .update_repo(
             project_id,
             repo_id,
+            normalized.kind,
             &confirmed_locator,
             &normalized.locator,
             now,

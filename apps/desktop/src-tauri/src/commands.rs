@@ -1,5 +1,7 @@
 use crate::application;
-use crate::domain::{HealthReport, PersistenceCheck, Project, ProjectError, ScanResult};
+use crate::domain::{
+    HealthReport, PersistenceCheck, Project, ProjectError, RemoteLocatorKind, ScanResult,
+};
 use crate::projects::{self, AddProjectPathOutcome};
 use crate::startup::StartupStatus;
 use crate::AppState;
@@ -224,14 +226,16 @@ pub async fn remove_project_path(
 #[tauri::command]
 pub async fn confirm_project_repo(
     project_id: String,
-    locator: String,
+    locator_kind: RemoteLocatorKind,
+    normalized_locator: String,
     state: tauri::State<'_, AppState>,
 ) -> Result<projects::ConfirmProjectRepoOutcome, ProjectError> {
     let database = state.database().map_err(|_| database_unavailable())?;
     projects::confirm_project_repo(
         &database,
         &project_id,
-        &locator,
+        locator_kind,
+        &normalized_locator,
         application::unix_time_ms(),
     )
     .await

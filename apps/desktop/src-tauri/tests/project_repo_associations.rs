@@ -12,12 +12,14 @@ use std::process::{Command, Output};
 use devdesk_lib::application::{create_persistence_check, inspect_health, list_persistence_checks};
 use devdesk_lib::database::{database_file, initialize_database, Database};
 use devdesk_lib::domain::{
-    PathAvailability, Project, ProjectPathKind, ProjectRepoCandidate, ProjectStatus,
+    PathAvailability, Project, ProjectError, ProjectPathKind, ProjectRepoCandidate, ProjectStatus,
     RemoteLocatorKind,
 };
 use devdesk_lib::projects::{
-    add_git_root, add_non_git_root, confirm_candidate, confirm_project_repo, get_project,
-    list_projects, refresh_project, remove_project_path, remove_project_repo, update_project_repo,
+    add_git_root, add_non_git_root, confirm_candidate,
+    confirm_project_repo as confirm_project_repo_exact, get_project, list_projects,
+    refresh_project, remove_project_path, remove_project_repo, update_project_repo,
+    ConfirmProjectRepoOutcome,
 };
 use sha2::{Digest, Sha256};
 use sqlx::migrate::Migrator;
@@ -153,6 +155,31 @@ fn locators(project: &Project) -> Vec<&str> {
     values
 }
 
+/// Test helper for the original flows that address a candidate by its normalized locator
+/// only (those fixtures never contain two candidates with the same normalized locator).
+/// It looks up that candidate's kind and calls the real API with the exact identity pair.
+/// Regression tests for ambiguous locators call `confirm_project_repo_exact` directly with
+/// both parts of the identity.
+async fn confirm_project_repo(
+    database: &Database,
+    project_id: &str,
+    normalized_locator: &str,
+    now: i64,
+) -> Result<ConfirmProjectRepoOutcome, ProjectError> {
+    let kind = get_project(database, project_id)
+        .await
+        .ok()
+        .and_then(|project| {
+            project
+                .repo_candidates
+                .into_iter()
+                .find(|candidate| candidate.normalized_locator == normalized_locator)
+        })
+        .map(|candidate| candidate.locator_kind)
+        .unwrap_or(RemoteLocatorKind::Network);
+    confirm_project_repo_exact(database, project_id, kind, normalized_locator, now).await
+}
+
 #[tokio::test]
 async fn confirms_multiple_remote_candidates_explicitly_and_dedupes_repeated_confirmation() {
     let tmp = tempdir().unwrap();
@@ -256,28 +283,39 @@ async fn confirms_multiple_remote_candidates_explicitly_and_dedupes_repeated_con
     assert!(after_first.confirmed);
     assert_eq!(after_first.evidence.len(), 2, "all alias evidence is kept");
 
-    // Repeating the same confirmation (normalized or another equivalent observed form) is
-    // a no-op: same row, no duplicate, no rewrite of the confirmed locator or updated_at.
+    // Repeating the exact candidate identity is a no-op: same row, no duplicate, no
+    // rewrite of the confirmed locator or updated_at.
     let repeat = confirm_project_repo(&database, &project_id, "example.com/team/app", 2010)
         .await
         .unwrap();
     assert!(!repeat.created);
     assert_eq!(repeat.repo.id, first.repo.id);
     assert_eq!(repeat.project.updated_at, 2000);
-    let alias = confirm_project_repo(
-        &database,
-        &project_id,
-        "https://example.com/team/app.git",
-        2020,
-    )
-    .await
-    .unwrap();
-    assert!(!alias.created);
-    assert_eq!(alias.repo.id, first.repo.id);
+    // Confirmation requires the exact normalized candidate identity; a raw observed URL
+    // string is not a candidate key and is rejected instead of being re-normalized.
+    let raw_alias = expect_error(
+        confirm_project_repo_exact(
+            &database,
+            &project_id,
+            RemoteLocatorKind::Network,
+            "https://example.com/team/app.git",
+            2020,
+        )
+        .await,
+    );
+    assert_eq!(raw_alias.code, "repo-candidate-not-found");
+    assert_eq!(table_count(&database, "project_repos").await, 1);
+    // Repeating the exact identity again never rewrites the user's confirmed locator.
+    let repeat_again = confirm_project_repo(&database, &project_id, "example.com/team/app", 2030)
+        .await
+        .unwrap();
+    assert!(!repeat_again.created);
+    assert_eq!(repeat_again.repo.id, first.repo.id);
     assert_eq!(
-        alias.repo.repo_url, "example.com/team/app",
+        repeat_again.repo.repo_url, "example.com/team/app",
         "a repeated confirmation never rewrites the user's confirmed locator"
     );
+    assert_eq!(repeat_again.project.updated_at, 2000);
     assert_eq!(table_count(&database, "project_repos").await, 1);
 
     // A second and third candidate can be confirmed for the same Project.
@@ -862,6 +900,118 @@ async fn correction_keeps_row_identity_and_never_rewrites_paths_snapshots_or_rem
 }
 
 #[tokio::test]
+async fn correcting_with_scheme_less_or_protocol_relative_input_strips_credentials_queries_and_fragments(
+) {
+    let tmp = tempdir().unwrap();
+    let repo = tmp.path().join("harden");
+    init_repo(&repo);
+    git_ok(
+        &repo,
+        &[
+            "remote",
+            "add",
+            "origin",
+            "https://example.com/team/original.git",
+        ],
+    );
+    let database = open_db(tmp.path()).await;
+    let project = confirm_candidate(&database, repo.to_str().unwrap(), 1000)
+        .await
+        .unwrap()
+        .project;
+    let confirmed = confirm_project_repo(&database, &project.id, "example.com/team/original", 2000)
+        .await
+        .unwrap();
+    let repo_id = confirmed.repo.id.clone();
+
+    // Protocol-relative input: userinfo, query and fragment are removed before storage.
+    let proto = update_project_repo(
+        &database,
+        &project.id,
+        &repo_id,
+        "  //user:secret-token@example.com/team/proto.git?access_token=leak#frag  ",
+        3000,
+    )
+    .await
+    .unwrap();
+    let proto_row = proto.repos.iter().find(|row| row.id == repo_id).unwrap();
+    assert_eq!(proto_row.repo_url, "//example.com/team/proto.git");
+    assert_eq!(
+        proto_row.normalized_repo_url, "local://example.com/team/proto",
+        "a protocol-relative value is kept conservatively as a local key"
+    );
+    assert_eq!(proto_row.locator_kind, RemoteLocatorKind::Local);
+    for leaked in ["secret-token", "access_token", "user:", "frag"] {
+        assert!(!proto_row.repo_url.contains(leaked));
+        assert!(!proto_row.normalized_repo_url.contains(leaked));
+    }
+
+    // Scheme-less host/path input with a token query/fragment.
+    let plain = update_project_repo(
+        &database,
+        &project.id,
+        &repo_id,
+        "example.com/team/plain.git?access_token=leak#frag",
+        3100,
+    )
+    .await
+    .unwrap();
+    let plain_row = plain.repos.iter().find(|row| row.id == repo_id).unwrap();
+    assert_eq!(plain_row.repo_url, "example.com/team/plain.git");
+    assert_eq!(
+        plain_row.normalized_repo_url, "local:example.com/team/plain",
+        "scheme-less text cannot be assumed to be a network URL; the key stays local"
+    );
+    assert_eq!(plain_row.locator_kind, RemoteLocatorKind::Local);
+    for leaked in ["access_token", "leak", "frag"] {
+        assert!(!plain_row.repo_url.contains(leaked));
+        assert!(!plain_row.normalized_repo_url.contains(leaked));
+    }
+
+    // SCP-like input with a token query/fragment and SSH userinfo.
+    let scp = update_project_repo(
+        &database,
+        &project.id,
+        &repo_id,
+        "git@example.com:team/scp.git?token=leak#frag",
+        3200,
+    )
+    .await
+    .unwrap();
+    let scp_row = scp.repos.iter().find(|row| row.id == repo_id).unwrap();
+    assert_eq!(scp_row.repo_url, "example.com:team/scp.git");
+    assert_eq!(scp_row.normalized_repo_url, "example.com/team/scp");
+    assert_eq!(scp_row.locator_kind, RemoteLocatorKind::Network);
+    for leaked in ["token", "leak", "git@", "frag"] {
+        assert!(!scp_row.repo_url.contains(leaked));
+        assert!(!scp_row.normalized_repo_url.contains(leaked));
+    }
+
+    // The persisted row contains no secret from any of the corrections.
+    let (raw_url, raw_normalized, raw_kind): (String, String, String) = sqlx::query_as(
+        "SELECT repo_url, normalized_repo_url, locator_kind FROM project_repos WHERE id = ?",
+    )
+    .bind(&repo_id)
+    .fetch_one(database.pool())
+    .await
+    .unwrap();
+    assert_eq!(raw_url, "example.com:team/scp.git");
+    assert_eq!(raw_normalized, "example.com/team/scp");
+    assert_eq!(raw_kind, "NETWORK");
+    for row in &scp.repos {
+        for leaked in ["secret-token", "access_token", "token=", "leak", "git@"] {
+            assert!(!row.repo_url.contains(leaked));
+            assert!(!row.normalized_repo_url.contains(leaked));
+        }
+    }
+    assert_eq!(
+        scp.paths, project.paths,
+        "paths and snapshots are untouched"
+    );
+    assert_eq!(table_count(&database, "project_repos").await, 1);
+}
+
+#[tokio::test]
 async fn unavailable_paths_remoteless_repos_and_non_git_roots_never_fabricate_or_remove_associations(
 ) {
     let tmp = tempdir().unwrap();
@@ -1376,6 +1526,347 @@ async fn concurrent_confirmation_and_unlink_are_idempotent() {
 }
 
 #[tokio::test]
+async fn confirming_an_explicit_port_candidate_never_targets_the_lookalike_scp_candidate() {
+    let tmp = tempdir().unwrap();
+    let repo = tmp.path().join("port-collision");
+    init_repo(&repo);
+    // Two valid local Git remotes that normalize differently:
+    //   A: ssh://git@example.com:2222/team/mirror.git -> example.com:2222/team/mirror
+    //   C: git@example.com:2222/team/mirror.git       -> example.com/2222/team/mirror
+    // Re-feeding A's already-normalized locator as if it were a raw URL used to parse it
+    // as SCP-like host "example.com" with path "2222/team/mirror", i.e. C's key.
+    git_ok(
+        &repo,
+        &[
+            "remote",
+            "add",
+            "ssh_port",
+            "ssh://git@example.com:2222/team/mirror.git",
+        ],
+    );
+    git_ok(
+        &repo,
+        &[
+            "remote",
+            "add",
+            "scp_port",
+            "git@example.com:2222/team/mirror.git",
+        ],
+    );
+    let database = open_db(tmp.path()).await;
+    let project = confirm_candidate(&database, repo.to_str().unwrap(), 1000)
+        .await
+        .unwrap()
+        .project;
+    assert_eq!(
+        locators(&project),
+        vec![
+            "example.com/2222/team/mirror",
+            "example.com:2222/team/mirror"
+        ]
+    );
+    let a = candidate_by_locator(&project, "example.com:2222/team/mirror").clone();
+    let c = candidate_by_locator(&project, "example.com/2222/team/mirror").clone();
+    assert_ne!(a.locator_kind, RemoteLocatorKind::Local);
+    assert_eq!(a.locator_kind, RemoteLocatorKind::Network);
+    assert_eq!(c.locator_kind, RemoteLocatorKind::Network);
+    assert_ne!(a.normalized_locator, c.normalized_locator);
+    assert_eq!(a.evidence[0].remote_name, "ssh_port");
+    assert_eq!(c.evidence[0].remote_name, "scp_port");
+
+    // Confirming the exact identity pair (Network, A) writes A and only A.
+    let confirmed_a = confirm_project_repo_exact(
+        &database,
+        &project.id,
+        RemoteLocatorKind::Network,
+        &a.normalized_locator,
+        2000,
+    )
+    .await
+    .unwrap();
+    assert!(confirmed_a.created);
+    assert_eq!(confirmed_a.repo.locator_kind, RemoteLocatorKind::Network);
+    assert_eq!(confirmed_a.repo.repo_url, "example.com:2222/team/mirror");
+    assert_eq!(
+        confirmed_a.repo.normalized_repo_url,
+        "example.com:2222/team/mirror"
+    );
+    assert_eq!(
+        confirmed_a.repo.repo_url, confirmed_a.repo.normalized_repo_url,
+        "a confirmed normalized candidate keeps its own locator and normalized form"
+    );
+    assert_eq!(confirmed_a.project.repos.len(), 1);
+    assert!(candidate_by_locator(&confirmed_a.project, &a.normalized_locator).confirmed);
+    assert!(!candidate_by_locator(&confirmed_a.project, &c.normalized_locator).confirmed);
+    assert_eq!(table_count(&database, "project_repos").await, 1);
+
+    // The same normalized locator with a different kind is not the candidate the user
+    // chose and must be rejected rather than confirmed.
+    let wrong_kind = expect_error(
+        confirm_project_repo_exact(
+            &database,
+            &project.id,
+            RemoteLocatorKind::Local,
+            &a.normalized_locator,
+            2100,
+        )
+        .await,
+    );
+    assert_eq!(wrong_kind.code, "repo-candidate-not-found");
+    assert_eq!(table_count(&database, "project_repos").await, 1);
+
+    // Confirming C now writes C's own row; A and C remain independent and truthful.
+    let confirmed_c = confirm_project_repo_exact(
+        &database,
+        &project.id,
+        RemoteLocatorKind::Network,
+        &c.normalized_locator,
+        3000,
+    )
+    .await
+    .unwrap();
+    assert!(confirmed_c.created);
+    assert_ne!(confirmed_c.repo.id, confirmed_a.repo.id);
+    assert_eq!(confirmed_c.repo.locator_kind, RemoteLocatorKind::Network);
+    assert_eq!(confirmed_c.repo.repo_url, "example.com/2222/team/mirror");
+    assert_eq!(
+        confirmed_c.repo.normalized_repo_url,
+        "example.com/2222/team/mirror"
+    );
+    assert_eq!(confirmed_c.project.repos.len(), 2);
+    assert!(confirmed_c.project.repos.iter().any(|repo| {
+        repo.id == confirmed_a.repo.id
+            && repo.repo_url == "example.com:2222/team/mirror"
+            && repo.normalized_repo_url == "example.com:2222/team/mirror"
+    }));
+    assert!(confirmed_c.project.repos.iter().any(|repo| {
+        repo.id == confirmed_c.repo.id
+            && repo.repo_url == "example.com/2222/team/mirror"
+            && repo.normalized_repo_url == "example.com/2222/team/mirror"
+    }));
+    assert!(candidate_by_locator(&confirmed_c.project, &a.normalized_locator).confirmed);
+    assert!(candidate_by_locator(&confirmed_c.project, &c.normalized_locator).confirmed);
+
+    // Repeating A's exact confirmation returns A's row unchanged, not C's.
+    let repeat_a = confirm_project_repo_exact(
+        &database,
+        &project.id,
+        RemoteLocatorKind::Network,
+        &a.normalized_locator,
+        4000,
+    )
+    .await
+    .unwrap();
+    assert!(!repeat_a.created);
+    assert_eq!(repeat_a.repo.id, confirmed_a.repo.id);
+    assert_eq!(
+        repeat_a.repo.normalized_repo_url,
+        "example.com:2222/team/mirror"
+    );
+    assert_eq!(table_count(&database, "project_repos").await, 2);
+}
+
+#[tokio::test]
+async fn same_normalized_locator_string_in_different_kinds_are_independent_candidates() {
+    let tmp = tempdir().unwrap();
+    let repo = tmp.path().join("cross-kind");
+    init_repo(&repo);
+    // Network candidate: host "local", non-default port 222, path "foo" normalizes to
+    // "local:222/foo" (the "local:" here is just the host part of the network key).
+    git_ok(
+        &repo,
+        &[
+            "remote",
+            "add",
+            "net_lookalike",
+            "ssh://git@local:222/foo.git",
+        ],
+    );
+    // Local candidate: a relative filesystem path remote "222/foo" normalizes to the
+    // same string "local:222/foo" with kind Local.
+    git_ok(&repo, &["remote", "add", "local_lookalike", "222/foo"]);
+    let database = open_db(tmp.path()).await;
+    let project = confirm_candidate(&database, repo.to_str().unwrap(), 1000)
+        .await
+        .unwrap()
+        .project;
+    assert_eq!(
+        project.repo_candidates.len(),
+        2,
+        "same normalized locator string across kinds must stay two candidates"
+    );
+    let network = project
+        .repo_candidates
+        .iter()
+        .find(|candidate| candidate.locator_kind == RemoteLocatorKind::Network)
+        .expect("network candidate")
+        .clone();
+    let local = project
+        .repo_candidates
+        .iter()
+        .find(|candidate| candidate.locator_kind == RemoteLocatorKind::Local)
+        .expect("local candidate")
+        .clone();
+    assert_eq!(network.normalized_locator, "local:222/foo");
+    assert_eq!(local.normalized_locator, "local:222/foo");
+    assert_eq!(network.evidence[0].remote_name, "net_lookalike");
+    assert_eq!(local.evidence[0].remote_name, "local_lookalike");
+    assert!(!network.confirmed);
+    assert!(!local.confirmed);
+
+    // Confirming the Network kind with the shared normalized string confirms only it.
+    let only_network = confirm_project_repo_exact(
+        &database,
+        &project.id,
+        RemoteLocatorKind::Network,
+        "local:222/foo",
+        2000,
+    )
+    .await
+    .unwrap();
+    assert!(only_network.created);
+    assert_eq!(only_network.repo.locator_kind, RemoteLocatorKind::Network);
+    assert_eq!(only_network.repo.repo_url, "local:222/foo");
+    assert_eq!(only_network.repo.normalized_repo_url, "local:222/foo");
+    assert_eq!(only_network.project.repos.len(), 1);
+    assert!(
+        only_network
+            .project
+            .repo_candidates
+            .iter()
+            .find(|candidate| candidate.locator_kind == RemoteLocatorKind::Network)
+            .unwrap()
+            .confirmed
+    );
+    assert!(
+        !only_network
+            .project
+            .repo_candidates
+            .iter()
+            .find(|candidate| candidate.locator_kind == RemoteLocatorKind::Local)
+            .unwrap()
+            .confirmed
+    );
+
+    // The Local kind with the identical normalized string remains confirmable as its own
+    // row: the per-Project dedupe key includes the kind.
+    let both = confirm_project_repo_exact(
+        &database,
+        &project.id,
+        RemoteLocatorKind::Local,
+        "local:222/foo",
+        3000,
+    )
+    .await
+    .unwrap();
+    assert!(both.created);
+    assert_eq!(both.project.repos.len(), 2);
+    let ids: std::collections::HashSet<&str> = both
+        .project
+        .repos
+        .iter()
+        .map(|repo| repo.id.as_str())
+        .collect();
+    assert_eq!(ids.len(), 2, "each kind gets its own UUID row");
+    assert!(both
+        .project
+        .repos
+        .iter()
+        .any(|repo| repo.locator_kind == RemoteLocatorKind::Network));
+    assert!(both
+        .project
+        .repos
+        .iter()
+        .any(|repo| repo.locator_kind == RemoteLocatorKind::Local));
+    assert!(both
+        .project
+        .repo_candidates
+        .iter()
+        .all(|candidate| candidate.confirmed));
+    assert_eq!(table_count(&database, "project_repos").await, 2);
+
+    // Repeating the Network confirmation returns the Network row, not the Local one.
+    let repeat = confirm_project_repo_exact(
+        &database,
+        &project.id,
+        RemoteLocatorKind::Network,
+        "local:222/foo",
+        4000,
+    )
+    .await
+    .unwrap();
+    assert!(!repeat.created);
+    assert_eq!(repeat.repo.id, only_network.repo.id);
+    assert_eq!(repeat.repo.locator_kind, RemoteLocatorKind::Network);
+    assert_eq!(table_count(&database, "project_repos").await, 2);
+
+    // A kind for which no candidate exists is rejected even though the string matches.
+    let unknown_kind = expect_error(
+        confirm_project_repo_exact(
+            &database,
+            &project.id,
+            RemoteLocatorKind::Generic,
+            "local:222/foo",
+            4100,
+        )
+        .await,
+    );
+    assert_eq!(unknown_kind.code, "repo-candidate-not-found");
+    assert_eq!(table_count(&database, "project_repos").await, 2);
+
+    // Correcting one row re-derives its kind from the new locator. The other row with the
+    // previously shared normalized string is not blocked or rewritten.
+    let local_row_id = both
+        .project
+        .repos
+        .iter()
+        .find(|repo| repo.locator_kind == RemoteLocatorKind::Local)
+        .unwrap()
+        .id
+        .clone();
+    let corrected = update_project_repo(
+        &database,
+        &project.id,
+        &local_row_id,
+        "https://example.com/team/moved.git",
+        5000,
+    )
+    .await
+    .unwrap();
+    let moved = corrected
+        .repos
+        .iter()
+        .find(|repo| repo.repo_url == "https://example.com/team/moved.git")
+        .expect("corrected row");
+    assert_eq!(moved.id, local_row_id);
+    assert_eq!(moved.locator_kind, RemoteLocatorKind::Network);
+    assert_eq!(moved.normalized_repo_url, "example.com/team/moved");
+    let unchanged = corrected
+        .repos
+        .iter()
+        .find(|repo| repo.locator_kind == RemoteLocatorKind::Network)
+        .unwrap();
+    assert_eq!(unchanged.normalized_repo_url, "local:222/foo");
+    assert_eq!(unchanged.id, only_network.repo.id);
+    let shared_locator_candidates: Vec<&ProjectRepoCandidate> = corrected
+        .repo_candidates
+        .iter()
+        .filter(|candidate| candidate.normalized_locator == "local:222/foo")
+        .collect();
+    assert_eq!(shared_locator_candidates.len(), 2);
+    assert!(shared_locator_candidates
+        .iter()
+        .any(
+            |candidate| candidate.locator_kind == RemoteLocatorKind::Network && candidate.confirmed
+        ));
+    assert!(shared_locator_candidates
+        .iter()
+        .any(
+            |candidate| candidate.locator_kind == RemoteLocatorKind::Local && !candidate.confirmed
+        ));
+}
+
+#[tokio::test]
 async fn schema_adds_only_project_repos_with_per_project_dedupe_and_restrict_fk() {
     let tmp = tempdir().unwrap();
     let database = open_db(tmp.path()).await;
@@ -1422,6 +1913,7 @@ async fn schema_adds_only_project_repos_with_per_project_dedupe_and_restrict_fk(
             "project_id",
             "provider",
             "external_repo_id",
+            "locator_kind",
             "repo_url",
             "normalized_repo_url",
             "created_at",
@@ -1447,7 +1939,7 @@ async fn schema_adds_only_project_repos_with_per_project_dedupe_and_restrict_fk(
     .await
     .unwrap();
     assert!(index_sql.contains("UNIQUE INDEX idx_project_repos_active_locator"));
-    assert!(index_sql.contains("(project_id, normalized_repo_url)"));
+    assert!(index_sql.contains("(project_id, locator_kind, normalized_repo_url)"));
     assert!(index_sql.contains("WHERE removed_at IS NULL"));
 
     let health = inspect_health(&database).await.unwrap();

@@ -618,10 +618,33 @@ fn strip_scp_userinfo(value: &str) -> String {
         return value.to_string();
     }
     let after = &value[at + 1..];
-    if !after.contains(':') {
+    // SCP-like `user@host:path` (a colon after the host), or scheme-less URL-shaped
+    // `user:password@host/path` (a colon in the userinfo before the host). A plain local
+    // relative path such as `docs@v2/repo` matches neither and is left untouched.
+    let scp_like = after.contains(':');
+    let scheme_less_userinfo = before.contains(':') && after.contains('/');
+    if !scp_like && !scheme_less_userinfo {
         return value.to_string();
     }
     after.to_string()
+}
+
+/// True for values that are clearly filesystem path-like: Windows drive paths, absolute
+/// POSIX paths, UNC / backslash paths and explicit `./` / `../` relative paths. A `#` in
+/// such a value is a legal filename character and is preserved; `?` is not legal in a
+/// normal Windows path name, so it is still treated as a query tail.
+fn is_clearly_local_path(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+        return true;
+    }
+    value.starts_with('/')
+        || value.starts_with('\\')
+        || value.starts_with("./")
+        || value.starts_with("../")
+        || value.starts_with(".\\")
+        || value.starts_with("..\\")
+        || value.contains('\\')
 }
 
 /// Normalizes an observed (already sanitized) remote URL for candidate grouping and
@@ -685,16 +708,40 @@ pub fn normalize_remote_locator(raw: &str) -> Option<NormalizedRemoteLocator> {
 
 /// Sanitizes a user-entered locator before storing it as the confirmed `repo_url`.
 ///
-/// Scheme URLs lose userinfo, query and fragment (via the same redactor that already
-/// protects observed evidence). SCP-like input also loses its SSH userinfo prefix; a plain
-/// local path is kept as typed. The returned value is metadata only and is never fetched.
+/// * `scheme://...` URLs lose userinfo, query and fragment (via the same redactor that
+///   already protects observed evidence).
+/// * Protocol-relative `//[userinfo@]host/path` values lose userinfo and any query /
+///   fragment (`//user:token@example.com/team/app?x=1#y` becomes `//example.com/team/app`).
+/// * SCP-like `[user@]host:path` and scheme-less `host/path` values lose userinfo and any
+///   query / fragment.
+/// * Clearly local filesystem paths (drive prefix, absolute path, UNC / backslash path,
+///   explicit `./` or `../` relative path) are kept as typed so the path is not mangled; a
+///   `?` tail is still dropped because it cannot be part of a normal Windows path, while a
+///   `#` is a legal filename character and is preserved.
+///
+/// The returned value is metadata only and is never fetched.
 pub(crate) fn sanitize_confirmed_locator(raw: &str) -> String {
     let trimmed = raw.trim();
-    let (sanitized, _) = sanitize_remote_url(trimmed);
-    if sanitized.contains("://") {
-        return sanitized;
+    if trimmed.contains("://") {
+        return sanitize_remote_url(trimmed).0;
     }
-    strip_scp_userinfo(&sanitized)
+    if let Some(rest) = trimmed.strip_prefix("//") {
+        let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+        let authority = &rest[..authority_end];
+        let host = authority.rsplit('@').next().unwrap_or(authority);
+        let mut tail = &rest[authority_end..];
+        if let Some(stop) = tail.find(['?', '#']) {
+            tail = &tail[..stop];
+        }
+        return format!("//{host}{tail}");
+    }
+    let stripped = strip_scp_userinfo(trimmed);
+    if is_clearly_local_path(&stripped) {
+        let end = stripped.find('?').unwrap_or(stripped.len());
+        return stripped[..end].to_string();
+    }
+    let end = stripped.find(['?', '#']).unwrap_or(stripped.len());
+    stripped[..end].to_string()
 }
 
 /// Backwards-compatible hint key (used by 0003 shared-remote hints): the same normalized
@@ -1173,6 +1220,53 @@ mod tests {
         assert_eq!(
             sanitize_confirmed_locator("  C:\\repos\\app.git  "),
             "C:\\repos\\app.git"
+        );
+        // Protocol-relative and scheme-less URL-shaped inputs are hardened too.
+        assert_eq!(
+            sanitize_confirmed_locator(
+                "//user:token@example.com/team/app.git?access_token=leak#frag"
+            ),
+            "//example.com/team/app.git"
+        );
+        assert_eq!(
+            sanitize_confirmed_locator("example.com/team/app.git?access_token=leak#frag"),
+            "example.com/team/app.git"
+        );
+        assert_eq!(
+            sanitize_confirmed_locator("git@example.com:team/app.git?token=leak#frag"),
+            "example.com:team/app.git"
+        );
+        assert_eq!(
+            sanitize_confirmed_locator("user:pass@example.com/team/app.git?token=leak"),
+            "example.com/team/app.git"
+        );
+        // Genuine local filesystem paths are not mangled: '#' may be a filename character.
+        assert_eq!(
+            sanitize_confirmed_locator("C:\\repos\\app#1.git"),
+            "C:\\repos\\app#1.git"
+        );
+        assert_eq!(
+            sanitize_confirmed_locator(".\\relative\\app#1.git"),
+            ".\\relative\\app#1.git"
+        );
+        assert_eq!(
+            sanitize_confirmed_locator("\\\\server\\share\\app#1.git"),
+            "\\\\server\\share\\app#1.git"
+        );
+        // A '?' tail is never part of a normal Windows path name, so it is still dropped.
+        assert_eq!(
+            sanitize_confirmed_locator("C:\\repos\\app.git?token=leak"),
+            "C:\\repos\\app.git"
+        );
+        // `file://` is a scheme URL: query/fragment are stripped and the path survives.
+        assert_eq!(
+            sanitize_confirmed_locator("file:///C:/repos/app.git?token=leak#frag"),
+            "file:///C:/repos/app.git"
+        );
+        // A plain local relative path with '@' but no URL-like colon is kept untouched.
+        assert_eq!(
+            sanitize_confirmed_locator("docs@v2/repo.git"),
+            "docs@v2/repo.git"
         );
         assert_eq!(sanitize_confirmed_locator("   "), "");
     }
