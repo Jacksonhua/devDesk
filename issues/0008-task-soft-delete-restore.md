@@ -4,9 +4,10 @@ title: Task 逻辑删除、恢复与历史保留
 milestone: M1
 type: AFK
 label: ready-for-agent
-status: in_progress
+status: done
 blocked_by: [6]
 started_at: 2026-12-19T09:52:28.260Z
+completed_at: 2026-12-19T10:25:18.513Z
 ---
 
 # 0008 — Task 逻辑删除、恢复与历史保留
