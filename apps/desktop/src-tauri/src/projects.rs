@@ -16,15 +16,19 @@ use std::path::Path;
 
 use crate::database::Database;
 use crate::domain::{
-    AlreadyConfirmedPath, PathIssue, Project, ProjectCandidate, ProjectError, ProjectPath,
-    ProjectPathKind, ProjectStatus, ScanResult, ScanWarning,
+    AlreadyConfirmedPath, PathAvailability, PathIssue, Project, ProjectCandidate, ProjectError,
+    ProjectPath, ProjectPathKind, ProjectRepo, ProjectRepoCandidate, ProjectStatus,
+    RemoteLocatorKind, RepoEvidence, ScanResult, ScanWarning,
 };
 use crate::git::{
     attach_shared_remote_hints, canonical_fs_path, canonical_path_hash, find_worktree_directories,
-    issue_from_error, observe_worktree, probe_git_worktree, MAX_SCAN_WARNINGS,
+    issue_from_error, normalize_remote_locator, observe_worktree, probe_git_worktree,
+    sanitize_confirmed_locator, MAX_SCAN_WARNINGS,
 };
 use crate::logging::Logger;
-use crate::project_repository::{AddProjectPathInput, NewProjectInput, ProjectRepository};
+use crate::project_repository::{
+    AddProjectPathInput, NewProjectInput, ProjectRepository, RemoveRepoResult, UpdateRepoResult,
+};
 
 #[derive(Debug)]
 pub struct ConfirmOutcome {
@@ -43,6 +47,20 @@ pub struct ConfirmOutcome {
 pub struct AddProjectPathOutcome {
     pub project: Project,
     pub added: bool,
+}
+
+/// Result of explicitly confirming one ProjectRepo candidate.
+///
+/// `created == false` means an identical active association already existed (repeated or
+/// concurrent confirmation); no duplicate row was created and the confirmed locator was
+/// not rewritten. `created == true` covers a new row and a soft-removed row revived in
+/// place (same id, preserving `created_at`).
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConfirmProjectRepoOutcome {
+    pub project: Project,
+    pub repo: ProjectRepo,
+    pub created: bool,
 }
 
 struct ConfirmedPath {
@@ -64,6 +82,28 @@ fn path_not_found() -> ProjectError {
 
 fn blank_path_error() -> ProjectError {
     ProjectError::new("invalid-input", "请输入要添加的目录路径。")
+}
+
+fn repo_not_found() -> ProjectError {
+    ProjectError::new(
+        "repo-not-found",
+        "找不到这个 ProjectRepo 关联，可能已被解除。",
+    )
+}
+
+fn repo_exists_error() -> ProjectError {
+    ProjectError::new(
+        "project-repo-exists",
+        "这个 Project 已经确认过相同规范化地址的 ProjectRepo 关联；请先修正或解除已有那条关联。",
+    )
+}
+
+fn invalid_repo_locator_error() -> ProjectError {
+    ProjectError::new("invalid-input", "请输入或选择一个 remote 地址。")
+}
+
+fn unreadable_repo_locator_error() -> ProjectError {
+    ProjectError::new("invalid-input", "无法识别这个 remote 地址。")
 }
 
 fn non_git_unavailable_issue() -> PathIssue {
@@ -153,6 +193,111 @@ fn extend_already_confirmed(
             already_confirmed.push(entry.clone());
         }
     }
+}
+
+struct CandidateGroup {
+    normalized_locator: String,
+    locator_kind: RemoteLocatorKind,
+    evidence: Vec<RepoEvidence>,
+}
+
+fn locator_kind_rank(kind: RemoteLocatorKind) -> u8 {
+    match kind {
+        RemoteLocatorKind::Network => 0,
+        RemoteLocatorKind::Local => 1,
+        RemoteLocatorKind::Generic => 2,
+    }
+}
+
+/// Derives candidate ProjectRepo suggestions from local Git snapshot remotes only.
+///
+/// * Only Git ProjectPaths with a snapshot contribute; a NonGit root never does.
+/// * Equivalent normalized locator forms observed on any remote name or path are grouped
+///   into one suggestion that keeps every evidence item (path, remote name, raw sanitized
+///   URL, observed time, availability).
+/// * Evidence from a currently unavailable path is retained from its last successful
+///   snapshot and flagged `path_available = false`, so callers label it as stale.
+/// * Matching an active confirmed association by normalized locator only sets
+///   `confirmed`; it never creates, removes or rewrites an association, and the same
+///   locator confirmed by another Project is never considered here.
+fn compute_repo_candidates(
+    paths: &[ProjectPath],
+    repos: &[ProjectRepo],
+) -> Vec<ProjectRepoCandidate> {
+    let mut groups: Vec<CandidateGroup> = Vec::new();
+    let mut by_key: HashMap<(RemoteLocatorKind, String), usize> = HashMap::new();
+    for path in paths {
+        if path.kind != ProjectPathKind::Git {
+            continue;
+        }
+        let Some(snapshot) = path.snapshot.as_ref() else {
+            continue;
+        };
+        let path_available = path.availability == PathAvailability::Available;
+        for remote in &snapshot.remotes {
+            let Some(normalized) = normalize_remote_locator(&remote.url) else {
+                continue;
+            };
+            let key = (normalized.kind, normalized.locator.clone());
+            let index = match by_key.get(&key) {
+                Some(index) => *index,
+                None => {
+                    groups.push(CandidateGroup {
+                        normalized_locator: normalized.locator.clone(),
+                        locator_kind: normalized.kind,
+                        evidence: Vec::new(),
+                    });
+                    by_key.insert(key, groups.len() - 1);
+                    groups.len() - 1
+                }
+            };
+            let evidence = RepoEvidence {
+                project_path_id: path.id.clone(),
+                root_path: path.root_path.clone(),
+                remote_name: remote.name.clone(),
+                observed_url: remote.url.clone(),
+                redacted: remote.redacted,
+                observed_at: snapshot.observed_at,
+                path_available,
+            };
+            let group = &mut groups[index];
+            let already_recorded = group.evidence.iter().any(|existing| {
+                existing.project_path_id == evidence.project_path_id
+                    && existing.remote_name == evidence.remote_name
+                    && existing.observed_url == evidence.observed_url
+            });
+            if !already_recorded {
+                group.evidence.push(evidence);
+            }
+        }
+    }
+    groups.sort_by(|left, right| {
+        locator_kind_rank(left.locator_kind)
+            .cmp(&locator_kind_rank(right.locator_kind))
+            .then_with(|| left.normalized_locator.cmp(&right.normalized_locator))
+    });
+    groups
+        .into_iter()
+        .map(|group| ProjectRepoCandidate {
+            confirmed: repos
+                .iter()
+                .any(|repo| repo.normalized_repo_url == group.normalized_locator),
+            normalized_locator: group.normalized_locator,
+            locator_kind: group.locator_kind,
+            evidence: group.evidence,
+        })
+        .collect()
+}
+
+/// Fills the read-time derived `repo_candidates` of a Project. Candidates are never
+/// persisted; the only persisted evidence of a confirmed association is `project.repos`.
+fn enrich_project(mut project: Project) -> Project {
+    project.repo_candidates = compute_repo_candidates(&project.paths, &project.repos);
+    project
+}
+
+fn enrich_projects(projects: Vec<Project>) -> Vec<Project> {
+    projects.into_iter().map(enrich_project).collect()
 }
 
 /// Re-validates one active confirmed ProjectPath according to how it was confirmed.
@@ -444,20 +589,25 @@ pub async fn confirm_candidate(
     let project = repository.get_project(&project_id).await?.ok_or_else(|| {
         ProjectError::new("database-error", "已确认的 Project 无法重新读取，请重试。")
     })?;
-    Ok(ConfirmOutcome { project, created })
+    Ok(ConfirmOutcome {
+        project: enrich_project(project),
+        created,
+    })
 }
 
 pub async fn list_projects(database: &Database) -> Result<Vec<Project>, ProjectError> {
-    Ok(ProjectRepository::new(database.pool())
+    let projects = ProjectRepository::new(database.pool())
         .list_projects()
-        .await?)
+        .await?;
+    Ok(enrich_projects(projects))
 }
 
 pub async fn get_project(database: &Database, project_id: &str) -> Result<Project, ProjectError> {
-    ProjectRepository::new(database.pool())
+    let project = ProjectRepository::new(database.pool())
         .get_project(project_id)
         .await?
-        .ok_or_else(not_found)
+        .ok_or_else(not_found)?;
+    Ok(enrich_project(project))
 }
 
 /// Manually refreshes every active ProjectPath of one Project. Individual read/validation
@@ -476,10 +626,11 @@ pub async fn refresh_project(
     for path in &project.paths {
         validate_confirmed_path(&repository, path, now).await?;
     }
-    repository
+    let refreshed = repository
         .get_project(project_id)
         .await?
-        .ok_or_else(not_found)
+        .ok_or_else(not_found)?;
+    Ok(enrich_project(refreshed))
 }
 
 async fn require_project(
@@ -531,7 +682,7 @@ pub async fn add_git_root(
         .await?
         .ok_or_else(not_found)?;
     Ok(AddProjectPathOutcome {
-        project,
+        project: enrich_project(project),
         added: result.added,
     })
 }
@@ -586,7 +737,7 @@ pub async fn add_non_git_root(
         .await?
         .ok_or_else(not_found)?;
     Ok(AddProjectPathOutcome {
-        project,
+        project: enrich_project(project),
         added: result.added,
     })
 }
@@ -682,7 +833,7 @@ pub async fn share_registered_path(
         .await?
         .ok_or_else(not_found)?;
     Ok(AddProjectPathOutcome {
-        project,
+        project: enrich_project(project),
         added: result.added,
     })
 }
@@ -708,10 +859,11 @@ pub async fn remove_project_path(
         }
         return Err(path_not_found());
     }
-    repository
+    let project = repository
         .get_project(project_id)
         .await?
-        .ok_or_else(not_found)
+        .ok_or_else(not_found)?;
+    Ok(enrich_project(project))
 }
 
 /// Archives or restores a Project. This only flips the user's intent
@@ -735,10 +887,152 @@ pub async fn set_project_archived(
     if !found {
         return Err(not_found());
     }
-    repository
+    let project = repository
         .get_project(project_id)
         .await?
-        .ok_or_else(not_found)
+        .ok_or_else(not_found)?;
+    Ok(enrich_project(project))
+}
+
+/// Explicitly confirms one observed remote candidate as a ProjectRepo association.
+///
+/// The locator must correspond (after conservative normalization) to a candidate derived
+/// from a local Git snapshot remote of this Project. Confirmation only writes DevDesk
+/// metadata: it never adds a Git remote, rewrites a Project or ProjectPath, reads the
+/// network or talks to GitHub. Repeating an already-active confirmation returns the
+/// existing row with `created = false`; the confirmed locator is not rewritten.
+pub async fn confirm_project_repo(
+    database: &Database,
+    project_id: &str,
+    locator: &str,
+    now: i64,
+) -> Result<ConfirmProjectRepoOutcome, ProjectError> {
+    let trimmed = locator.trim();
+    if trimmed.is_empty() {
+        return Err(invalid_repo_locator_error());
+    }
+    let confirmed_locator = sanitize_confirmed_locator(trimmed);
+    let normalized = normalize_remote_locator(&confirmed_locator);
+    let repository = ProjectRepository::new(database.pool());
+    let project = repository
+        .get_project(project_id)
+        .await?
+        .ok_or_else(not_found)?;
+    let candidates = compute_repo_candidates(&project.paths, &project.repos);
+    // Accept either an observed URL form (normalized here) or the candidate's displayed
+    // normalized locator itself. Both resolve to the same observed candidate group.
+    let (confirmed_locator, normalized_locator) = match normalized {
+        Some(normalized)
+            if candidates.iter().any(|candidate| {
+                candidate.normalized_locator == normalized.locator
+                    && candidate.locator_kind == normalized.kind
+            }) =>
+        {
+            (confirmed_locator, normalized.locator)
+        }
+        _ => match candidates
+            .iter()
+            .find(|candidate| candidate.normalized_locator == trimmed)
+        {
+            Some(candidate) => (
+                candidate.normalized_locator.clone(),
+                candidate.normalized_locator.clone(),
+            ),
+            None => {
+                return Err(ProjectError::new(
+                    "repo-candidate-not-found",
+                    "这个地址不是此 Project 当前或最近一次成功观察到的 Git remote 候选。请刷新观察后从候选中确认。",
+                ))
+            }
+        },
+    };
+    let outcome = repository
+        .confirm_repo(project_id, &confirmed_locator, &normalized_locator, now)
+        .await?
+        .ok_or_else(not_found)?;
+    let refreshed = repository
+        .get_project(project_id)
+        .await?
+        .ok_or_else(not_found)?;
+    Ok(ConfirmProjectRepoOutcome {
+        project: enrich_project(refreshed),
+        repo: outcome.repo,
+        created: outcome.created,
+    })
+}
+
+/// Corrects the user-confirmed locator of one active ProjectRepo in place.
+///
+/// The row id and `created_at` are kept. The new locator is explicit user input (it may
+/// be chosen from observed evidence or edited by hand); it is sanitized (credentials,
+/// query and fragment removed; SCP userinfo dropped) and normalized only for the
+/// per-Project duplicate check. Nothing here validates reachability, rewrites Project /
+/// ProjectPath / Git snapshots / Git configuration or touches the network. Colliding with
+/// another active association of the same Project returns `project-repo-exists`.
+pub async fn update_project_repo(
+    database: &Database,
+    project_id: &str,
+    repo_id: &str,
+    locator: &str,
+    now: i64,
+) -> Result<Project, ProjectError> {
+    let trimmed = locator.trim();
+    if trimmed.is_empty() {
+        return Err(invalid_repo_locator_error());
+    }
+    let confirmed_locator = sanitize_confirmed_locator(trimmed);
+    let Some(normalized) = normalize_remote_locator(&confirmed_locator) else {
+        return Err(unreadable_repo_locator_error());
+    };
+    let repository = ProjectRepository::new(database.pool());
+    require_project(&repository, project_id).await?;
+    match repository
+        .update_repo(
+            project_id,
+            repo_id,
+            &confirmed_locator,
+            &normalized.locator,
+            now,
+        )
+        .await?
+    {
+        UpdateRepoResult::Updated(_) | UpdateRepoResult::Unchanged(_) => {}
+        UpdateRepoResult::NotFound => return Err(repo_not_found()),
+        UpdateRepoResult::Duplicate => return Err(repo_exists_error()),
+    }
+    let project = repository
+        .get_project(project_id)
+        .await?
+        .ok_or_else(not_found)?;
+    Ok(enrich_project(project))
+}
+
+/// Non-destructively unlinks one ProjectRepo association from a Project.
+///
+/// Only the internal association is soft-removed (`removed_at`): the Project, its paths,
+/// snapshots and other associations, other Projects' associations, future Activity
+/// history and the filesystem / Git repositories are untouched. Removing an already
+/// removed association is an idempotent no-op. Unknown Project → `project-not-found`;
+/// unknown association (or one belonging to another Project) → `repo-not-found`.
+pub async fn remove_project_repo(
+    database: &Database,
+    project_id: &str,
+    repo_id: &str,
+    now: i64,
+) -> Result<Project, ProjectError> {
+    let repository = ProjectRepository::new(database.pool());
+    if repository.get_project(project_id).await?.is_none() {
+        return Err(not_found());
+    }
+    match repository.remove_repo(project_id, repo_id, now).await? {
+        RemoveRepoResult::Removed | RemoveRepoResult::AlreadyRemoved => {}
+        RemoveRepoResult::NotFound => return Err(repo_not_found()),
+    }
+    let refreshed = repository
+        .get_project(project_id)
+        .await?
+        .ok_or_else(not_found)?;
+    Ok(enrich_project(refreshed))
 }
 
 /// Logs scan context via the existing redacted logger. Only counts, booleans, stable
