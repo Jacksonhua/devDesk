@@ -24,6 +24,8 @@
 
 **0025 实现：** Settings 只读 `GET /user/installations` 与各安装的 `/repositories` 列出 App 已安装且当前账号可访问的仓库；初始选择为空，只有用户逐个／批量明确加入的仓库写入 `github_sync_repositories`（`repository_id`、`installation_id` 与最小显示元数据）。移除仅写 `removed_at`，不删行；重选同 id 幂等复用。`active_sync_repositories` 只在 GitHub 连接为 `CONNECTED`、刷新令牌未过期且 GitHub Source 启用时返回活跃选择，供 0026–0029 使用。目录读取是只读 GET，不修改 GitHub 安装范围；权限／安装／组织审批等错误以可恢复问题显示。详见 [GitHub 同步仓库的显式选择（0025）](../../docs/design/github-sync-repository-selection-0025.md)。
 
+**0026 实现：** 新增 `github_repos`（`repository_id` 为 GitHub 外部 Repository ID 十进制 TEXT 主键）与只读 `GET /repos/{owner}/{name}` 条件请求：以 ETag／If-None-Match＋304 作为增量，200 保存当前最小仓库元数据并按 id 原地更新改名／转移；`updated_at` 仅作来源元数据。只同步 `active_sync_repositories` 当前返回的显式选中仓库。每选中 repo 是 `github_repo:<id>` coverage scope；每次同步的预取结果、全部快照／ETag／确认、选择身份元数据、一条 GitHub Source SyncRecord 与全部 coverage 在一个事务提交，失败／部分失败保留旧快照且仅推进已成功 scope 的确认；401 的授权失效清凭据并停批，403（非限流）／404／429／5xx 只影响对应 SyncResult 且不误改 SourceHealth；Network／Server 有界重试，RateLimited 停止本批后续请求。GitHub 页 `/github` 与 `/github/:repositoryId` 显示真实列表／详情、稳定身份、鲜度与同步诊断，无任何 GitHub 写操作。详见 [GitHubRepo 基础同步与稳定身份（0026）](../../docs/design/github-repo-sync-0026.md)。
+
 ## 4. 只读约束
 
 V1 只调用读取型 API：

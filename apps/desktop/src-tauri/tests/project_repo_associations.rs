@@ -1883,6 +1883,7 @@ async fn schema_adds_only_project_repos_with_per_project_dedupe_and_restrict_fk(
         vec![
             "activity_events",
             "github_connection",
+            "github_repos",
             "github_sync_repositories",
             "persistence_checks",
             "project_path_git_snapshots",
@@ -1894,7 +1895,7 @@ async fn schema_adds_only_project_repos_with_per_project_dedupe_and_restrict_fk(
             "sources",
             "tasks"
         ],
-        "0006 adds Task and ActivityEvent tables; still no TaskLink, GitHubRepo, AgentSession or notification tables"
+        "0006 adds Task and ActivityEvent tables, 0026 adds only github_repos; still no TaskLink, AgentSession or notification tables"
     );
 
     let foreign_keys: i64 = sqlx::query_scalar("PRAGMA foreign_keys")
@@ -1950,14 +1951,14 @@ async fn schema_adds_only_project_repos_with_per_project_dedupe_and_restrict_fk(
     assert!(index_sql.contains("WHERE removed_at IS NULL"));
 
     let health = inspect_health(&database).await.unwrap();
-    assert_eq!(health.migration_version, 8);
+    assert_eq!(health.migration_version, 9);
     assert_eq!(
         health
             .migrations
             .iter()
             .map(|migration| migration.version)
             .collect::<Vec<_>>(),
-        vec![1, 2, 3, 4, 5, 6, 7, 8]
+        vec![1, 2, 3, 4, 5, 6, 7, 8, 9]
     );
     assert_eq!(table_count(&database, "project_repos").await, 0);
 }
@@ -2087,15 +2088,15 @@ async fn version_3_database_upgrades_to_project_repo_schema_and_preserves_existi
         .expect("a version-3 database upgrades in place");
     let health = inspect_health(&upgraded).await.unwrap();
     assert_eq!(health.state, devdesk_lib::domain::HealthState::Ready);
-    assert_eq!(health.migration_version, 8);
-    assert_eq!(health.migrations.len(), 8);
+    assert_eq!(health.migration_version, 9);
+    assert_eq!(health.migrations.len(), 9);
     assert_eq!(
         health
             .migrations
             .iter()
             .map(|migration| migration.version)
             .collect::<Vec<_>>(),
-        vec![1, 2, 3, 4, 5, 6, 7, 8]
+        vec![1, 2, 3, 4, 5, 6, 7, 8, 9]
     );
     assert!(health.migrations.iter().all(|migration| migration.success));
 
@@ -2173,8 +2174,8 @@ async fn version_3_database_upgrades_to_project_repo_schema_and_preserves_existi
     upgraded.close().await;
     let reopened = initialize_database(app_data.path()).await.unwrap();
     let health = inspect_health(&reopened).await.unwrap();
-    assert_eq!(health.migration_version, 8);
-    assert_eq!(health.migrations.len(), 8);
+    assert_eq!(health.migration_version, 9);
+    assert_eq!(health.migrations.len(), 9);
     assert_eq!(list_persistence_checks(&reopened).await.unwrap().len(), 1);
     let reopened_project = get_project(&reopened, "project-v3").await.unwrap();
     assert_eq!(reopened_project.repos.len(), 1);

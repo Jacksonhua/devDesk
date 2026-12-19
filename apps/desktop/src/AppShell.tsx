@@ -33,7 +33,7 @@ export function AppShell() {
                       <NavLink
                         key={key}
                         to={module.path}
-                        end={key !== 'projects'}
+                        end={key !== 'projects' && key !== 'github'}
                         className={({ isActive }) => `nav-link${isActive ? ' is-active' : ''}`}
                       >
                         <Icon size={17} strokeWidth={1.8} aria-hidden="true" />

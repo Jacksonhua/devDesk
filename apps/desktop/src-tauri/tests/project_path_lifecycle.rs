@@ -1414,15 +1414,15 @@ async fn version_2_database_upgrades_to_lifecycle_schema_and_preserves_projects_
         .expect("a version-2 database upgrades in place");
     let health = inspect_health(&upgraded).await.unwrap();
     assert_eq!(health.state, devdesk_lib::domain::HealthState::Ready);
-    assert_eq!(health.migration_version, 8);
-    assert_eq!(health.migrations.len(), 8);
+    assert_eq!(health.migration_version, 9);
+    assert_eq!(health.migrations.len(), 9);
     assert_eq!(
         health
             .migrations
             .iter()
             .map(|migration| migration.version)
             .collect::<Vec<_>>(),
-        vec![1, 2, 3, 4, 5, 6, 7, 8]
+        vec![1, 2, 3, 4, 5, 6, 7, 8, 9]
     );
     assert!(health.migrations.iter().all(|migration| migration.success));
 
@@ -1503,8 +1503,8 @@ async fn version_2_database_upgrades_to_lifecycle_schema_and_preserves_projects_
     upgraded.close().await;
     let reopened = initialize_database(app_data.path()).await.unwrap();
     let health = inspect_health(&reopened).await.unwrap();
-    assert_eq!(health.migration_version, 8);
-    assert_eq!(health.migrations.len(), 8);
+    assert_eq!(health.migration_version, 9);
+    assert_eq!(health.migrations.len(), 9);
     assert_eq!(list_persistence_checks(&reopened).await.unwrap().len(), 1);
     assert_eq!(table_count(&reopened, "projects").await, 1);
 }
@@ -1526,6 +1526,7 @@ async fn schema_contains_no_out_of_scope_future_entities() {
         vec![
             "activity_events",
             "github_connection",
+            "github_repos",
             "github_sync_repositories",
             "persistence_checks",
             "project_path_git_snapshots",
@@ -1537,7 +1538,7 @@ async fn schema_contains_no_out_of_scope_future_entities() {
             "sources",
             "tasks"
         ],
-        "0006 adds Task and ActivityEvent tables; still no TaskLink, GitHubRepo, AgentSession or notification placeholders"
+        "0006 adds Task and ActivityEvent tables, 0026 adds only github_repos; still no TaskLink, AgentSession or notification placeholders"
     );
     // Foreign keys stay enabled with the existing RESTRICT boundary: the schema has no
     // Project hard-delete cascade. (project_path_git_snapshots keeps its 0002 per-path

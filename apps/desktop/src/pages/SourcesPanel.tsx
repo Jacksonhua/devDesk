@@ -3,40 +3,24 @@ import { useEffect, useState } from 'react';
 import {
   errorMessage,
   tauriApi,
-  type DataFreshness,
   type DesktopApi,
   type Source,
-  type SourceHealthStatus,
-  type SyncResult,
 } from '../api';
-import { Button, StatePanel, StatusBadge, type BadgeTone } from '../ui';
+import { Button, StatePanel, StatusBadge } from '../ui';
 import { isoDateTime, localTimestamp } from './projectFormat';
+import {
+  SOURCE_FRESHNESS_LABEL as FRESHNESS_LABEL,
+  SOURCE_HEALTH_LABEL as HEALTH_LABEL,
+  SOURCE_SYNC_LABEL as SYNC_LABEL,
+  formatSourceTtl as formatTtl,
+  sourceFreshnessTone as freshnessTone,
+  sourceHealthTone as healthTone,
+  sourceSyncTone as syncTone,
+} from './sourceFormat';
 
 interface SourcesPanelProps {
   api?: DesktopApi;
 }
-
-const HEALTH_LABEL: Record<SourceHealthStatus, string> = {
-  AVAILABLE: '可用',
-  UNAVAILABLE: '不可用',
-  PERMISSION_DENIED: '权限被拒绝',
-  UNSUPPORTED: '不支持',
-  ERROR: '错误',
-  UNKNOWN: '未知',
-};
-
-const FRESHNESS_LABEL: Record<DataFreshness, string> = {
-  UNVERIFIED: '尚未确认',
-  FRESH: '新鲜',
-  STALE: '已过期',
-};
-
-const SYNC_LABEL: Record<SyncResult, string> = {
-  SUCCEEDED: '完整成功',
-  PARTIAL: '部分完成',
-  FAILED: '失败',
-  CANCELLED: '已取消',
-};
 
 const SOURCE_TYPE_LABEL: Record<Source['sourceType'], string> = {
   PROJECT_SCANNER: 'Project Scanner',
@@ -44,30 +28,6 @@ const SOURCE_TYPE_LABEL: Record<Source['sourceType'], string> = {
   AGENT: 'Agent',
   GITHUB: 'GitHub',
 };
-
-function healthTone(status: SourceHealthStatus): BadgeTone {
-  if (status === 'AVAILABLE') return 'success';
-  if (status === 'UNKNOWN' || status === 'UNSUPPORTED') return 'neutral';
-  return 'attention';
-}
-
-function freshnessTone(freshness: DataFreshness): BadgeTone {
-  if (freshness === 'FRESH') return 'success';
-  if (freshness === 'STALE') return 'attention';
-  return 'neutral';
-}
-
-function syncTone(result: SyncResult): BadgeTone {
-  if (result === 'SUCCEEDED') return 'success';
-  if (result === 'PARTIAL' || result === 'FAILED') return 'attention';
-  return 'neutral';
-}
-
-function formatTtl(ttlMs: number): string {
-  const minutes = ttlMs / 60_000;
-  if (Number.isInteger(minutes)) return `${minutes} 分钟`;
-  return `${Math.round(ttlMs / 1000)} 秒`;
-}
 
 export function SourcesPanel({ api = tauriApi }: SourcesPanelProps) {
   const [sources, setSources] = useState<Source[] | null>(null);

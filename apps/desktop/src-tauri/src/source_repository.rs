@@ -164,9 +164,53 @@ async fn insert_sync_rows(
     Ok(sync_id)
 }
 
+/// Insert a SyncRecord and all of its coverage rows on a caller-owned
+/// connection, so a collector can commit them atomically with its own data
+/// writes (for example GitHubRepo snapshots and selection identity updates).
+pub(crate) async fn insert_sync_in(
+    connection: &mut SqliteConnection,
+    sync: &NewSyncRecord,
+) -> Result<String, sqlx::Error> {
+    insert_sync_rows(connection, sync).await
+}
+
+/// Update a Source's health on a caller-owned connection so the health change
+/// commits or rolls back together with the sync record that justifies it.
+pub(crate) async fn record_health_in(
+    connection: &mut SqliteConnection,
+    source_id: &str,
+    health: SourceHealthStatus,
+    reason: Option<&SourceReason>,
+    checked_at: i64,
+    now: i64,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE sources \
+         SET health = ?, health_reason_code = ?, health_reason_message = ?, \
+             health_checked_at = ?, updated_at = ? \
+         WHERE id = ?",
+    )
+    .bind(health.as_db_str())
+    .bind(reason.map(|reason| reason.code.as_str()))
+    .bind(reason.map(|reason| reason.message.as_str()))
+    .bind(checked_at)
+    .bind(now)
+    .bind(source_id)
+    .execute(&mut *connection)
+    .await?;
+    Ok(())
+}
+
 impl<'a> SourceRepository<'a> {
     pub fn new(pool: &'a SqlitePool) -> Self {
         Self { pool }
+    }
+
+    /// The underlying SQLite pool, for read-only projections (for example the
+    /// GitHub Source's active repository scopes) that live next to this
+    /// repository.
+    pub fn pool(&self) -> &'a SqlitePool {
+        self.pool
     }
 
     /// Idempotently create a Source row for a collector identity. Existing rows
@@ -252,21 +296,8 @@ impl<'a> SourceRepository<'a> {
         checked_at: i64,
         now: i64,
     ) -> Result<(), sqlx::Error> {
-        sqlx::query(
-            "UPDATE sources \
-             SET health = ?, health_reason_code = ?, health_reason_message = ?, \
-                 health_checked_at = ?, updated_at = ? \
-             WHERE id = ?",
-        )
-        .bind(health.as_db_str())
-        .bind(reason.map(|reason| reason.code.as_str()))
-        .bind(reason.map(|reason| reason.message.as_str()))
-        .bind(checked_at)
-        .bind(now)
-        .bind(source_id)
-        .execute(self.pool)
-        .await?;
-        Ok(())
+        let mut connection = self.pool.acquire().await?;
+        record_health_in(&mut connection, source_id, health, reason, checked_at, now).await
     }
 
     pub async fn insert_sync(&self, sync: &NewSyncRecord) -> Result<String, sqlx::Error> {
@@ -308,11 +339,14 @@ impl<'a> SourceRepository<'a> {
         source_id: &str,
         limit: i64,
     ) -> Result<Vec<SyncRecordView>, sqlx::Error> {
+        // Same-timestamp ties follow insertion order (rowid), never a random
+        // UUID. A collector batch inserted after its auth bookkeeping (token
+        // refresh success or 401 failure) must therefore be `latest_sync`.
         let rows = sqlx::query(
             "SELECT id, source_id, started_at, finished_at, result, error_code, error_message \
              FROM source_sync_records \
              WHERE source_id = ? \
-             ORDER BY started_at DESC, id DESC \
+             ORDER BY started_at DESC, rowid DESC \
              LIMIT ?",
         )
         .bind(source_id)
@@ -343,7 +377,7 @@ impl<'a> SourceRepository<'a> {
              WHERE c.sync_id IN ( \
                  SELECT id FROM source_sync_records \
                  WHERE source_id = ? \
-                 ORDER BY started_at DESC, id DESC \
+                 ORDER BY started_at DESC, rowid DESC \
                  LIMIT ? \
              ) \
              ORDER BY c.sync_id, c.position",
@@ -405,6 +439,52 @@ impl<'a> SourceRepository<'a> {
                 ))
             })
             .collect()
+    }
+
+    /// The most recent coverage row for every scope this Source has ever
+    /// covered. Recency follows the owning sync record, so later sync records
+    /// without coverage (for example auth-only 0024 health records) never hide
+    /// an earlier scope outcome. Used by per-repo views and GitHub diagnostics.
+    pub async fn latest_scope_coverages(
+        &self,
+        source_id: &str,
+    ) -> Result<HashMap<String, SyncCoverageView>, sqlx::Error> {
+        let rows = sqlx::query(
+            "SELECT c.scope_key, c.scope_label, c.refreshed, c.confirmed_at, \
+                    c.reason_code, c.reason_message \
+             FROM source_sync_coverage c \
+             JOIN source_sync_records r ON r.id = c.sync_id \
+             WHERE r.source_id = ? \
+               AND r.id = ( \
+                   SELECT r2.id FROM source_sync_records r2 \
+                   JOIN source_sync_coverage c2 ON c2.sync_id = r2.id \
+                   WHERE r2.source_id = r.source_id AND c2.scope_key = c.scope_key \
+                   ORDER BY r2.started_at DESC, r2.rowid DESC \
+                   LIMIT 1 \
+               ) \
+             ORDER BY r.started_at DESC, r.rowid DESC, c.position",
+        )
+        .bind(source_id)
+        .fetch_all(self.pool)
+        .await?;
+
+        let mut latest = HashMap::new();
+        for row in &rows {
+            let refreshed_value: i64 = row.try_get("refreshed")?;
+            let scope_key: String = row.try_get("scope_key")?;
+            let coverage = SyncCoverageView {
+                scope_key: scope_key.clone(),
+                scope_label: string_column(row, "scope_label")?,
+                refreshed: refreshed_value != 0,
+                confirmed_at: row.try_get("confirmed_at")?,
+                reason: optional_reason(
+                    row.try_get("reason_code")?,
+                    row.try_get("reason_message")?,
+                ),
+            };
+            latest.entry(scope_key).or_insert(coverage);
+        }
+        Ok(latest)
     }
 
     pub async fn active_git_scopes(&self) -> Result<Vec<ActiveGitScope>, sqlx::Error> {

@@ -8,6 +8,8 @@ use crate::github_auth::{
     cancel_device_flow, GitHubAuthService, GitHubConnectionView, GitHubDeviceFlowPoll,
     GitHubDeviceFlowView, HttpGitHubTransport,
 };
+use crate::github_repo::{self, GitHubRepoSyncOutcome, GitHubRepoSyncPolicy, GitHubRepoView};
+use crate::github_repo_api::HttpGitHubRepoApi;
 use crate::github_repository_api::HttpGitHubRepositoryApi;
 use crate::github_sync::{self, GitHubRepositoryCatalog, GitHubRepositorySelectionResult};
 use crate::github_sync_repository::GitHubSyncRepository;
@@ -414,6 +416,48 @@ pub async fn remove_github_sync_repositories(
         .map_err(|_| github_database_unavailable())?;
     github_sync::remove_sync_repositories(&database, &repository_ids, application::unix_time_ms())
         .await
+}
+
+#[tauri::command]
+pub async fn list_github_repos(
+    state: tauri::State<'_, AppState>,
+) -> Result<Vec<GitHubRepoView>, ProjectError> {
+    let database = state
+        .database()
+        .map_err(|_| github_database_unavailable())?;
+    github_repo::list_github_repos(&database, application::unix_time_ms()).await
+}
+
+#[tauri::command]
+pub async fn get_github_repo(
+    repository_id: String,
+    state: tauri::State<'_, AppState>,
+) -> Result<GitHubRepoView, ProjectError> {
+    let database = state
+        .database()
+        .map_err(|_| github_database_unavailable())?;
+    github_repo::get_github_repo(&database, &repository_id, application::unix_time_ms()).await
+}
+
+#[tauri::command]
+pub async fn sync_github_repos(
+    state: tauri::State<'_, AppState>,
+) -> Result<GitHubRepoSyncOutcome, ProjectError> {
+    let database = state
+        .database()
+        .map_err(|_| github_database_unavailable())?;
+    let store = OsCredentialStore::new();
+    let auth_transport = HttpGitHubTransport::new()?;
+    let api = HttpGitHubRepoApi::new()?;
+    let auth = GitHubAuthService::new(&database, &store, &auth_transport, state.github_flows());
+    github_repo::sync_selected_github_repos(
+        &database,
+        &auth,
+        &api,
+        application::unix_time_ms(),
+        &GitHubRepoSyncPolicy::default(),
+    )
+    .await
 }
 
 #[tauri::command]

@@ -77,7 +77,7 @@ async fn fresh_startup_is_ready_and_writes_structured_logs_with_placeholders() {
     assert!(matches!(outcome.status, StartupStatus::Ready));
     let health = inspect_health(&database).await.unwrap();
     assert_eq!(health.state, HealthState::Ready);
-    assert_eq!(health.migration_version, 8);
+    assert_eq!(health.migration_version, 9);
 
     let raw = raw_log(log_dir.path());
     let records = log_records(log_dir.path());
@@ -109,8 +109,8 @@ async fn fresh_startup_is_ready_and_writes_structured_logs_with_placeholders() {
         .find(|record| record["event"] == "database.ready")
         .unwrap();
     assert_eq!(ready["context"]["phase"], "ready");
-    assert_eq!(ready["context"]["migrationVersion"], "8");
-    assert_eq!(ready["context"]["migrationsApplied"], "8");
+    assert_eq!(ready["context"]["migrationVersion"], "9");
+    assert_eq!(ready["context"]["migrationsApplied"], "9");
 
     assert_no_personal_paths(&raw);
 }
