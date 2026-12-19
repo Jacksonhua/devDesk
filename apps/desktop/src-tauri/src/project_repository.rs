@@ -7,7 +7,8 @@ use uuid::Uuid;
 
 use crate::domain::{
     GitSnapshot, ObservedHead, ObservedRemote, PathAvailability, PathIssue, Project, ProjectPath,
-    ProjectPathKind, ProjectStatus, RecentCommit, WorkingTreeStatus,
+    ProjectPathKind, ProjectRepo, ProjectStatus, RecentCommit, RemoteLocatorKind,
+    WorkingTreeStatus,
 };
 
 pub struct NewProjectInput<'a> {
@@ -41,6 +42,34 @@ pub struct AddProjectPathResult {
     /// revived in place). False when the root was already active on this Project and only
     /// its latest observation was refreshed.
     pub added: bool,
+}
+
+/// Outcome of explicitly confirming a candidate locator. `created` is true for a new row or
+/// for a soft-removed row revived in place; false when an identical active association
+/// already existed (the repeated confirmation is a no-op).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConfirmRepoResult {
+    pub repo: ProjectRepo,
+    pub created: bool,
+}
+
+/// Outcome of correcting one active association's confirmed locator.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UpdateRepoResult {
+    Updated(ProjectRepo),
+    Unchanged(ProjectRepo),
+    /// No active ProjectRepo with this id belongs to the Project.
+    NotFound,
+    /// Another active association of the same Project already uses the normalized locator.
+    Duplicate,
+}
+
+/// Outcome of soft-removing one ProjectRepo association.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RemoveRepoResult {
+    Removed,
+    AlreadyRemoved,
+    NotFound,
 }
 
 pub struct ProjectRepository<'a> {
@@ -87,6 +116,8 @@ impl<'a> ProjectRepository<'a> {
                 created_at: row.try_get("created_at")?,
                 updated_at: row.try_get("updated_at")?,
                 paths: Vec::new(),
+                repos: Vec::new(),
+                repo_candidates: Vec::new(),
             });
         }
 
@@ -108,6 +139,23 @@ impl<'a> ProjectRepository<'a> {
             let path = map_path_row(&row)?;
             if let Some(index) = indexes.get(&project_id) {
                 projects[*index].paths.push(path);
+            }
+        }
+
+        let repo_rows = sqlx::query(
+            "SELECT id, project_id, provider, external_repo_id, locator_kind, repo_url, normalized_repo_url, \
+                    created_at, updated_at \
+             FROM project_repos \
+             WHERE removed_at IS NULL \
+             ORDER BY created_at ASC, id ASC",
+        )
+        .fetch_all(self.pool)
+        .await?;
+        for row in repo_rows {
+            let project_id: String = row.try_get("project_id")?;
+            let repo = map_repo_row(&row)?;
+            if let Some(index) = indexes.get(&project_id) {
+                projects[*index].repos.push(repo);
             }
         }
         Ok(projects)
@@ -494,6 +542,263 @@ impl<'a> ProjectRepository<'a> {
         transaction.commit().await?;
         Ok(true)
     }
+
+    /// Explicitly confirms one ProjectRepo association for a Project.
+    ///
+    /// * A new locator inserts a row with its own UUID identity.
+    /// * Repeating the same candidate identity `(locator_kind, normalized_repo_url)` while
+    ///   the association is active is a no-op returning the existing row
+    ///   (`created = false`): no duplicate row, no rewritten locator and no `updated_at`
+    ///   change.
+    /// * A soft-removed row with the same candidate identity is revived in place with the
+    ///   same id and `created_at` (`created = true`), never duplicated.
+    ///
+    /// The check and write run in one `BEGIN IMMEDIATE` transaction, which together with
+    /// the partial unique index makes duplicate/concurrent confirmation idempotent.
+    /// Different Projects have separate rows and are never constrained against each other.
+    pub async fn confirm_repo(
+        &self,
+        project_id: &str,
+        locator_kind: RemoteLocatorKind,
+        repo_url: &str,
+        normalized_repo_url: &str,
+        now: i64,
+    ) -> Result<Option<ConfirmRepoResult>, sqlx::Error> {
+        let mut transaction = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let project_exists: Option<i64> = sqlx::query_scalar("SELECT 1 FROM projects WHERE id = ?")
+            .bind(project_id)
+            .fetch_optional(&mut *transaction)
+            .await?;
+        if project_exists.is_none() {
+            transaction.rollback().await?;
+            return Ok(None);
+        }
+
+        let existing = sqlx::query(
+            "SELECT id, removed_at FROM project_repos \
+             WHERE project_id = ? AND locator_kind = ? AND normalized_repo_url = ? \
+             ORDER BY (removed_at IS NULL) DESC, created_at ASC, id ASC LIMIT 1",
+        )
+        .bind(project_id)
+        .bind(locator_kind.as_db_str())
+        .bind(normalized_repo_url)
+        .fetch_optional(&mut *transaction)
+        .await?;
+
+        let (repo, created) = if let Some(row) = existing {
+            let repo_id: String = row.try_get("id")?;
+            let removed_at: Option<i64> = row.try_get("removed_at")?;
+            if removed_at.is_none() {
+                // Repeated confirmation of an active association: return it unchanged.
+                let repo = fetch_active_repo(&mut transaction, &repo_id)
+                    .await?
+                    .ok_or(sqlx::Error::RowNotFound)?;
+                transaction.commit().await?;
+                return Ok(Some(ConfirmRepoResult {
+                    repo,
+                    created: false,
+                }));
+            }
+            sqlx::query(
+                "UPDATE project_repos \
+                 SET provider = 'local', external_repo_id = NULL, locator_kind = ?, repo_url = ?, \
+                     normalized_repo_url = ?, \
+                     updated_at = ?, removed_at = NULL \
+                 WHERE id = ?",
+            )
+            .bind(locator_kind.as_db_str())
+            .bind(repo_url)
+            .bind(normalized_repo_url)
+            .bind(now)
+            .bind(&repo_id)
+            .execute(&mut *transaction)
+            .await?;
+            touch_project(&mut transaction, project_id, now).await?;
+            let repo = fetch_active_repo(&mut transaction, &repo_id)
+                .await?
+                .ok_or(sqlx::Error::RowNotFound)?;
+            (repo, true)
+        } else {
+            let repo_id = Uuid::new_v4().to_string();
+            sqlx::query(
+                "INSERT INTO project_repos \
+                 (id, project_id, provider, external_repo_id, locator_kind, repo_url, normalized_repo_url, \
+                  created_at, updated_at, removed_at) \
+                 VALUES (?, ?, 'local', NULL, ?, ?, ?, ?, ?, NULL)",
+            )
+            .bind(&repo_id)
+            .bind(project_id)
+            .bind(locator_kind.as_db_str())
+            .bind(repo_url)
+            .bind(normalized_repo_url)
+            .bind(now)
+            .bind(now)
+            .execute(&mut *transaction)
+            .await?;
+            touch_project(&mut transaction, project_id, now).await?;
+            let repo = fetch_active_repo(&mut transaction, &repo_id)
+                .await?
+                .ok_or(sqlx::Error::RowNotFound)?;
+            (repo, true)
+        };
+        transaction.commit().await?;
+        Ok(Some(ConfirmRepoResult { repo, created }))
+    }
+
+    /// Corrects the user-confirmed locator of one active ProjectRepo in place.
+    ///
+    /// The row id and `created_at` are preserved, so references remain valid. Only the
+    /// confirmed metadata (`locator_kind`, `repo_url`, `normalized_repo_url`, `updated_at`)
+    /// and the owning Project's `updated_at` change. Paths, snapshots, Git configuration
+    /// and other associations are never read or written. Any previously linked external ID
+    /// is cleared because the user explicitly changed the local locator; this slice never
+    /// has one, and a future explicit GitHubRepo link would have to be re-established.
+    /// `(locator_kind, normalized_repo_url)` is a per-Project dedupe key only: colliding
+    /// with another active association of the same Project is rejected (`Duplicate`)
+    /// instead of merging rows; an identical edit is `Unchanged`.
+    pub async fn update_repo(
+        &self,
+        project_id: &str,
+        repo_id: &str,
+        locator_kind: RemoteLocatorKind,
+        repo_url: &str,
+        normalized_repo_url: &str,
+        now: i64,
+    ) -> Result<UpdateRepoResult, sqlx::Error> {
+        let mut transaction = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let row = sqlx::query(
+            "SELECT locator_kind, repo_url, normalized_repo_url FROM project_repos \
+             WHERE id = ? AND project_id = ? AND removed_at IS NULL",
+        )
+        .bind(repo_id)
+        .bind(project_id)
+        .fetch_optional(&mut *transaction)
+        .await?;
+        let Some(row) = row else {
+            transaction.rollback().await?;
+            return Ok(UpdateRepoResult::NotFound);
+        };
+        let current_kind: String = row.try_get("locator_kind")?;
+        let current_url: String = row.try_get("repo_url")?;
+        let current_normalized: String = row.try_get("normalized_repo_url")?;
+        if current_kind == locator_kind.as_db_str()
+            && current_url == repo_url
+            && current_normalized == normalized_repo_url
+        {
+            let repo = fetch_active_repo(&mut transaction, repo_id)
+                .await?
+                .ok_or(sqlx::Error::RowNotFound)?;
+            transaction.commit().await?;
+            return Ok(UpdateRepoResult::Unchanged(repo));
+        }
+        let duplicate: Option<String> = sqlx::query_scalar(
+            "SELECT id FROM project_repos \
+             WHERE project_id = ? AND locator_kind = ? AND normalized_repo_url = ? \
+               AND removed_at IS NULL AND id <> ? \
+             LIMIT 1",
+        )
+        .bind(project_id)
+        .bind(locator_kind.as_db_str())
+        .bind(normalized_repo_url)
+        .bind(repo_id)
+        .fetch_optional(&mut *transaction)
+        .await?;
+        if duplicate.is_some() {
+            transaction.rollback().await?;
+            return Ok(UpdateRepoResult::Duplicate);
+        }
+        sqlx::query(
+            "UPDATE project_repos \
+             SET provider = 'local', external_repo_id = NULL, locator_kind = ?, repo_url = ?, \
+                 normalized_repo_url = ?, updated_at = ? \
+             WHERE id = ?",
+        )
+        .bind(locator_kind.as_db_str())
+        .bind(repo_url)
+        .bind(normalized_repo_url)
+        .bind(now)
+        .bind(repo_id)
+        .execute(&mut *transaction)
+        .await?;
+        touch_project(&mut transaction, project_id, now).await?;
+        let repo = fetch_active_repo(&mut transaction, repo_id)
+            .await?
+            .ok_or(sqlx::Error::RowNotFound)?;
+        transaction.commit().await?;
+        Ok(UpdateRepoResult::Updated(repo))
+    }
+
+    /// Soft-removes one ProjectRepo association. The row is retained with `removed_at`
+    /// set (and `updated_at` / the Project's `updated_at` advanced only when something
+    /// actually changed). Removing an already removed row is an idempotent no-op.
+    /// No other association, Project, ProjectPath, snapshot or other table is touched.
+    pub async fn remove_repo(
+        &self,
+        project_id: &str,
+        repo_id: &str,
+        now: i64,
+    ) -> Result<RemoveRepoResult, sqlx::Error> {
+        let mut transaction = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let row =
+            sqlx::query("SELECT removed_at FROM project_repos WHERE id = ? AND project_id = ?")
+                .bind(repo_id)
+                .bind(project_id)
+                .fetch_optional(&mut *transaction)
+                .await?;
+        let Some(row) = row else {
+            transaction.rollback().await?;
+            return Ok(RemoveRepoResult::NotFound);
+        };
+        let removed_at: Option<i64> = row.try_get("removed_at")?;
+        if removed_at.is_some() {
+            transaction.commit().await?;
+            return Ok(RemoveRepoResult::AlreadyRemoved);
+        }
+        sqlx::query("UPDATE project_repos SET removed_at = ?, updated_at = ? WHERE id = ?")
+            .bind(now)
+            .bind(now)
+            .bind(repo_id)
+            .execute(&mut *transaction)
+            .await?;
+        touch_project(&mut transaction, project_id, now).await?;
+        transaction.commit().await?;
+        Ok(RemoveRepoResult::Removed)
+    }
+}
+
+async fn fetch_active_repo(
+    executor: &mut SqliteConnection,
+    repo_id: &str,
+) -> Result<Option<ProjectRepo>, sqlx::Error> {
+    let row = sqlx::query(
+        "SELECT id, project_id, provider, external_repo_id, locator_kind, repo_url, normalized_repo_url, \
+                created_at, updated_at \
+         FROM project_repos WHERE id = ? AND removed_at IS NULL",
+    )
+    .bind(repo_id)
+    .fetch_optional(&mut *executor)
+    .await?;
+    row.as_ref().map(map_repo_row).transpose()
+}
+
+fn map_repo_row(row: &SqliteRow) -> Result<ProjectRepo, sqlx::Error> {
+    let locator_kind_text: String = row.try_get("locator_kind")?;
+    let locator_kind = RemoteLocatorKind::from_db_str(&locator_kind_text).ok_or_else(|| {
+        decode_error(format!(
+            "unrecognized project repo locator kind in database: {locator_kind_text}"
+        ))
+    })?;
+    Ok(ProjectRepo {
+        id: row.try_get("id")?,
+        project_id: row.try_get("project_id")?,
+        provider: row.try_get("provider")?,
+        external_repo_id: row.try_get("external_repo_id")?,
+        locator_kind,
+        repo_url: row.try_get("repo_url")?,
+        normalized_repo_url: row.try_get("normalized_repo_url")?,
+        created_at: row.try_get("created_at")?,
+        updated_at: row.try_get("updated_at")?,
+    })
 }
 
 async fn touch_project(

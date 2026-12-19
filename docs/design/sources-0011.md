@@ -4,7 +4,7 @@
 
 ## 1. 数据与唯一身份
 
-迁移 `apps/desktop/src-tauri/migrations/0004_sources.sql` 新增：
+迁移 `apps/desktop/src-tauri/migrations/0005_sources.sql` 新增：
 
 - `sources`：`id` 主键、`source_type`（`PROJECT_SCANNER`／`GIT`／`AGENT`／`GITHUB`）、可选 `provider_key`、`display_name`、`enabled`、`health`、`health_reason_code/message`、`health_checked_at`、`config_json`、内部 `refresh_ttl_ms`、时间戳。唯一表达式索引 `(source_type, COALESCE(provider_key, ''))` 保证每个独立采集身份只有一行；`AGENT` 必须带 `provider_key`，其他类型必须为空。当前种子为 `project_scanner` 与 `git`，初始 `enabled=1`、`health=UNKNOWN`。
 - `source_sync_records`：每次同步的 `source_id`、开始／结束时间、`result`（`SUCCEEDED`／`PARTIAL`／`FAILED`／`CANCELLED`）、可选错误码／固定文案。V1 无自动清理；默认视图显示最近 10 条。

@@ -20,7 +20,7 @@
 
 ## 文件结构
 
-- 新增 `apps/desktop/src-tauri/migrations/0004_sources.sql`：三张表、唯一身份索引、Project Scanner／Git 种子行。
+- 新增 `apps/desktop/src-tauri/migrations/0005_sources.sql`：三张表、唯一身份索引、Project Scanner／Git 种子行。
 - 新增 `apps/desktop/src-tauri/src/sources.rs`：领域枚举／DTO、`evaluate_freshness`、`list_sources`、`get_source`、`set_source_enabled`、`refresh_source`、健康检查、记录 scan／git 批次。
 - 新增 `apps/desktop/src-tauri/src/source_repository.rs`：SourceRow、读写事务、历史／覆盖查询、活跃 Git scope 查询。
 - 修改 `projects.rs`：`validate_confirmed_path` 返回 `PathValidationOutcome`；`scan_directory`／`refresh_project` 记录 Git 批次和 Scanner 批次。
@@ -35,7 +35,7 @@
 
 - [ ] 写 `tests/sources.rs` 的 `freshness_boundaries_follow_injected_clock`：`None → UNVERIFIED`；`age=0`、`age=ttl` → `FRESH`；`age=ttl+1` → `STALE`。
 - [ ] 运行 `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --test sources freshness_boundaries_follow_injected_clock`，确认因 `sources` 模块缺失失败。
-- [ ] 新增 `0004_sources.sql`：`sources`（`id` PK、`source_type`、`provider_key`、`display_name`、`enabled`、`health` 六值 CHECK、`health_reason_code/message`、`health_checked_at`、`config_json`、`refresh_ttl_ms > 0`、`created_at`、`updated_at`；`UNIQUE INDEX (source_type, COALESCE(provider_key, ''))`）；`source_sync_records`（`id`、`source_id` FK、`started_at`、`finished_at`、`result` CHECK 四值、error code/message）；`source_sync_coverage`（`id`、`sync_id` FK CASCADE、`position`、`scope_key`、`scope_label`、`refreshed`、`confirmed_at`、reason code/message；仅 refreshed=1 时 confirmed_at 非空）。
+- [ ] 新增 `0005_sources.sql`：`sources`（`id` PK、`source_type`、`provider_key`、`display_name`、`enabled`、`health` 六值 CHECK、`health_reason_code/message`、`health_checked_at`、`config_json`、`refresh_ttl_ms > 0`、`created_at`、`updated_at`；`UNIQUE INDEX (source_type, COALESCE(provider_key, ''))`）；`source_sync_records`（`id`、`source_id` FK、`started_at`、`finished_at`、`result` CHECK 四值、error code/message）；`source_sync_coverage`（`id`、`sync_id` FK CASCADE、`position`、`scope_key`、`scope_label`、`refreshed`、`confirmed_at`、reason code/message；仅 refreshed=1 时 confirmed_at 非空）。
 - [ ] 种子行：`project_scanner`（`PROJECT_SCANNER`，TTL 900000ms）与 `git`（`GIT`，TTL 300000ms），`enabled=1`、`health=UNKNOWN`。
 - [ ] 在 `sources.rs` 实现枚举与 `pub fn evaluate_freshness(now: i64, last_success_at: Option<i64>, ttl_ms: i64) -> DataFreshness`；在 `lib.rs` 注册模块。运行测试转绿。
 
@@ -69,7 +69,7 @@
 - [ ] 写 `SourcesPanel.test.tsx`（mock `DesktopApi`）：加载后显示两个来源；初始 UNKNOWN／UNVERIFIED 不显示正常或最新；完整展示 HEALTH、FRESHNESS、SYNC RESULT、覆盖范围、未覆盖原因、last success 与历史；PARTIAL fixture 同时显示已刷新与未覆盖范围；`setSourceEnabled` 调用与更新；`refreshSource` 调用、禁用态、错误保留旧数据；listSources 失败显示独立错误且数据库健康仍显示；无 TTL／频率输入。
 - [ ] 实现 `SourcesPanel.tsx`：独立 `loading/error/empty` 状态；卡片头（名称、启用 checkbox、内部 TTL 只读）、健康徽章+原因+检查时间、鲜度徽章+最后成功时间、最近同步结果+错误、当前 scope 鲜度列表、最近同步覆盖已刷新／未覆盖原因、同步历史（最近 N 条）、手动刷新按钮与 busy 状态、`role=alert` 行内错误。
 - [ ] 在 `DiagnosticsPage` 的数据库诊断区域后渲染 `<SourcesPanel api={api} />`；样式加到 `styles.css`，沿用 tokens，响应式单列；不建立第二套导航或设计变量。
-- [ ] 更新 `App.test.tsx`、`App.navigation.test.tsx`、`Projects.test.tsx`、`StartupRecovery.test.tsx` 的 `makeApi` 必须字段；更新 migration 版本断言为 4。
+- [ ] 更新 `App.test.tsx`、`App.navigation.test.tsx`、`Projects.test.tsx`、`StartupRecovery.test.tsx` 的 `makeApi` 必须字段；更新 migration 版本断言为 5。
 
 ## Task 6：文档、完整验证与提交
 

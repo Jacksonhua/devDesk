@@ -20,7 +20,7 @@ use tokio::process::Command;
 
 use crate::domain::{
     GitSnapshot, ObservedHead, ObservedRemote, PathIssue, ProjectCandidate, ProjectError,
-    RecentCommit, ScanWarning, SharedRemoteHint, WorkingTreeStatus,
+    RecentCommit, RemoteLocatorKind, ScanWarning, SharedRemoteHint, WorkingTreeStatus,
 };
 
 pub const MAX_SCAN_DEPTH: usize = 8;
@@ -545,12 +545,125 @@ fn split_scp_like(value: &str) -> Option<(&str, &str)> {
     Some((before, after))
 }
 
-/// Normalizes an observed remote URL into a hint-only comparison key:
-/// host + path, ignoring scheme/user/port-default/`.git` suffix/trailing slash.
-/// It is never persisted as a ProjectRepo association or used to merge Projects.
-pub(crate) fn normalize_remote_key(raw: &str) -> Option<String> {
+/// Result of conservatively normalizing one observed remote URL.
+///
+/// `locator` is a comparison and display key only. It is not a stable external identity,
+/// does not prove reachability, and is never used to merge Projects. Network keys keep the
+/// existing hint shape `host[:port]/path`; local keys are prefixed with `local:` and
+/// unclassified fallbacks with `raw:` so different kinds can never collide.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NormalizedRemoteLocator {
+    pub locator: String,
+    pub kind: RemoteLocatorKind,
+}
+
+fn generic_remote_locator(value: &str) -> Option<NormalizedRemoteLocator> {
+    let locator = value.trim().trim_end_matches('/');
+    if locator.is_empty() {
+        return None;
+    }
+    Some(NormalizedRemoteLocator {
+        locator: format!("raw:{locator}"),
+        kind: RemoteLocatorKind::Generic,
+    })
+}
+
+fn local_remote_locator(value: &str) -> Option<NormalizedRemoteLocator> {
+    normalize_local_key(value).map(|key| NormalizedRemoteLocator {
+        locator: format!("local:{key}"),
+        kind: RemoteLocatorKind::Local,
+    })
+}
+
+fn normalize_network_locator(scheme: &str, rest: &str) -> Option<String> {
+    let (authority, path) = match rest.find('/') {
+        Some(slash) => (&rest[..slash], &rest[slash + 1..]),
+        None => (rest, ""),
+    };
+    let hostport = authority.rsplit('@').next().unwrap_or(authority);
+    let (host, port) = split_host_port(hostport);
+    let host = host.to_ascii_lowercase();
+    let path = normalize_repo_path(path);
+    if host.is_empty() || path.is_empty() {
+        return None;
+    }
+    let port = match (scheme, port) {
+        ("http", Some("80"))
+        | ("https", Some("443"))
+        | ("ssh", Some("22"))
+        | ("git", Some("9418")) => None,
+        (_, other) => other,
+    };
+    Some(match port {
+        Some(port) => format!("{host}:{port}/{path}"),
+        None => format!("{host}/{path}"),
+    })
+}
+
+/// Removes an SCP-like userinfo prefix (`user@host:path` / `user@host:`) from a locator
+/// before it is shown, classified or stored as confirmed metadata. The SSH user name is
+/// not needed for a local association and must never become part of the normalized or
+/// confirmed locator. Windows drive paths and paths containing a separator before `@` are
+/// left untouched, so a plain local path is not rewritten.
+fn strip_scp_userinfo(value: &str) -> String {
+    let bytes = value.as_bytes();
+    if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+        return value.to_string();
+    }
+    let Some(at) = value.rfind('@') else {
+        return value.to_string();
+    };
+    let before = &value[..at];
+    if before.contains('/') || before.contains('\\') {
+        return value.to_string();
+    }
+    let after = &value[at + 1..];
+    // SCP-like `user@host:path` (a colon after the host), or scheme-less URL-shaped
+    // `user:password@host/path` (a colon in the userinfo before the host). A plain local
+    // relative path such as `docs@v2/repo` matches neither and is left untouched.
+    let scp_like = after.contains(':');
+    let scheme_less_userinfo = before.contains(':') && after.contains('/');
+    if !scp_like && !scheme_less_userinfo {
+        return value.to_string();
+    }
+    after.to_string()
+}
+
+/// True for values that are clearly filesystem path-like: Windows drive paths, absolute
+/// POSIX paths, UNC / backslash paths and explicit `./` / `../` relative paths. A `#` in
+/// such a value is a legal filename character and is preserved; `?` is not legal in a
+/// normal Windows path name, so it is still treated as a query tail.
+fn is_clearly_local_path(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+        return true;
+    }
+    value.starts_with('/')
+        || value.starts_with('\\')
+        || value.starts_with("./")
+        || value.starts_with("../")
+        || value.starts_with(".\\")
+        || value.starts_with("..\\")
+        || value.contains('\\')
+}
+
+/// Normalizes an observed (already sanitized) remote URL for candidate grouping and
+/// confirmation dedupe.
+///
+/// * Network forms (`scp`-like, `ssh://`, `git://`, `http(s)://`) compare as
+///   `host[:port]/path`: scheme and userinfo are ignored, host is lowercased, default
+///   ports (`http` 80, `https` 443, `ssh` 22, `git` 9418) are omitted, one trailing `.git`
+///   and trailing slashes are removed. Path case is preserved.
+/// * `file://` URLs and filesystem paths compare as `local:<normalized path>` (never
+///   contacted; Windows paths are case-folded only on Windows).
+/// * Anything that cannot be classified safely becomes `raw:<sanitized text>`; it is still
+///   offered as a generic candidate rather than being dropped or guessed.
+///
+/// Normalization never performs network access and never proves that two URLs identify the
+/// same remote repository; it only groups equivalent local observations for a suggestion.
+pub fn normalize_remote_locator(raw: &str) -> Option<NormalizedRemoteLocator> {
     let (sanitized, _) = sanitize_remote_url(raw);
-    let value = sanitized.trim().trim_end_matches('/');
+    let value = sanitized.trim();
     if value.is_empty() {
         return None;
     }
@@ -558,32 +671,19 @@ pub(crate) fn normalize_remote_key(raw: &str) -> Option<String> {
         let scheme = value[..index].to_ascii_lowercase();
         let rest = &value[index + 3..];
         if scheme == "file" {
-            return normalize_local_key(rest);
+            return local_remote_locator(rest).or_else(|| generic_remote_locator(value));
         }
-        let (authority, path) = match rest.find('/') {
-            Some(slash) => (&rest[..slash], &rest[slash + 1..]),
-            None => (rest, ""),
+        return match normalize_network_locator(&scheme, rest) {
+            Some(locator) => Some(NormalizedRemoteLocator {
+                locator,
+                kind: RemoteLocatorKind::Network,
+            }),
+            None => generic_remote_locator(value),
         };
-        let hostport = authority.rsplit('@').next().unwrap_or(authority);
-        let (host, port) = split_host_port(hostport);
-        let host = host.to_ascii_lowercase();
-        let path = normalize_repo_path(path);
-        if host.is_empty() || path.is_empty() {
-            return None;
-        }
-        let port = match (scheme.as_str(), port) {
-            ("http", Some("80"))
-            | ("https", Some("443"))
-            | ("ssh", Some("22"))
-            | ("git", Some("9418")) => None,
-            (_, other) => other,
-        };
-        return Some(match port {
-            Some(port) => format!("{host}:{port}/{path}"),
-            None => format!("{host}/{path}"),
-        });
     }
-    if let Some((authority, path)) = split_scp_like(value) {
+    let stripped = strip_scp_userinfo(value);
+    let had_scp_userinfo = stripped != value;
+    if let Some((authority, path)) = split_scp_like(&stripped) {
         let host = authority
             .rsplit('@')
             .next()
@@ -591,11 +691,63 @@ pub(crate) fn normalize_remote_key(raw: &str) -> Option<String> {
             .to_ascii_lowercase();
         let path = normalize_repo_path(path);
         if host.is_empty() || path.is_empty() {
-            return None;
+            return generic_remote_locator(&stripped);
         }
-        return Some(format!("{host}/{path}"));
+        return Some(NormalizedRemoteLocator {
+            locator: format!("{host}/{path}"),
+            kind: RemoteLocatorKind::Network,
+        });
     }
-    normalize_local_key(value)
+    if had_scp_userinfo {
+        // Something looked like SCP userinfo but did not leave a host:path pair. Do not
+        // guess a local path or network identity; keep the sanitized remainder as generic.
+        return generic_remote_locator(&stripped);
+    }
+    local_remote_locator(&stripped).or_else(|| generic_remote_locator(&stripped))
+}
+
+/// Sanitizes a user-entered locator before storing it as the confirmed `repo_url`.
+///
+/// * `scheme://...` URLs lose userinfo, query and fragment (via the same redactor that
+///   already protects observed evidence).
+/// * Protocol-relative `//[userinfo@]host/path` values lose userinfo and any query /
+///   fragment (`//user:token@example.com/team/app?x=1#y` becomes `//example.com/team/app`).
+/// * SCP-like `[user@]host:path` and scheme-less `host/path` values lose userinfo and any
+///   query / fragment.
+/// * Clearly local filesystem paths (drive prefix, absolute path, UNC / backslash path,
+///   explicit `./` or `../` relative path) are kept as typed so the path is not mangled; a
+///   `?` tail is still dropped because it cannot be part of a normal Windows path, while a
+///   `#` is a legal filename character and is preserved.
+///
+/// The returned value is metadata only and is never fetched.
+pub(crate) fn sanitize_confirmed_locator(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.contains("://") {
+        return sanitize_remote_url(trimmed).0;
+    }
+    if let Some(rest) = trimmed.strip_prefix("//") {
+        let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+        let authority = &rest[..authority_end];
+        let host = authority.rsplit('@').next().unwrap_or(authority);
+        let mut tail = &rest[authority_end..];
+        if let Some(stop) = tail.find(['?', '#']) {
+            tail = &tail[..stop];
+        }
+        return format!("//{host}{tail}");
+    }
+    let stripped = strip_scp_userinfo(trimmed);
+    if is_clearly_local_path(&stripped) {
+        let end = stripped.find('?').unwrap_or(stripped.len());
+        return stripped[..end].to_string();
+    }
+    let end = stripped.find(['?', '#']).unwrap_or(stripped.len());
+    stripped[..end].to_string()
+}
+
+/// Backwards-compatible hint key (used by 0003 shared-remote hints): the same normalized
+/// locator as `normalize_remote_locator`, still only a hint and never an association.
+pub(crate) fn normalize_remote_key(raw: &str) -> Option<String> {
+    normalize_remote_locator(raw).map(|normalized| normalized.locator)
 }
 
 /// Marks candidates that observe the same normalized remote. This is a display-only hint:
@@ -975,6 +1127,148 @@ mod tests {
             normalize_remote_key("C:\\repos\\origin.git"),
             normalize_remote_key("file:///C:/repos/origin")
         );
+    }
+
+    #[test]
+    fn remote_locator_normalization_groups_equivalent_network_forms_without_claiming_identity() {
+        let expected = NormalizedRemoteLocator {
+            locator: "example.com/team/app".to_string(),
+            kind: RemoteLocatorKind::Network,
+        };
+        for raw in [
+            "https://example.com/team/app.git",
+            "https://EXAMPLE.com:443/team/app/",
+            "http://example.com:80/team/app.git",
+            "git://example.com:9418/team/app",
+            "ssh://git@example.com:22/team/app.git",
+            "ssh://git@example.com/team/app",
+            "git@example.com:team/app.git",
+            "git@example.com:team/app",
+            "https://user:secret-token@example.com/team/app.git?access_token=leaked#frag",
+        ] {
+            let normalized = normalize_remote_locator(raw).unwrap();
+            assert_eq!(normalized, expected, "raw={raw}");
+            assert!(!normalized.locator.contains("secret"));
+            assert!(!normalized.locator.contains("leaked"));
+            assert!(!normalized.locator.contains("git@"));
+        }
+        // Path case is preserved; non-default ports and different host/path stay distinct.
+        assert_eq!(
+            normalize_remote_locator("https://example.com/team/App.git")
+                .unwrap()
+                .locator,
+            "example.com/team/App"
+        );
+        assert_eq!(
+            normalize_remote_locator("ssh://git@example.com:2222/team/app.git")
+                .unwrap()
+                .locator,
+            "example.com:2222/team/app"
+        );
+        assert_ne!(
+            normalize_remote_locator("https://example.com/team/other.git"),
+            Some(expected.clone())
+        );
+        assert_ne!(
+            normalize_remote_locator("https://example.org/team/app.git"),
+            Some(expected)
+        );
+    }
+
+    #[test]
+    fn remote_locator_normalization_handles_local_paths_and_unusual_urls_conservatively() {
+        let windows_path = normalize_remote_locator("C:\\repos\\origin.git").unwrap();
+        let file_url = normalize_remote_locator("file:///C:/repos/origin/").unwrap();
+        assert_eq!(windows_path, file_url);
+        assert_eq!(windows_path.kind, RemoteLocatorKind::Local);
+        assert!(windows_path.locator.starts_with("local:"));
+        let relative = normalize_remote_locator("../remotes/origin.git").unwrap();
+        assert_eq!(relative.kind, RemoteLocatorKind::Local);
+        assert!(relative.locator.ends_with("../remotes/origin"));
+        // Unsupported URL shapes are kept as a generic raw locator (still confirmable),
+        // never dropped silently or treated as a network identity.
+        let generic = normalize_remote_locator("https://example.com").unwrap();
+        assert_eq!(generic.kind, RemoteLocatorKind::Generic);
+        assert_eq!(generic.locator, "raw:https://example.com");
+        let malformed_scp = normalize_remote_locator("git@example.com:").unwrap();
+        assert_eq!(malformed_scp.kind, RemoteLocatorKind::Generic);
+        assert!(!malformed_scp.locator.contains("git@"));
+        assert!(normalize_remote_locator("   ").is_none());
+        // A bare host/path text is treated as a local path key, never as a network remote.
+        let local_like_network = normalize_remote_locator("example.com/team/app").unwrap();
+        assert_eq!(local_like_network.kind, RemoteLocatorKind::Local);
+        assert!(local_like_network.locator.starts_with("local:"));
+        assert_ne!(local_like_network.locator, "example.com/team/app");
+    }
+
+    #[test]
+    fn confirmed_locators_are_sanitized_without_surfacing_credentials_or_ssh_userinfo() {
+        assert_eq!(
+            sanitize_confirmed_locator(
+                "https://user:secret-token@Example.COM:443/team/app.git?access_token=leak#frag"
+            ),
+            "https://Example.COM:443/team/app.git"
+        );
+        assert_eq!(
+            sanitize_confirmed_locator("git@example.com:team/app.git"),
+            "example.com:team/app.git"
+        );
+        assert_eq!(
+            sanitize_confirmed_locator("user:pass@example.com:team/app.git"),
+            "example.com:team/app.git"
+        );
+        assert_eq!(
+            sanitize_confirmed_locator("  C:\\repos\\app.git  "),
+            "C:\\repos\\app.git"
+        );
+        // Protocol-relative and scheme-less URL-shaped inputs are hardened too.
+        assert_eq!(
+            sanitize_confirmed_locator(
+                "//user:token@example.com/team/app.git?access_token=leak#frag"
+            ),
+            "//example.com/team/app.git"
+        );
+        assert_eq!(
+            sanitize_confirmed_locator("example.com/team/app.git?access_token=leak#frag"),
+            "example.com/team/app.git"
+        );
+        assert_eq!(
+            sanitize_confirmed_locator("git@example.com:team/app.git?token=leak#frag"),
+            "example.com:team/app.git"
+        );
+        assert_eq!(
+            sanitize_confirmed_locator("user:pass@example.com/team/app.git?token=leak"),
+            "example.com/team/app.git"
+        );
+        // Genuine local filesystem paths are not mangled: '#' may be a filename character.
+        assert_eq!(
+            sanitize_confirmed_locator("C:\\repos\\app#1.git"),
+            "C:\\repos\\app#1.git"
+        );
+        assert_eq!(
+            sanitize_confirmed_locator(".\\relative\\app#1.git"),
+            ".\\relative\\app#1.git"
+        );
+        assert_eq!(
+            sanitize_confirmed_locator("\\\\server\\share\\app#1.git"),
+            "\\\\server\\share\\app#1.git"
+        );
+        // A '?' tail is never part of a normal Windows path name, so it is still dropped.
+        assert_eq!(
+            sanitize_confirmed_locator("C:\\repos\\app.git?token=leak"),
+            "C:\\repos\\app.git"
+        );
+        // `file://` is a scheme URL: query/fragment are stripped and the path survives.
+        assert_eq!(
+            sanitize_confirmed_locator("file:///C:/repos/app.git?token=leak#frag"),
+            "file:///C:/repos/app.git"
+        );
+        // A plain local relative path with '@' but no URL-like colon is kept untouched.
+        assert_eq!(
+            sanitize_confirmed_locator("docs@v2/repo.git"),
+            "docs@v2/repo.git"
+        );
+        assert_eq!(sanitize_confirmed_locator("   "), "");
     }
 
     #[test]

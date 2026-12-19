@@ -37,6 +37,9 @@ function makeApi(): DesktopApi {
     listSources: vi.fn().mockResolvedValue([]),
     setSourceEnabled: vi.fn(),
     refreshSource: vi.fn(),
+    confirmProjectRepo: vi.fn(),
+    updateProjectRepo: vi.fn(),
+    removeProjectRepo: vi.fn(),
   };
 }
 
