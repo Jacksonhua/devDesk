@@ -136,3 +136,55 @@ textarea:focus { border-color: var(--primary); }
   .check-list li { flex-direction: column; align-items: flex-start; gap: 3px; }
   .footer { margin-top: 28px; }
 }
+
+/* Application shell: grouped left navigation, with one unobstructed content workspace. */
+.app-shell { display: grid; grid-template-columns: 236px minmax(0, 1fr); min-height: 100vh; }
+.sidebar { position: sticky; top: 0; display: flex; height: 100vh; flex-direction: column; gap: 18px; padding: 22px 13px 17px; overflow: auto; border-right: 1px solid var(--hairline); background: #08090a; }
+.brand-lockup { display: flex; align-items: center; gap: 10px; padding: 0 9px 6px; }
+.brand-lockup .brand-mark { width: 27px; height: 27px; }
+.brand-name { color: var(--ink); font-size: 15px; font-weight: 600; line-height: 1.15; letter-spacing: -.025em; }
+.brand-subtitle { margin-top: 3px; color: var(--ink-tertiary); font-size: 10px; line-height: 1.35; }
+.primary-nav { flex: 1; }
+.nav-groups { display: flex; flex-direction: column; gap: 24px; }
+.nav-group-label { display: block; padding: 0 10px 7px; color: var(--ink-tertiary); font-family: var(--mono); font-size: 9px; letter-spacing: .12em; }
+.nav-items { display: flex; flex-direction: column; gap: 2px; }
+.nav-link { display: flex; align-items: center; gap: 9px; min-height: 36px; padding: 8px 10px; border: 1px solid transparent; border-radius: 7px; color: var(--ink-subtle); font-size: 13px; font-weight: 500; line-height: 1.4; text-decoration: none; }
+.nav-link:hover { background: var(--surface-1); color: var(--ink); }
+.nav-link.is-active { border-color: var(--hairline); background: var(--surface-2); color: var(--ink); box-shadow: inset 2px 0 0 var(--primary); }
+.nav-link svg { flex: none; color: var(--ink-tertiary); }
+.nav-link:hover svg { color: var(--ink-muted); }
+.nav-link.is-active svg { color: var(--primary-hover); }
+.sidebar-footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: auto; border-top: 1px solid var(--hairline); padding: 15px 8px 0; color: var(--ink-tertiary); font-family: var(--mono); font-size: 9px; letter-spacing: .04em; }
+.sidebar-footer .local-mark { gap: 6px; color: var(--ink-subtle); }
+.workspace { min-width: 0; }
+.diagnostics-page { padding-top: 42px; }
+.diagnostics-page .hero { gap: 32px; }
+.diagnostics-page h1 { font-size: clamp(38px, 4.4vw, 58px); }
+.page-frame { max-width: 1120px; margin: 0 auto; padding: 54px 32px 44px; }
+.placeholder-note { max-width: 600px; margin: 19px 0 0; color: var(--ink-tertiary); font-size: 12px; line-height: 1.75; }
+
+@media (max-width: 980px) {
+  .app-shell { grid-template-columns: 204px minmax(0, 1fr); }
+  .sidebar { padding-left: 10px; padding-right: 10px; }
+  .brand-subtitle { display: none; }
+  .diagnostics-page { padding-left: 23px; padding-right: 23px; }
+  .page-frame { padding-left: 23px; padding-right: 23px; }
+}
+
+@media (max-width: 760px) {
+  .app-shell { display: block; }
+  .sidebar { position: static; height: auto; gap: 11px; padding: 12px 18px; overflow: visible; border-right: 0; border-bottom: 1px solid var(--hairline); }
+  .brand-lockup { padding: 0; }
+  .brand-subtitle { display: inline; margin: 0 0 0 3px; }
+  .brand-lockup > div { display: flex; align-items: baseline; gap: 6px; }
+  .primary-nav { overflow: visible; }
+  .nav-groups { flex-direction: row; flex-wrap: wrap; gap: 5px 4px; width: auto; }
+  .nav-group { display: contents; }
+  .nav-group-label { display: none; }
+  .nav-items { flex-direction: row; flex-wrap: wrap; gap: 2px; }
+  .nav-link { min-height: 34px; padding: 7px 9px; white-space: nowrap; font-size: 12px; }
+  .nav-link.is-active { box-shadow: inset 0 -2px 0 var(--primary); }
+  .sidebar-footer { display: none; }
+  .diagnostics-page { padding-top: 28px; padding-left: 18px; padding-right: 18px; }
+  .page-frame { padding: 30px 18px 36px; }
+}
