@@ -4,9 +4,10 @@ title: GitHub App 最小只读权限与测试仓库前置
 milestone: M3
 type: HITL
 label: ready-for-human
-status: in_progress
+status: done
 blocked_by: []
 started_at: 2026-12-19T05:27:47.228Z
+completed_at: 2026-12-19T05:31:42.249Z
 ---
 
 # 0023 — GitHub App 最小只读权限与测试仓库前置
