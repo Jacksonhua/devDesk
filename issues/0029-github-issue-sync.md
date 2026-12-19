@@ -4,8 +4,9 @@ title: GitHubIssue 只读同步
 milestone: M3
 type: AFK
 label: ready-for-agent
-status: open
+status: in_progress
 blocked_by: [26]
+started_at: 2026-12-19T11:56:15.511Z
 ---
 
 # 0029 — GitHubIssue 只读同步
