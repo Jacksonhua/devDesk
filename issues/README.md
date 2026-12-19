@@ -1,6 +1,6 @@
 # DevDesk V1 本地工单
 
-本文件由任务看板从 issues/*.md 生成。共 5 个里程碑、38 个任务；已完成 6／进行中 1／待开始 31。初始 V1 范围为 35 项，0036 是本地任务看板工作流。状态由 pnpm board／pnpm board:build 维护，不要手工改这张表。
+本文件由任务看板从 issues/*.md 生成。共 5 个里程碑、38 个任务；已完成 7／进行中 0／待开始 31。初始 V1 范围为 35 项，0036 是本地任务看板工作流。状态由 pnpm board／pnpm board:build 维护，不要手工改这张表。
 
 范围以 [V1 基线决定](../README.md) 为准，术语以 [GLOSSARY](../GLOSSARY.md) 为准，阶段目标以 [开发计划](../DevDesk_Documentation/development/DEVELOPMENT_PLAN.md) 为准。
 
@@ -29,7 +29,7 @@
 | 0001 | [Tauri 桌面壳、SQLite 初始化与重启持久化](0001-desktop-walking-skeleton.md) | M0 | AFK | done | 无 |
 | 0002 | [Windows 可安装包与脱敏诊断日志](0002-windows-install-diagnostics.md) | M0 | AFK | done | 0001 |
 | 0003 | [确认本地 Git 工作副本为 Project](0003-confirm-local-git-project.md) | M1 | AFK | done | 0001, 0037 |
-| 0004 | [ProjectPath 身份、共享根、失联与归档](0004-project-path-identity-and-lifecycle.md) | M1 | AFK | in_progress | 0003 |
+| 0004 | [ProjectPath 身份、共享根、失联与归档](0004-project-path-identity-and-lifecycle.md) | M1 | AFK | done | 0003 |
 | 0005 | [从本地 remote 证据确认 ProjectRepo 关联](0005-project-repo-association.md) | M1 | AFK | open | 0003 |
 | 0006 | [Task 看板与原子活动写入](0006-task-kanban-slice.md) | M1 | AFK | open | 0003 |
 | 0007 | [Task 优先级、本机截止日期与排序](0007-task-priority-and-due-date.md) | M1 | AFK | open | 0006 |
