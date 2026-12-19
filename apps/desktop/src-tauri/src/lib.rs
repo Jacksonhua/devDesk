@@ -8,6 +8,9 @@ pub mod domain;
 pub mod git;
 pub mod github_auth;
 pub mod github_auth_repository;
+pub mod github_issue;
+pub mod github_issue_api;
+pub mod github_issue_repository;
 pub mod github_matching;
 pub mod github_pull_request;
 pub mod github_pull_request_api;
@@ -183,6 +186,9 @@ pub fn run() {
             commands::list_github_pull_requests,
             commands::get_github_pull_request,
             commands::sync_github_pull_requests,
+            commands::list_github_issues,
+            commands::get_github_issue,
+            commands::sync_github_issues,
             commands::list_tasks,
             commands::create_task,
             commands::update_task,
