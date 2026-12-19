@@ -245,6 +245,33 @@ fn fast_import_linear(
     git_ok(repo, &["reset", "--hard", "refs/heads/main"]);
 }
 
+fn create_branch_refs(repo: &Path, revisions: &[String], prefix: &str) {
+    let mut input = String::new();
+    for (index, oid) in revisions.iter().enumerate() {
+        input.push_str(&format!("create refs/heads/{prefix}-{index:03} {oid}\n"));
+    }
+    let mut child = Command::new("git")
+        .args(["update-ref", "--stdin"])
+        .current_dir(repo)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(input.as_bytes())
+        .unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert!(
+        output.status.success(),
+        "update-ref fixture failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
 fn fingerprint_tree(root: &Path) -> BTreeMap<String, String> {
     let mut result = BTreeMap::new();
     let mut stack = vec![root.to_path_buf()];
@@ -377,7 +404,12 @@ async fn first_refresh_backfills_only_in_window_commits_with_committer_time_and_
         assert!(event.is_backfilled);
         assert!(event.description.is_none());
         assert!(event.payload_json.is_none());
-        assert!(event.dedupe_key.is_some());
+        let expected_dedupe_key = format!("git_commit:{}:{}", project.id, oid);
+        assert_eq!(
+            event.dedupe_key.as_deref(),
+            Some(expected_dedupe_key.as_str()),
+            "dedupe key must literally include the real Project id and full commit OID"
+        );
     }
     assert_eq!(events[0].title, "newest commit subject");
     assert_eq!(
@@ -1941,4 +1973,198 @@ async fn branch_switch_excludes_baseline_history_and_rewrite_records_new_oids_on
         cursor_row(&database, path_id).await.unwrap().0.as_deref(),
         Some(replacement.as_str())
     );
+}
+
+#[tokio::test]
+async fn baseline_anchor_bound_accepts_256_distinct_tips_and_fails_closed_at_257() {
+    let (_app_data, database) = open_db().await;
+    let temp = tempdir().unwrap();
+
+    // Exactly 256 distinct local branch tips: main at the newest commit plus 255
+    // additional branches at the older revisions. This one must be accepted.
+    let accepted_repo = temp.path().join("anchors-256");
+    init_repo(&accepted_repo);
+    fast_import_linear(&accepted_repo, 256, NOW / 1000 - 20_000, 1, "anchor256");
+    let accepted_revisions: Vec<String> =
+        git_ok(&accepted_repo, &["rev-list", "--reverse", "HEAD"])
+            .lines()
+            .map(str::to_string)
+            .collect();
+    assert_eq!(accepted_revisions.len(), 256);
+    create_branch_refs(&accepted_repo, &accepted_revisions[..255], "limit256");
+    assert_eq!(
+        git_ok(
+            &accepted_repo,
+            &["for-each-ref", "--format=%(objectname)", "refs/heads"]
+        )
+        .lines()
+        .count(),
+        256
+    );
+    let accepted_project = confirm_candidate(&database, accepted_repo.to_str().unwrap(), NOW)
+        .await
+        .unwrap()
+        .project;
+    let accepted_path_id = &accepted_project.paths[0].id;
+    let accepted_view = refresh_source(&database, GIT_SOURCE_ID, NOW).await.unwrap();
+    assert_eq!(
+        accepted_view.latest_sync.as_ref().unwrap().result,
+        SyncResult::Succeeded
+    );
+    assert_eq!(activity_count(&database).await, 200);
+    assert_eq!(
+        anchor_rows(&database, accepted_path_id)
+            .await
+            .unwrap()
+            .len(),
+        256
+    );
+    assert_eq!(
+        cursor_row(&database, accepted_path_id)
+            .await
+            .unwrap()
+            .0
+            .as_deref(),
+        Some(accepted_revisions[255].as_str())
+    );
+
+    // Soft-remove the accepted Project's path so the next refresh exercises only the
+    // 257-anchor repository as a single failed scope.
+    remove_project_path(&database, &accepted_project.id, accepted_path_id, NOW)
+        .await
+        .unwrap();
+
+    let overflow_repo = temp.path().join("anchors-257");
+    init_repo(&overflow_repo);
+    fast_import_linear(&overflow_repo, 257, NOW / 1000 - 21_000, 1, "anchor257");
+    let overflow_revisions: Vec<String> =
+        git_ok(&overflow_repo, &["rev-list", "--reverse", "HEAD"])
+            .lines()
+            .map(str::to_string)
+            .collect();
+    assert_eq!(overflow_revisions.len(), 257);
+    create_branch_refs(&overflow_repo, &overflow_revisions[..256], "limit257");
+    assert_eq!(
+        git_ok(
+            &overflow_repo,
+            &["for-each-ref", "--format=%(objectname)", "refs/heads"]
+        )
+        .lines()
+        .count(),
+        257
+    );
+    let overflow_project = confirm_candidate(&database, overflow_repo.to_str().unwrap(), NOW)
+        .await
+        .unwrap()
+        .project;
+    let overflow_path_id = &overflow_project.paths[0].id;
+    let overflow_view = refresh_source(&database, GIT_SOURCE_ID, NOW + 1_000)
+        .await
+        .unwrap();
+    let overflow_sync = overflow_view.latest_sync.as_ref().unwrap();
+    assert_eq!(overflow_sync.result, SyncResult::Failed);
+    assert_eq!(overflow_sync.coverage.len(), 1);
+    assert!(!overflow_sync.coverage[0].refreshed);
+    assert_eq!(overflow_sync.coverage[0].confirmed_at, None);
+    assert_eq!(
+        overflow_sync.coverage[0].reason.as_ref().unwrap().code,
+        "git-history-boundary-too-large"
+    );
+    assert_eq!(
+        activity_count(&database).await,
+        200,
+        "257-tip path emits nothing"
+    );
+    assert!(cursor_row(&database, overflow_path_id).await.is_none());
+    assert!(anchor_rows(&database, overflow_path_id)
+        .await
+        .unwrap()
+        .is_empty());
+
+    // Removing one branch makes exactly 256 distinct tips, so a retry succeeds and imports
+    // the bounded newest 200 commits.
+    git_ok(
+        &overflow_repo,
+        &["update-ref", "-d", "refs/heads/limit257-000"],
+    );
+    let recovered_view = refresh_source(&database, GIT_SOURCE_ID, NOW + 2_000)
+        .await
+        .unwrap();
+    let recovered_sync = recovered_view.latest_sync.as_ref().unwrap();
+    assert_eq!(recovered_sync.result, SyncResult::Succeeded);
+    assert!(recovered_sync.coverage[0].refreshed);
+    assert_eq!(recovered_sync.coverage[0].confirmed_at, Some(NOW + 2_000));
+    assert_eq!(activity_count(&database).await, 400);
+    assert_eq!(
+        anchor_rows(&database, overflow_path_id)
+            .await
+            .unwrap()
+            .len(),
+        256
+    );
+    assert_eq!(
+        cursor_row(&database, overflow_path_id)
+            .await
+            .unwrap()
+            .0
+            .as_deref(),
+        Some(overflow_revisions[256].as_str())
+    );
+}
+
+#[tokio::test]
+async fn coverage_insert_failure_rolls_back_events_cursor_anchors_and_sync_record() {
+    let (_app_data, database) = open_db().await;
+    let temp = tempdir().unwrap();
+    let repo = temp.path().join("coverage-rollback-repo");
+    init_repo(&repo);
+    let head = commit_at(
+        &repo,
+        "coverage rollback commit",
+        "2026-12-10T01:00:00Z",
+        "2026-12-10T01:00:00Z",
+    );
+    let project = confirm_candidate(&database, repo.to_str().unwrap(), NOW)
+        .await
+        .unwrap()
+        .project;
+    let path_id = &project.paths[0].id;
+    sqlx::query(
+        "CREATE TRIGGER fail_git_coverage BEFORE INSERT ON source_sync_coverage \
+         BEGIN SELECT RAISE(ABORT, 'injected git coverage insert failure'); END",
+    )
+    .execute(database.pool())
+    .await
+    .unwrap();
+
+    // The SyncRecord insert succeeds before coverage is attempted; the coverage abort must
+    // roll the SyncRecord, events, cursor and anchors back together.
+    let error = refresh_source(&database, GIT_SOURCE_ID, NOW)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, "database-error");
+    assert_eq!(activity_count(&database).await, 0);
+    assert!(cursor_row(&database, path_id).await.is_none());
+    assert!(anchor_rows(&database, path_id).await.unwrap().is_empty());
+    assert_eq!(sync_record_count(&database, GIT_SOURCE_ID).await, 0);
+    assert_eq!(table_count(&database, "source_sync_coverage").await, 0);
+    let failed_view = get_source(&database, GIT_SOURCE_ID, NOW).await.unwrap();
+    assert!(failed_view.history.is_empty());
+    assert_eq!(failed_view.last_success_at, None);
+
+    sqlx::query("DROP TRIGGER fail_git_coverage")
+        .execute(database.pool())
+        .await
+        .unwrap();
+    let view = refresh_source(&database, GIT_SOURCE_ID, NOW).await.unwrap();
+    assert_eq!(
+        view.latest_sync.as_ref().unwrap().result,
+        SyncResult::Succeeded
+    );
+    let events = list_visible_activity_events(&database).await.unwrap();
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].source_id, head);
+    assert_eq!(cursor_row(&database, path_id).await.unwrap().3, 1);
+    assert_eq!(sync_record_count(&database, GIT_SOURCE_ID).await, 1);
+    assert_eq!(table_count(&database, "source_sync_coverage").await, 1);
 }

@@ -164,3 +164,155 @@ impl<'a> GitCommitRepository<'a> {
         Ok(ApplyGitCommitPlanOutcome::Applied)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::git_commit_history::PlannedGitCommit;
+    use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
+    use std::time::Duration;
+
+    fn planned(
+        project_path_id: &str,
+        project_id: &str,
+        expected_generation: Option<i64>,
+        oid: &str,
+        backfilled: bool,
+        establish_baseline: bool,
+    ) -> PlannedGitPathCommit {
+        PlannedGitPathCommit {
+            project_path_id: project_path_id.to_string(),
+            project_id: project_id.to_string(),
+            expected_generation,
+            plan: GitCommitHistoryPlan {
+                head_oid: Some(oid.to_string()),
+                commits: vec![PlannedGitCommit {
+                    oid: oid.to_string(),
+                    occurred_at: if backfilled { 1 } else { 2 },
+                    title: format!("commit {oid}"),
+                }],
+                is_backfilled: backfilled,
+                establish_baseline,
+                baseline_anchors: if establish_baseline {
+                    vec![oid.to_string()]
+                } else {
+                    Vec::new()
+                },
+            },
+        }
+    }
+
+    #[tokio::test]
+    async fn stale_generation_plan_is_ignored_and_a_fresh_retry_applies() {
+        let tmp = tempfile::tempdir().unwrap();
+        let db_path = tmp.path().join("repository-race.db");
+        let options = SqliteConnectOptions::new()
+            .filename(&db_path)
+            .create_if_missing(true)
+            .foreign_keys(true)
+            .busy_timeout(Duration::from_secs(5));
+        let pool = SqlitePoolOptions::new()
+            .max_connections(2)
+            .connect_with(options)
+            .await
+            .unwrap();
+        sqlx::migrate!("./migrations").run(&pool).await.unwrap();
+        sqlx::query(
+            "INSERT INTO projects \
+             (id, name, description, status, merged_into_project_id, created_at, updated_at) \
+             VALUES ('project-1', 'Race project', NULL, 'ACTIVE', NULL, 1, 1)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO project_paths \
+             (id, project_id, root_path, canonical_path_hash, is_primary, last_scanned_at, \
+              last_verified_at, availability_state, availability_reason_code, \
+              availability_reason_message, created_at) \
+             VALUES ('path-1', 'project-1', 'C:\\race-root', 'race-hash', 1, NULL, NULL, \
+                     'AVAILABLE', NULL, NULL, 1)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let winner_oid = "a".repeat(40);
+        let stale_oid = "b".repeat(40);
+        let winner = planned("path-1", "project-1", None, &winner_oid, true, true);
+        let stale = planned("path-1", "project-1", None, &stale_oid, true, true);
+
+        // Both readers observed "no cursor" (expected_generation=None). The first writer
+        // establishes generation 1; the second plan is now stale and must not write.
+        let mut winner_tx = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
+        assert_eq!(
+            GitCommitRepository::apply_plan_in(&mut winner_tx, &winner, 10)
+                .await
+                .unwrap(),
+            ApplyGitCommitPlanOutcome::Applied
+        );
+        winner_tx.commit().await.unwrap();
+
+        let mut stale_tx = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
+        assert_eq!(
+            GitCommitRepository::apply_plan_in(&mut stale_tx, &stale, 20)
+                .await
+                .unwrap(),
+            ApplyGitCommitPlanOutcome::StaleCursor
+        );
+        stale_tx.commit().await.unwrap();
+
+        let events: Vec<(String, String, i64)> =
+            sqlx::query_as("SELECT source_id, dedupe_key, is_backfilled FROM activity_events")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(events.len(), 1, "the stale plan inserted no event");
+        assert_eq!(events[0].0, winner_oid);
+        assert_eq!(events[0].1, format!("git_commit:project-1:{winner_oid}"));
+        assert_eq!(events[0].2, 1);
+        let anchor_oids: Vec<String> =
+            sqlx::query_scalar("SELECT anchor_oid FROM project_path_git_commit_baseline_anchors")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(
+            anchor_oids,
+            vec![winner_oid.clone()],
+            "no stale anchor was inserted"
+        );
+        let generation: i64 = sqlx::query_scalar(
+            "SELECT generation FROM project_path_git_commit_cursors WHERE project_path_id='path-1'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(generation, 1, "the stale plan did not advance generation");
+
+        // A real retry re-reads generation 1 and applies the next baseline-later plan once.
+        let retry = planned("path-1", "project-1", Some(1), &stale_oid, false, false);
+        let mut retry_tx = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
+        assert_eq!(
+            GitCommitRepository::apply_plan_in(&mut retry_tx, &retry, 30)
+                .await
+                .unwrap(),
+            ApplyGitCommitPlanOutcome::Applied
+        );
+        retry_tx.commit().await.unwrap();
+        let after_retry: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM activity_events")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(after_retry, 2);
+        let (head_oid, next_generation): (String, i64) = sqlx::query_as(
+            "SELECT last_observed_head_oid, generation FROM project_path_git_commit_cursors \
+             WHERE project_path_id='path-1'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(head_oid, stale_oid);
+        assert_eq!(next_generation, 2);
+        pool.close().await;
+    }
+}
