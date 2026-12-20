@@ -1,0 +1,388 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DevDesk · Overview redesign concept</title>
+  <link rel="stylesheet" href="overview-concept.css">
+</head>
+<body>
+  <svg xmlns="http://www.w3.org/2000/svg" style="display:none">
+    <symbol id="i-overview" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+    <symbol id="i-tasks" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m8 12 3 3 5-6"/></symbol>
+    <symbol id="i-activity" viewBox="0 0 24 24"><path d="M3 12h4l2-7 4 14 2-7h6"/></symbol>
+    <symbol id="i-bot" viewBox="0 0 24 24"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 4v4M8 13h.01M16 13h.01M9 17h6"/></symbol>
+    <symbol id="i-github" viewBox="0 0 24 24"><circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="7" r="2"/><path d="M6 7v10M18 9c0 5-12 2-12 6"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14-5L4 8M4 4v4h4M4 13a8 8 0 0 0 14 5l2-2M20 20v-4h-4"/></symbol>
+    <symbol id="i-branch" viewBox="0 0 24 24"><circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="7" r="2"/><path d="M6 7v10M18 9c0 5-12 2-12 6"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3 2 21h20zM12 9v4M12 17h.01"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="i-turn" viewBox="0 0 24 24"><path d="M6 19v-6a4 4 0 0 1 4-4h8M14 5l4 4-4 4"/></symbol>
+  </svg>
+
+  <div id="app" class="window">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark">D</div>
+        <div>
+          <div class="brand-name">DevDesk</div>
+          <div class="brand-subtitle">Personal developer workspace</div>
+        </div>
+      </div>
+      <nav class="primary-nav" aria-label="主导航">
+        <div class="nav-groups">
+          <div class="nav-group">
+            <span class="nav-group-label">工作台</span>
+            <div class="nav-items">
+              <a class="nav-link active"><svg class="ico"><use href="#i-overview"/></svg>Overview</a>
+              <a class="nav-link"><svg class="ico"><use href="#i-folder"/></svg>Projects</a>
+              <a class="nav-link"><svg class="ico"><use href="#i-tasks"/></svg>Tasks</a>
+              <a class="nav-link"><svg class="ico"><use href="#i-activity"/></svg>Activity</a>
+            </div>
+          </div>
+          <div class="nav-group">
+            <span class="nav-group-label">连接</span>
+            <div class="nav-items">
+              <a class="nav-link"><svg class="ico"><use href="#i-bot"/></svg>Agents</a>
+              <a class="nav-link"><svg class="ico"><use href="#i-github"/></svg>GitHub</a>
+            </div>
+          </div>
+          <div class="nav-group">
+            <span class="nav-group-label">系统</span>
+            <div class="nav-items">
+              <a class="nav-link"><svg class="ico"><use href="#i-settings"/></svg>Settings</a>
+            </div>
+          </div>
+        </div>
+      </nav>
+      <div class="sidebar-footer">
+        <span class="local-mark"><i></i>LOCAL-FIRST</span>
+        <span>v0.1.0</span>
+      </div>
+    </aside>
+
+    <main class="workspace">
+      <div class="page state-populated">
+        <header class="page-head">
+          <div>
+            <div class="kicker">工作台 <span class="slash">/</span> 2026年12月20日 星期日</div>
+            <h1>Overview</h1>
+            <p class="lede">先看需要关注的事，再看项目、变化和今天的 Task。</p>
+          </div>
+          <div class="head-side">
+            <span class="updated">更新于 13:45</span>
+            <span class="btn quiet"><svg class="ico ico-sm"><use href="#i-refresh"/></svg>刷新</span>
+            <span class="concept-tag">CONCEPT · 示例数据</span>
+          </div>
+        </header>
+
+        <section class="attention has-items">
+          <div class="attention-icon"><svg class="ico"><use href="#i-alert"/></svg></div>
+          <div class="attention-copy">
+            <span class="attn-label">需要关注</span>
+            <strong>1 项 · 逾期 Task</strong>
+            <span>「补齐 GitHub 连接说明」· devdesk · 截止 12月19日</span>
+          </div>
+          <a class="link">查看 Task →</a>
+        </section>
+
+        <div class="brief-grid">
+          <section class="panel projects">
+            <div class="section-head">
+              <div>
+                <div class="kicker">MY PROJECTS</div>
+                <h2>我的项目</h2>
+              </div>
+              <a class="link">全部项目 <svg class="ico ico-sm"><use href="#i-arrow"/></svg></a>
+            </div>
+            <div class="count-line"><strong>2 个活跃项目</strong> · 按最近变化排序</div>
+            <div class="project-list">
+              <div class="project-row">
+                <div class="project-glyph"><svg class="ico ico-sm"><use href="#i-folder"/></svg></div>
+                <div class="project-main">
+                  <div class="project-title-line">
+                    <span class="project-title">devdesk</span>
+                    <span class="branch"><svg class="ico ico-sm"><use href="#i-branch"/></svg>main</span>
+                    <span class="state clean"><i></i>干净</span>
+                  </div>
+                  <div class="project-evidence">
+                    <span class="hash">d22a058</span>
+                    <span class="subject">docs(workflow): record 0016 timebox gate and cache lessons</span>
+                    <span class="when">今天</span>
+                  </div>
+                </div>
+                <div class="project-meta"><svg class="ico ico-sm"><use href="#i-arrow"/></svg></div>
+              </div>
+              <div class="project-row">
+                <div class="project-glyph"><svg class="ico ico-sm"><use href="#i-folder"/></svg></div>
+                <div class="project-main">
+                  <div class="project-title-line">
+                    <span class="project-title">carr_demo</span>
+                    <span class="branch"><svg class="ico ico-sm"><use href="#i-branch"/></svg>master</span>
+                    <span class="state dirty"><i></i>有未提交变更</span>
+                  </div>
+                  <div class="project-evidence">
+                    <span class="hash">745a708</span>
+                    <span class="subject">feat(projects): add four project detail pages and refresh project data</span>
+                    <span class="when">8月17日</span>
+                  </div>
+                </div>
+                <div class="project-meta"><svg class="ico ico-sm"><use href="#i-arrow"/></svg></div>
+              </div>
+            </div>
+            <div class="project-foot">2 个可访问 Project；路径失联不会自动隐藏项目。</div>
+          </section>
+
+          <section class="panel agents">
+            <div class="section-head">
+              <div>
+                <div class="kicker">AGENT SESSIONS</div>
+                <h2>AI Coding 最近</h2>
+              </div>
+              <a class="link">查看 Agents <svg class="ico ico-sm"><use href="#i-arrow"/></svg></a>
+            </div>
+            <div class="agent-empty">
+              <div class="agent-symbol"><svg class="ico"><use href="#i-bot"/></svg></div>
+              <h3>尚未接入 AI Coding 数据</h3>
+              <p>当前版本没有可显示的 Session。接入后会在这里显示最近会话与状态，不生成占位会话。</p>
+              <div class="agent-next">
+                <span class="mini-pill">Codex</span>
+                <span class="mini-pill">OpenCode</span>
+                <span class="mini-pill">Claude Code</span>
+                <span>计划验证顺序</span>
+              </div>
+            </div>
+          </section>
+
+          <section class="panel timeline timeline-panel">
+            <div class="section-head">
+              <div>
+                <div class="kicker">YESTERDAY <span class="slash">→</span> TODAY</div>
+                <h2>昨天到今天发生了什么</h2>
+              </div>
+              <a class="link">完整 Activity <svg class="ico ico-sm"><use href="#i-arrow"/></svg></a>
+            </div>
+            <div class="day-group">
+              <div class="day-head">今天 · 12月20日 <span class="date">SUN</span><span class="rule"></span><span class="date">3 条</span></div>
+              <div class="event">
+                <span class="time">10:32</span><span class="source">Task</span>
+                <div class="body"><div class="event-title"><strong>完成 Task「固定首页信息层级」</strong></div><div class="event-meta">devdesk · Task · 状态 → 已完成</div></div>
+                <span class="event-side">已确认发生</span>
+              </div>
+              <div class="event">
+                <span class="time">09:48</span><span class="source">Git</span>
+                <div class="body"><div class="event-title">提交「feat(overview): organize home around the daily briefing」</div><div class="event-meta">devdesk · 提交哈希 a7c4e12</div></div>
+                <span class="event-side">已确认发生</span>
+              </div>
+              <div class="event">
+                <span class="time">09:15</span><span class="source">GitHub</span>
+                <div class="body"><div class="event-title">PR #42 已合并「docs: 补充 GitHub 连接入口说明」</div><div class="event-meta">devdesk · merged_at</div></div>
+                <span class="event-side">已确认发生</span>
+              </div>
+            </div>
+            <div class="day-group">
+              <div class="day-head">昨天 · 12月19日 <span class="date">SAT</span><span class="rule"></span><span class="date">2 条</span></div>
+              <div class="event">
+                <span class="time">17:40</span><span class="source">Git</span>
+                <div class="body"><div class="event-title">提交「fix(github): clarify selected repository state」</div><div class="event-meta">devdesk · 提交哈希 c9b1e02</div></div>
+                <span class="event-side">已确认发生</span>
+              </div>
+              <div class="event">
+                <span class="time">16:05</span><span class="source">Task</span>
+                <div class="body"><div class="event-title">创建 Task「补齐 GitHub 连接说明」</div><div class="event-meta">devdesk · 初始状态 TODO</div></div>
+                <span class="event-side">已确认发生</span>
+              </div>
+            </div>
+            <div class="detected">
+              <div class="detected-head"><span class="badge">发生时间未知 · 仅检测到</span><span>这些记录不计入上面的日期数量</span></div>
+              <div class="event">
+                <span class="time">检测 10:05</span><span class="source">Git</span>
+                <div class="body"><div class="event-title">当前检出变化 <strong>main → feature/github-connection</strong></div><div class="event-meta">devdesk · 只显示检测时间，不代表发生在今天</div></div>
+                <span class="event-side"><span class="badge">仅检测到</span></span>
+              </div>
+            </div>
+          </section>
+
+          <section class="panel today-tasks">
+            <div class="section-head">
+              <div>
+                <div class="kicker">TODAY</div>
+                <h2>今天的 Task</h2>
+              </div>
+              <a class="link">打开看板 <svg class="ico ico-sm"><use href="#i-arrow"/></svg></a>
+            </div>
+            <div class="count-line">今日 <strong>2</strong> 个 · 全部未删除 <strong>3</strong> 个</div>
+            <div class="task-list-clean">
+              <div class="today-task done">
+                <span class="task-check done"><svg class="ico ico-sm"><use href="#i-check"/></svg></span>
+                <div class="today-task-body">
+                  <div class="today-task-title">确认 v0.1.0 发布范围</div>
+                  <div class="today-task-meta"><span class="mini-status done">DONE · 已完成</span><span>今天创建</span><span>·</span><span>devdesk</span></div>
+                </div>
+              </div>
+              <div class="today-task">
+                <span class="task-check progress"><svg class="ico ico-sm"><use href="#i-check"/></svg></span>
+                <div class="today-task-body">
+                  <div class="today-task-title">固定首页信息层级</div>
+                  <div class="today-task-meta"><span class="mini-status progress">IN_PROGRESS · 进行中</span><span>今天到期</span><span>· HIGH</span></div>
+                </div>
+              </div>
+            </div>
+            <div class="task-dist-bottom">
+              <div class="dist-title">全部未删除 Task · 状态分布</div>
+              <div class="distribution">
+                <span>BACKLOG <b>0</b></span><span>TODO <b>1</b></span><span>IN_PROGRESS <b>1</b></span>
+                <span>REVIEW <b>0</b></span><span>DONE <b>1</b></span><span>CANCELLED <b>0</b></span>
+              </div>
+              <a class="task-foot-link">新建 Task <svg class="ico ico-sm"><use href="#i-arrow"/></svg></a>
+            </div>
+          </section>
+        </div>
+
+        <div class="source-strip">
+          <span class="source-name"><i></i>GitHub 已连接</span>
+          <span>2 个仓库 · 最近同步 10:05</span>
+          <span class="slash">/</span>
+          <span>Git 与 Project Scanner 正常</span>
+          <span class="right">来源：Project / Git / GitHub · Agent 尚未接入</span>
+        </div>
+        <div class="concept-note">CONCEPT PREVIEW · 示例数据用于展示信息层级，不是当前产品截图。</div>
+      </div>
+
+      <div class="page state-current">
+        <header class="page-head">
+          <div>
+            <div class="kicker">工作台 <span class="slash">/</span> 2026年12月20日 星期日</div>
+            <h1>Overview</h1>
+            <p class="lede">先看需要关注的事，再看项目、变化和今天的 Task。</p>
+          </div>
+          <div class="head-side">
+            <span class="updated">本次读取 13:45</span>
+            <span class="btn quiet"><svg class="ico ico-sm"><use href="#i-refresh"/></svg>刷新</span>
+            <span class="concept-tag">CONCEPT · 当前本机状态</span>
+          </div>
+        </header>
+
+        <section class="attention">
+          <div class="attention-icon"><svg class="ico"><use href="#i-check"/></svg></div>
+          <div class="attention-copy">
+            <strong>目前没有需要关注的事项</strong>
+            <span>已检查已启用来源与已登记的 Task 截止日期。</span>
+          </div>
+          <a class="link">查看依据 →</a>
+        </section>
+
+        <div class="brief-grid">
+          <section class="panel projects">
+            <div class="section-head">
+              <div>
+                <div class="kicker">MY PROJECTS</div>
+                <h2>我的项目</h2>
+              </div>
+              <a class="link">全部项目 <svg class="ico ico-sm"><use href="#i-arrow"/></svg></a>
+            </div>
+            <div class="count-line"><strong>1 个活跃项目</strong> · 按最近变化排序</div>
+            <div class="project-list">
+              <div class="project-row">
+                <div class="project-glyph"><svg class="ico ico-sm"><use href="#i-folder"/></svg></div>
+                <div class="project-main">
+                  <div class="project-title-line">
+                    <span class="project-title">carr_demo</span>
+                    <span class="branch"><svg class="ico ico-sm"><use href="#i-branch"/></svg>master</span>
+                    <span class="state dirty"><i></i>有未提交变更</span>
+                  </div>
+                  <div class="project-evidence">
+                    <span class="hash">745a708</span>
+                    <span class="subject">feat(projects): add four project detail pages and refresh project data</span>
+                    <span class="when">8月17日</span>
+                  </div>
+                </div>
+                <div class="project-meta"><svg class="ico ico-sm"><use href="#i-arrow"/></svg></div>
+              </div>
+            </div>
+            <div class="project-foot">1 个可访问路径 · 最近观察 12月19日 12:30</div>
+          </section>
+
+          <section class="panel agents">
+            <div class="section-head">
+              <div>
+                <div class="kicker">AGENT SESSIONS</div>
+                <h2>AI Coding 最近</h2>
+              </div>
+              <a class="link">查看 Agents <svg class="ico ico-sm"><use href="#i-arrow"/></svg></a>
+            </div>
+            <div class="agent-empty">
+              <div class="agent-symbol"><svg class="ico"><use href="#i-bot"/></svg></div>
+              <h3>尚未接入 AI Coding 数据</h3>
+              <p>当前版本没有可显示的 Session。接入后会在这里显示最近会话与状态，不生成占位会话。</p>
+              <div class="agent-next">
+                <span class="mini-pill">Codex</span>
+                <span class="mini-pill">OpenCode</span>
+                <span class="mini-pill">Claude Code</span>
+                <span>计划验证顺序</span>
+              </div>
+            </div>
+          </section>
+
+          <section class="panel timeline timeline-panel">
+            <div class="section-head">
+              <div>
+                <div class="kicker">YESTERDAY <span class="slash">→</span> TODAY</div>
+                <h2>昨天到今天发生了什么</h2>
+              </div>
+              <a class="link">完整 Activity <svg class="ico ico-sm"><use href="#i-arrow"/></svg></a>
+            </div>
+            <div class="timeline-empty">
+              <h3>今天和昨天还没有已记录的活动</h3>
+              <p>Git 提交、工作区变化、GitHub 活动和 Task 操作会按发生日期出现在这里；不代表没有发生。</p>
+              <a class="link">打开 Activity <svg class="ico ico-sm"><use href="#i-arrow"/></svg></a>
+            </div>
+          </section>
+
+          <section class="panel today-tasks">
+            <div class="section-head">
+              <div>
+                <div class="kicker">TODAY</div>
+                <h2>今天的 Task</h2>
+              </div>
+              <a class="link">打开看板 <svg class="ico ico-sm"><use href="#i-arrow"/></svg></a>
+            </div>
+            <div class="empty-inline">
+              <h3>今天的看板还是空的</h3>
+              <p>还没有 Task。创建第一个 Task，安排今天要推进的事。</p>
+              <span class="btn primary">＋ 新建 Task</span>
+            </div>
+          </section>
+        </div>
+
+        <div class="source-strip">
+          <span class="source-name"><i></i>GitHub 已连接</span>
+          <span>1 个仓库已选 · 尚未同步</span>
+          <span class="slash">/</span>
+          <span>Project Scanner 与 Git 尚未手动刷新</span>
+          <span class="right">连接设置：Settings → GitHub 连接</span>
+        </div>
+        <div class="concept-note">CONCEPT PREVIEW · 依据 2026-12-20 当前安装版本的本地状态重排；无示例 Task、Activity 或 Agent 数据。</div>
+      </div>
+    </main>
+  </div>
+
+  <script>
+    (function () {
+      const params = new URLSearchParams(location.search);
+      const app = document.getElementById('app');
+      const current = params.get('state') === 'current';
+      const compact = params.get('size') === 'compact';
+      app.classList.toggle('current', current);
+      app.classList.toggle('compact', compact);
+      for (const el of document.querySelectorAll('.state-populated, .state-current')) {
+        el.style.display = (el.classList.contains('state-current') ? current : !current) ? '' : 'none';
+      }
+    })();
+  </script>
+</body>
+</html>
