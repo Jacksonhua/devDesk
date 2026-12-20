@@ -5,6 +5,8 @@
 > **0004 后续：** ProjectPath 的规范化身份去重、显式共享根、显式非 Git 根、可用性恢复、归档／恢复与非破坏性移除关联已由 0004 实现，见 [project-path-lifecycle-0004.md](project-path-lifecycle-0004.md)。本文其余内容记录 0003 当时的边界与实现，仍是有效的基础（迁移、发现规则与只读 Git 方法未变）。
 >
 > **0005 后续：** 本地 remote 证据到用户确认 ProjectRepo 关联的候选／确认／修正／软解除已实现，见 [project-repo-association-0005.md](project-repo-association-0005.md)。remote URL 仍然只是观察证据，不会自动创建关联；远程同步（GitHub API／fetch 等）仍未实现。本文中“不创建 ProjectRepo 关联”等句子描述 0003 当时的边界，后续见 0005。
+>
+> **0040 后续：** 扫描现在默认过滤常见依赖／构建／VCS 元数据目录名，候选覆盖与过滤统计改为结构化 `coverage`，warning 达到记录上限不再中止发现，Windows 生产 Git 子进程隐藏控制台。本文第 14、23、24 行中关于逐链接 warning、深度／数量上限 warning 和 `truncated` 的句子描述 0003 当时的实现；最新契约见 [project-scan-ux-0040.md](project-scan-ux-0040.md)。
 
 ## 1. 用户流程与界面
 
