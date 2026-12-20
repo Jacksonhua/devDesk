@@ -4,8 +4,9 @@ title: "Overview V2：优化为简洁实用的开发者工作台"
 milestone: M1
 type: AFK
 label: ready-for-agent
-status: open
+status: in_progress
 blocked_by: []
+started_at: 2026-12-20T06:40:48.453Z
 ---
 
 # 0039 — Overview V2：优化为简洁实用的开发者工作台
