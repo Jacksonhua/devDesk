@@ -1,13 +1,12 @@
 import type {
   ActivityEvent,
   GitHubConnection,
+  ProjectPath,
   Project,
   RecentCommit,
   Task,
   TaskPriority,
-  TaskStatus,
 } from '../api';
-import { TASK_STATUS_LABELS } from './activityFormat';
 import { resolveProjectAlias } from './projectAlias';
 import {
   compareKnownActivityEvents,
@@ -15,6 +14,7 @@ import {
   isKnownOccurrenceTime,
   localDateKey,
 } from './activityModel';
+import { describeHead, describeWorkingTree, shortHash } from './projectFormat';
 
 /**
  * Pure read model for the 0012 Overview (Dashboard).
@@ -24,20 +24,10 @@ import {
  * `getGitHubConnection`). All functions are pure and never mutate their inputs.
  */
 
-/** Fixed UI order of the six real Task statuses (same as the Tasks kanban). */
-export const TASK_STATUS_ORDER: TaskStatus[] = [
-  'BACKLOG',
-  'TODO',
-  'IN_PROGRESS',
-  'REVIEW',
-  'DONE',
-  'CANCELLED',
-];
-
 /** At most this many active + available confirmed Projects with real evidence are shown. */
 export const RECENT_PROJECT_LIMIT = 5;
-/** At most this many “today” Tasks are listed; the counts/distribution still cover all. */
-export const TODAY_TASK_LIMIT = 6;
+/** At most this many unfinished “today” Tasks are listed. */
+export const TODAY_TASK_LIMIT = 3;
 /** At most this many known-occurrence Activity events are shown in the compact summary. */
 export const RECENT_ACTIVITY_LIMIT = 5;
 /** Unknown-occurrence observations are kept separate and capped independently. */
@@ -77,6 +67,22 @@ function maxTimestamp(values: (number | null | undefined)[]): number | null {
 
 export type ProjectEvidenceKind = 'commit' | 'activity' | 'observation';
 
+export interface ProjectWorkspaceSummary {
+  /** Whether the selected available path is a Git worktree or a confirmed non-Git folder. */
+  pathKind: ProjectPath['kind'];
+  /** Real branch label for the selected Git worktree; null for non-Git or no snapshot. */
+  branchLabel: string | null;
+  /** Human-readable coarse working-tree state; null for non-Git or no snapshot. */
+  workingTreeLabel: string | null;
+  workingTreeState: 'clean' | 'changes' | 'conflicted' | 'unknown' | null;
+  /** More detailed porcelain counts, kept for a tooltip rather than repeated in the row. */
+  workingTreeDetail: string | null;
+  /** Observation time of the selected worktree snapshot, if any. */
+  observedAt: number | null;
+  /** Number of available Git worktrees belonging to this Project. */
+  gitWorktreeCount: number;
+}
+
 export interface RecentProjectItem {
   project: Project;
   evidenceKind: ProjectEvidenceKind;
@@ -87,6 +93,8 @@ export interface RecentProjectItem {
   /** Latest known-occurrence Activity event attributed to this Project. */
   activity: ActivityEvent | null;
   availablePathCount: number;
+  /** Branch and working-tree evidence from the selected available worktree. */
+  workspace: ProjectWorkspaceSummary;
 }
 
 export interface RecentProjectsView {
@@ -128,6 +136,72 @@ function latestObservationFromAvailablePaths(project: Project): number | null {
     times.push(path.lastScannedAt, path.lastVerifiedAt, path.snapshot?.observedAt ?? null);
   }
   return maxTimestamp(times);
+}
+
+function chooseWorkspacePath(project: Project): ProjectPath | null {
+  const candidates = project.paths.filter(
+    (path) => path.availability === 'available' && path.kind === 'git' && path.snapshot !== null,
+  );
+  if (candidates.length === 0) return null;
+  candidates.sort((a, b) => {
+    const primary = Number(b.isPrimary) - Number(a.isPrimary);
+    if (primary !== 0) return primary;
+    const observed =
+      (b.snapshot?.observedAt ?? 0) - (a.snapshot?.observedAt ?? 0);
+    if (observed !== 0) return observed;
+    return compareText(a.id, b.id);
+  });
+  return candidates[0];
+}
+
+function buildWorkspaceSummary(project: Project): ProjectWorkspaceSummary {
+  const availablePaths = project.paths.filter((path) => path.availability === 'available');
+  const gitWorktreeCount = availablePaths.filter((path) => path.kind === 'git').length;
+  const path = chooseWorkspacePath(project);
+  if (path === null || path.snapshot === null) {
+    return {
+      pathKind: gitWorktreeCount > 0 ? 'git' : 'nonGit',
+      branchLabel: null,
+      workingTreeLabel: null,
+      workingTreeState: null,
+      workingTreeDetail: null,
+      observedAt: null,
+      gitWorktreeCount,
+    };
+  }
+
+  const { head, workingTree, observedAt } = path.snapshot;
+  let branchLabel = describeHead(head);
+  if (head.kind === 'detached') {
+    branchLabel = `分离 HEAD @ ${shortHash(head.oid)}`;
+  }
+  const conflicted = workingTree.conflicted > 0;
+  const changes =
+    workingTree.staged > 0 || workingTree.modified > 0 || workingTree.untracked > 0;
+  const workingTreeState = conflicted
+    ? 'conflicted'
+    : workingTree.clean
+      ? 'clean'
+      : changes
+        ? 'changes'
+        : 'unknown';
+  const workingTreeLabel =
+    workingTreeState === 'clean'
+      ? '干净'
+      : workingTreeState === 'conflicted'
+        ? '有冲突'
+        : workingTreeState === 'changes'
+          ? '有未提交变更'
+          : '状态待确认';
+  return {
+    pathKind: 'git',
+    branchLabel,
+    workingTreeLabel,
+    workingTreeState,
+    workingTreeDetail: describeWorkingTree(workingTree),
+    observedAt,
+    gitWorktreeCount,
+  };
 }
 
 /**
@@ -176,6 +250,13 @@ export function buildRecentProjects(
   events: ActivityEvent[],
   limit: number = RECENT_PROJECT_LIMIT,
 ): RecentProjectsView {
+  const seenEventIds = new Set<string>();
+  const uniqueEvents: ActivityEvent[] = [];
+  for (const event of events) {
+    if (seenEventIds.has(event.id)) continue;
+    seenEventIds.add(event.id);
+    uniqueEvents.push(event);
+  }
   const candidates: RecentProjectItem[] = [];
   let archivedCount = 0;
   let unavailableCount = 0;
@@ -193,7 +274,7 @@ export function buildRecentProjects(
     }
 
     const commit = latestCommitFromAvailablePaths(project);
-    const activity = latestKnownActivityForProject(projects, project.id, events);
+    const activity = latestKnownActivityForProject(projects, project.id, uniqueEvents);
     const observationAt = latestObservationFromAvailablePaths(project);
 
     let evidenceKind: ProjectEvidenceKind | null = null;
@@ -221,6 +302,7 @@ export function buildRecentProjects(
       commit,
       activity,
       availablePathCount: availablePaths.length,
+      workspace: buildWorkspaceSummary(project),
     });
   }
 
@@ -248,28 +330,25 @@ export function buildRecentProjects(
 }
 
 // ---------------------------------------------------------------------------------------------
-// Today Tasks + status distribution
+// Today Tasks
 // ---------------------------------------------------------------------------------------------
-
-export interface TaskStatusCount {
-  status: TaskStatus;
-  label: string;
-  count: number;
-}
 
 export interface TodayTasksView {
   /** Local calendar date key of `nowMs` (`YYYY-MM-DD`). */
   todayKey: string;
   /** Live (not soft-deleted) Tasks — the only Tasks counted anywhere in this view. */
   liveTotal: number;
+  /** All live Tasks due today or created today, including finished ones. */
   todayTotal: number;
-  /** Deterministically sorted, capped list of today's Tasks. */
+  /** Unfinished live Tasks due today or created today. */
+  openTodayTotal: number;
+  /** Deterministically sorted, capped list of today's unfinished Tasks. */
   todayItems: Task[];
+  /** Further unfinished today Tasks beyond the cap. */
   moreTodayCount: number;
-  /** Status distribution over ALL live Tasks, fixed six-status order. */
-  distribution: TaskStatusCount[];
   hasLiveTasks: boolean;
   hasTodayTasks: boolean;
+  hasOpenTodayTasks: boolean;
 }
 
 function isOpenTask(task: Task): boolean {
@@ -296,24 +375,18 @@ export function matchesTodayTask(task: Task, todayKey: string): boolean {
  * - `todayKey` is the LOCAL calendar date of `nowMs` (`localDateKey`, never UTC).
  * - “今日 Task” = dueDate === todayKey (local calendar date TEXT) OR createdAt falls on
  *   todayKey in local time. A Task matching both is counted once.
- * - The status distribution covers ALL live Tasks, not just today's, and every one of the six
- *   statuses is present with its raw value + Chinese label + real count.
- * - Today's list order: open (not DONE/CANCELLED) first; due today first; priority
- *   URGENT > HIGH > MEDIUM > LOW > unset; createdAt ascending; id ascending (code unit).
- *   Capped at TODAY_TASK_LIMIT.
+ * - The compact Overview list contains only unfinished (not DONE/CANCELLED) today Tasks.
+ *   `todayTotal` still counts finished today Tasks so the visible total is complete and
+ *   `openTodayTotal` is the honest unfinished count. There is no all-Task distribution.
+ * - Today's list order: due today first; priority URGENT > HIGH > MEDIUM > LOW > unset;
+ *   createdAt ascending; id ascending (code unit). Capped at TODAY_TASK_LIMIT (3).
  */
 export function buildTodayTasks(tasks: Task[], nowMs: number): TodayTasksView {
   const todayKey = localDateKey(nowMs);
   const live = tasks.filter((task) => task.deletedAt === null);
-  const distribution: TaskStatusCount[] = TASK_STATUS_ORDER.map((status) => ({
-    status,
-    label: TASK_STATUS_LABELS[status],
-    count: live.filter((task) => task.status === status).length,
-  }));
   const today = live.filter((task) => matchesTodayTask(task, todayKey));
-  today.sort((a, b) => {
-    const open = Number(isOpenTask(b)) - Number(isOpenTask(a));
-    if (open !== 0) return open;
+  const openToday = today.filter(isOpenTask);
+  openToday.sort((a, b) => {
     const due = Number(b.dueDate === todayKey) - Number(a.dueDate === todayKey);
     if (due !== 0) return due;
     const priority = priorityRank(a) - priorityRank(b);
@@ -324,16 +397,17 @@ export function buildTodayTasks(tasks: Task[], nowMs: number): TodayTasksView {
     return compareText(a.id, b.id);
   });
   const cap = Math.max(0, Math.trunc(TODAY_TASK_LIMIT));
-  const todayItems = today.slice(0, cap);
+  const todayItems = openToday.slice(0, cap);
   return {
     todayKey,
     liveTotal: live.length,
     todayTotal: today.length,
+    openTodayTotal: openToday.length,
     todayItems,
-    moreTodayCount: today.length - todayItems.length,
-    distribution,
+    moreTodayCount: openToday.length - todayItems.length,
     hasLiveTasks: live.length > 0,
     hasTodayTasks: today.length > 0,
+    hasOpenTodayTasks: openToday.length > 0,
   };
 }
 
@@ -344,10 +418,18 @@ export function buildTodayTasks(tasks: Task[], nowMs: number): TodayTasksView {
 export interface RecentActivityView {
   known: ActivityEvent[];
   unknown: ActivityEvent[];
+  /** Known-occurrence rows grouped by local occurrence date, newest date first. */
+  days: RecentActivityDay[];
   knownTotal: number;
   unknownTotal: number;
   hiddenKnownCount: number;
   hiddenUnknownCount: number;
+}
+
+export interface RecentActivityDay {
+  /** Local occurrence date (`YYYY-MM-DD`) for every event in this group. */
+  dateKey: string;
+  events: ActivityEvent[];
 }
 
 /**
@@ -387,14 +469,45 @@ export function buildRecentActivity(
     Number.isFinite(limit) ? Math.max(0, Math.trunc(limit)) : 0;
   const knownCap = normalize(knownLimit);
   const unknownCap = normalize(unknownLimit);
+  const shownKnown = known.slice(0, knownCap);
+  const grouped = new Map<string, ActivityEvent[]>();
+  for (const event of shownKnown) {
+    const dateKey = localDateKey(event.occurredAt as number);
+    const bucket = grouped.get(dateKey);
+    if (bucket) bucket.push(event);
+    else grouped.set(dateKey, [event]);
+  }
+  const days: RecentActivityDay[] = [...grouped.keys()]
+    .sort()
+    .reverse()
+    .map((dateKey) => ({ dateKey, events: grouped.get(dateKey) ?? [] }));
   return {
-    known: known.slice(0, knownCap),
+    known: shownKnown,
     unknown: unknown.slice(0, unknownCap),
+    days,
     knownTotal: known.length,
     unknownTotal: unknown.length,
     hiddenKnownCount: known.length - Math.min(known.length, knownCap),
     hiddenUnknownCount: unknown.length - Math.min(unknown.length, unknownCap),
   };
+}
+
+/**
+ * Project attribution shown beside an Activity row. The stored event keeps its original
+ * projectId; this only resolves the display name, including 0014 archived-alias chains.
+ */
+export function resolveActivityProjectLabel(
+  projectId: string | null,
+  projects: readonly Project[],
+): string {
+  if (projectId === null) return '未关联项目';
+  const direct = projects.find((project) => project.id === projectId);
+  if (direct === undefined) return '未知项目';
+  if (direct.mergedIntoProjectId !== null) {
+    const resolved = resolveProjectAlias([...projects], projectId);
+    if (resolved.state === 'resolved') return resolved.root.name;
+  }
+  return direct.status === 'archived' ? `${direct.name}（已归档）` : direct.name;
 }
 
 // ---------------------------------------------------------------------------------------------

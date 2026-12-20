@@ -17,6 +17,7 @@ import {
   buildRecentActivity,
   buildRecentProjects,
   buildTodayTasks,
+  resolveActivityProjectLabel,
   summarizeGitHubConnection,
 } from './overviewModel';
 
@@ -24,14 +25,18 @@ const NOW_MS = new Date(2026, 11, 19, 12, 0, 0, 0).getTime();
 const TODAY_KEY = localDateKey(NOW_MS);
 const HOUR = 3_600_000;
 
-function snapshot(committedAt: number | null, observedAt = NOW_MS - HOUR): GitSnapshot {
+function snapshot(
+  committedAt: number | null,
+  observedAt = NOW_MS - HOUR,
+  subject = 'commit subject',
+): GitSnapshot {
   return {
     head: { kind: 'branch', name: 'main', unborn: false, oid: 'a'.repeat(40) },
     workingTree: { clean: true, staged: 0, modified: 0, untracked: 0, conflicted: 0 },
     recentCommit:
       committedAt === null
         ? null
-        : { hash: 'a'.repeat(40), subject: 'commit subject', committedAt },
+        : { hash: 'a'.repeat(40), subject, committedAt },
     remotes: [],
     observedAt,
   };
@@ -389,11 +394,155 @@ describe('buildRecentProjects - eligibility, evidence and ranking', () => {
   });
 });
 
+describe('buildRecentProjects - branch and workspace evidence', () => {
+  it('selects the available primary Git path and reports real branch, changes and worktree count', () => {
+    const observedAt = NOW_MS - 2 * HOUR;
+    const dirtyPrimary = {
+      ...snapshot(observedAt, observedAt, 'Primary work'),
+      head: { kind: 'branch' as const, name: 'feature/workbench', unborn: false, oid: 'a'.repeat(40) },
+      workingTree: { clean: false, staged: 1, modified: 2, untracked: 1, conflicted: 0 },
+    };
+    const cleanSecondary = {
+      ...snapshot(observedAt - HOUR, observedAt - HOUR, 'Secondary work'),
+      head: { kind: 'branch' as const, name: 'main', unborn: false, oid: 'b'.repeat(40) },
+    };
+    const project = makeProject({
+      id: 'workspace',
+      paths: [
+        makePath({
+          id: 'secondary',
+          isPrimary: false,
+          snapshot: cleanSecondary,
+        }),
+        makePath({
+          id: 'primary',
+          isPrimary: true,
+          snapshot: dirtyPrimary,
+        }),
+      ],
+    });
+
+    const view = buildRecentProjects([project], []);
+    expect(view.items).toHaveLength(1);
+    expect(view.items[0].workspace).toMatchObject({
+      pathKind: 'git',
+      branchLabel: 'feature/workbench',
+      workingTreeState: 'changes',
+      workingTreeLabel: '有未提交变更',
+      workingTreeDetail: '已暂存 1 · 已修改 2 · 未跟踪 1',
+      observedAt,
+      gitWorktreeCount: 2,
+    });
+    expect(view.items[0].availablePathCount).toBe(2);
+  });
+
+  it('distinguishes clean, conflicted, detached, unborn, non-Git and not-yet-observed workspaces', () => {
+    const at = NOW_MS - 3 * HOUR;
+    const make = (
+      id: string,
+      pathOverrides: Partial<ProjectPath>,
+    ) =>
+      makeProject({
+        id,
+        name: id,
+        paths: [makePath({ id: `${id}-path`, ...pathOverrides })],
+      });
+
+    const clean = make('clean', { snapshot: snapshot(at, at) });
+    const conflicted = make('conflicted', {
+      snapshot: {
+        ...snapshot(at, at),
+        workingTree: { clean: false, staged: 0, modified: 0, untracked: 0, conflicted: 2 },
+      },
+    });
+    const detached = make('detached', {
+      snapshot: {
+        ...snapshot(at, at),
+        head: { kind: 'detached', oid: '1234567890abcdef'.repeat(3) },
+      },
+    });
+    const unborn = make('unborn', {
+      snapshot: {
+        ...snapshot(null, at),
+        head: { kind: 'branch', name: 'fresh-branch', unborn: true, oid: null },
+      },
+    });
+    const nonGit = make('non-git', {
+      kind: 'nonGit',
+      snapshot: null,
+      lastVerifiedAt: at,
+    });
+    const notObserved = make('not-observed', {
+      snapshot: null,
+      lastScannedAt: at,
+    });
+    const unavailable = make('unavailable', {
+      availability: 'unavailable',
+      snapshot: snapshot(at, at),
+    });
+
+    const view = buildRecentProjects(
+      [clean, conflicted, detached, unborn, nonGit, notObserved, unavailable],
+      [],
+      10,
+    );
+    const byId = new Map(view.items.map((item) => [item.project.id, item.workspace]));
+    expect(view.items.map((item) => item.project.id)).not.toContain('unavailable');
+    expect(byId.get('clean')).toMatchObject({
+      pathKind: 'git',
+      branchLabel: 'main',
+      workingTreeState: 'clean',
+      workingTreeLabel: '干净',
+      gitWorktreeCount: 1,
+    });
+    expect(byId.get('conflicted')).toMatchObject({
+      workingTreeState: 'conflicted',
+      workingTreeLabel: '有冲突',
+      workingTreeDetail: '冲突 2',
+    });
+    expect(byId.get('detached')?.branchLabel).toBe('分离 HEAD @ 1234567');
+    expect(byId.get('unborn')).toMatchObject({
+      branchLabel: 'fresh-branch（尚无提交）',
+      workingTreeState: 'clean',
+    });
+    expect(byId.get('unborn')?.branchLabel).not.toContain('.');
+    expect(byId.get('non-git')).toMatchObject({
+      pathKind: 'nonGit',
+      branchLabel: null,
+      workingTreeLabel: null,
+      gitWorktreeCount: 0,
+    });
+    expect(byId.get('not-observed')).toMatchObject({
+      pathKind: 'git',
+      branchLabel: null,
+      workingTreeLabel: null,
+      gitWorktreeCount: 1,
+    });
+  });
+
+  it('never uses an unavailable worktree or retained snapshot as current branch evidence', () => {
+    const unavailableOnly = makeProject({
+      id: 'only-unavailable',
+      paths: [
+        makePath({
+          kind: 'git',
+          availability: 'unavailable',
+          snapshot: snapshot(NOW_MS - HOUR, NOW_MS - HOUR),
+          lastScannedAt: NOW_MS - HOUR,
+        }),
+      ],
+    });
+    const item = buildRecentProjects([unavailableOnly], []);
+    expect(item.items).toHaveLength(0);
+    expect(item.unavailableCount).toBe(1);
+  });
+});
+
 function makeNonGitPath(at: number): ProjectPath {
   return makePath({ kind: 'nonGit', snapshot: null, lastVerifiedAt: at });
 }
 
-describe('buildTodayTasks - today rule, soft delete, status distribution, ordering', () => {
+describe('buildTodayTasks - today rule, soft delete, unfinished list, ordering and cap', () => {
   it('defines today as local due date today or created today, counting both conditions once', () => {
     const dueToday = makeTask({ id: 'due-today', dueDate: TODAY_KEY, createdAt: NOW_MS - 40 * HOUR });
     const createdToday = makeTask({ id: 'created-today', createdAt: NOW_MS - HOUR });
@@ -433,7 +582,7 @@ describe('buildTodayTasks - today rule, soft delete, status distribution, orderi
     expect(view.todayKey).toBe('2026-12-19');
   });
 
-  it('excludes logically deleted Tasks from every total, row and distribution count', () => {
+  it('excludes logically deleted Tasks from every total and row', () => {
     const live = makeTask({ id: 'live', status: 'IN_PROGRESS', dueDate: TODAY_KEY });
     const deletedToday = makeTask({
       id: 'deleted-today',
@@ -451,48 +600,31 @@ describe('buildTodayTasks - today rule, soft delete, status distribution, orderi
     const view = buildTodayTasks([live, deletedToday, deletedOther], NOW_MS);
     expect(view.liveTotal).toBe(1);
     expect(view.todayTotal).toBe(1);
+    expect(view.openTodayTotal).toBe(1);
     expect(view.todayItems.map((task) => task.id)).toEqual(['live']);
-    expect(view.distribution.find((entry) => entry.status === 'DONE')?.count).toBe(0);
-    expect(view.distribution.find((entry) => entry.status === 'TODO')?.count).toBe(0);
-    expect(view.distribution.find((entry) => entry.status === 'IN_PROGRESS')?.count).toBe(1);
-    expect(view.distribution.reduce((sum, entry) => sum + entry.count, 0)).toBe(view.liveTotal);
+    expect(view.hasOpenTodayTasks).toBe(true);
   });
 
-  it('reports a real six-status distribution over all live Tasks with raw + Chinese labels', () => {
+  it('lists only unfinished today Tasks, while todayTotal still counts finished ones and no distribution is exposed', () => {
     const old = NOW_MS - 72 * HOUR;
     const tasks = [
-      makeTask({ status: 'BACKLOG', createdAt: NOW_MS - HOUR }),
-      makeTask({ status: 'BACKLOG', createdAt: old }),
-      makeTask({ status: 'TODO', createdAt: NOW_MS - HOUR }),
-      makeTask({ status: 'IN_PROGRESS', dueDate: TODAY_KEY, createdAt: old }),
-      makeTask({ status: 'REVIEW', createdAt: old }),
-      makeTask({ status: 'DONE', completedAt: NOW_MS - 1000, createdAt: old }),
-      makeTask({ status: 'CANCELLED', createdAt: old }),
+      makeTask({ id: 'done-due', status: 'DONE', dueDate: TODAY_KEY, completedAt: NOW_MS - 1000, createdAt: old }),
+      makeTask({ id: 'cancelled-today', status: 'CANCELLED', createdAt: NOW_MS - HOUR }),
+      makeTask({ id: 'open-backlog', status: 'BACKLOG', createdAt: old }),
+      makeTask({ id: 'open-review', status: 'REVIEW', dueDate: TODAY_KEY, createdAt: old }),
+      makeTask({ id: 'open-todo', status: 'TODO', createdAt: NOW_MS - HOUR }),
     ];
     const view = buildTodayTasks(tasks, NOW_MS);
-    expect(view.distribution.map((entry) => entry.status)).toEqual([
-      'BACKLOG',
-      'TODO',
-      'IN_PROGRESS',
-      'REVIEW',
-      'DONE',
-      'CANCELLED',
-    ]);
-    expect(view.distribution.map((entry) => entry.count)).toEqual([2, 1, 1, 1, 1, 1]);
-    expect(view.distribution.map((entry) => entry.label)).toEqual([
-      '待整理',
-      '待办',
-      '进行中',
-      '待评审',
-      '已完成',
-      '已取消',
-    ]);
-    expect(view.liveTotal).toBe(7);
-    // The distribution covers every live Task, while today's list only includes matching ones.
-    expect(view.todayTotal).toBe(3); // two created today + the due-today IN_PROGRESS one
+    expect(view.liveTotal).toBe(5);
+    expect(view.todayTotal).toBe(4);
+    expect(view.openTodayTotal).toBe(2);
+    expect(view.todayItems.map((task) => task.id)).toEqual(['open-review', 'open-todo']);
+    expect(view.hasTodayTasks).toBe(true);
+    expect(view.hasOpenTodayTasks).toBe(true);
+    expect('distribution' in view).toBe(false);
   });
 
-  it('orders today: open before finished, due today first, priority, createdAt, id', () => {
+  it('orders unfinished today Tasks: due today first, priority, createdAt, id, then caps at three', () => {
     const created = NOW_MS - HOUR;
     const tasks = [
       makeTask({ id: 'done-due', status: 'DONE', dueDate: TODAY_KEY, createdAt: created }),
@@ -509,25 +641,37 @@ describe('buildTodayTasks - today rule, soft delete, status distribution, orderi
       'due-urgent',
       'due-high',
       'created-high-early',
-      'created-high-a',
-      'created-high-b',
-      'created-low',
     ]);
-    expect(view.moreTodayCount).toBe(2);
+    expect(view.moreTodayCount).toBe(4);
+    expect(view.openTodayTotal).toBe(7);
     expect(view.todayTotal).toBe(8);
-    expect(TODAY_TASK_LIMIT).toBe(6);
+    expect(TODAY_TASK_LIMIT).toBe(3);
   });
 
-  it('returns empty today state while still reporting the live distribution', () => {
+  it('returns empty today state honestly and reports when all of today is already finished', () => {
     const view = buildTodayTasks([makeTask({ status: 'DONE', createdAt: NOW_MS - 72 * HOUR })], NOW_MS);
     expect(view.hasLiveTasks).toBe(true);
     expect(view.hasTodayTasks).toBe(false);
+    expect(view.hasOpenTodayTasks).toBe(false);
     expect(view.todayItems).toEqual([]);
-    expect(view.distribution.find((entry) => entry.status === 'DONE')?.count).toBe(1);
     const empty = buildTodayTasks([], NOW_MS);
     expect(empty.hasLiveTasks).toBe(false);
     expect(empty.liveTotal).toBe(0);
-    expect(empty.distribution.every((entry) => entry.count === 0)).toBe(true);
+    expect(empty.hasOpenTodayTasks).toBe(false);
+
+    const finishedToday = buildTodayTasks(
+      [
+        makeTask({ id: 'done', status: 'DONE', dueDate: TODAY_KEY, completedAt: NOW_MS - 1000 }),
+        makeTask({ id: 'cancelled', status: 'CANCELLED', createdAt: NOW_MS - HOUR }),
+      ],
+      NOW_MS,
+    );
+    expect(finishedToday.hasLiveTasks).toBe(true);
+    expect(finishedToday.hasTodayTasks).toBe(true);
+    expect(finishedToday.hasOpenTodayTasks).toBe(false);
+    expect(finishedToday.todayTotal).toBe(2);
+    expect(finishedToday.openTodayTotal).toBe(0);
+    expect(finishedToday.todayItems).toEqual([]);
   });
 });
 
@@ -578,6 +722,48 @@ describe('buildRecentActivity - known/unknown split, ordering, dedupe, cap, back
       'older',
     ]);
     expect(view.unknown.map((event) => event.id)).toEqual(['u-new', 'u-a', 'u-b']);
+  });
+
+  it('groups confirmed events by local occurrence date newest first and keeps event-time order inside each day', () => {
+    const dayOne = new Date(2026, 11, 19, 0, 0, 0, 0).getTime();
+    const dayZero = new Date(2026, 11, 18, 0, 0, 0, 0).getTime();
+    const view = buildRecentActivity([
+      makeEvent({ id: 'older-morning', occurredAt: dayZero + 9 * HOUR }),
+      makeEvent({ id: 'today-morning', occurredAt: dayOne + 9 * HOUR }),
+      makeEvent({ id: 'undated', occurredAt: null, collectedAt: NOW_MS }),
+      makeEvent({ id: 'older-afternoon', occurredAt: dayZero + 14 * HOUR }),
+      makeEvent({ id: 'today-evening', occurredAt: dayOne + 20 * HOUR }),
+      makeEvent({ id: 'today-afternoon', occurredAt: dayOne + 14 * HOUR }),
+    ]);
+
+    expect(view.days.map((day) => day.dateKey)).toEqual(['2026-12-19', '2026-12-18']);
+    expect(view.days[0].events.map((event) => event.id)).toEqual([
+      'today-evening',
+      'today-afternoon',
+      'today-morning',
+    ]);
+    expect(view.days[1].events.map((event) => event.id)).toEqual([
+      'older-afternoon',
+      'older-morning',
+    ]);
+    expect(view.days.flatMap((day) => day.events).map((event) => event.id)).toEqual(
+      view.known.map((event) => event.id),
+    );
+    expect(view.days.flatMap((day) => day.events).some((event) => event.id === 'undated')).toBe(false);
+  });
+
+  it('builds date groups only from the capped known list and leaves undated observations out', () => {
+    const known = Array.from({ length: RECENT_ACTIVITY_LIMIT + 1 }, (_, index) =>
+      makeEvent({ id: `day-${index}`, occurredAt: NOW_MS - (index + 1) * 24 * HOUR }),
+    );
+    const view = buildRecentActivity(
+      [...known, makeEvent({ id: 'observed-only', occurredAt: null })],
+      RECENT_ACTIVITY_LIMIT,
+      UNKNOWN_ACTIVITY_LIMIT,
+    );
+    expect(view.days.flatMap((day) => day.events)).toHaveLength(RECENT_ACTIVITY_LIMIT);
+    expect(view.days.flatMap((day) => day.events).some((event) => event.id === 'day-5')).toBe(false);
+    expect(view.unknown.map((event) => event.id)).toEqual(['observed-only']);
   });
 
   it('deduplicates duplicate ids before counting and slicing (first occurrence wins)', () => {
@@ -648,6 +834,7 @@ describe('buildRecentActivity - known/unknown split, ordering, dedupe, cap, back
     const zero = buildRecentActivity(events, 0, 0);
     expect(zero.known).toEqual([]);
     expect(zero.unknown).toEqual([]);
+    expect(zero.days).toEqual([]);
     expect(zero.knownTotal).toBe(1);
     expect(zero.unknownTotal).toBe(1);
     expect(zero.hiddenKnownCount).toBe(1);
@@ -656,6 +843,28 @@ describe('buildRecentActivity - known/unknown split, ordering, dedupe, cap, back
     const empty = buildRecentActivity([]);
     expect(empty.knownTotal).toBe(0);
     expect(empty.unknownTotal).toBe(0);
+    expect(empty.days).toEqual([]);
+  });
+});
+
+describe('resolveActivityProjectLabel - display-only attribution', () => {
+  it('shows real, archived and alias-resolved names without rewriting the event', () => {
+    const keeper = makeProject({ id: 'keeper', name: 'Keeper' });
+    const alias = makeProject({
+      id: 'alias',
+      name: 'Old Alias',
+      status: 'archived',
+      mergedIntoProjectId: 'keeper',
+    });
+    const archived = makeProject({ id: 'archived', name: 'Archived solo', status: 'archived' });
+    const projects = [keeper, alias, archived];
+
+    expect(resolveActivityProjectLabel(null, projects)).toBe('未关联项目');
+    expect(resolveActivityProjectLabel('missing', projects)).toBe('未知项目');
+    expect(resolveActivityProjectLabel('keeper', projects)).toBe('Keeper');
+    expect(resolveActivityProjectLabel('alias', projects)).toBe('Keeper');
+    expect(resolveActivityProjectLabel('archived', projects)).toBe('Archived solo（已归档）');
+    expect(alias.name).toBe('Old Alias');
   });
 });
 
