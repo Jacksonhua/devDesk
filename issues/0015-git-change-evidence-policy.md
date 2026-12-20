@@ -4,9 +4,10 @@ title: Git 分支与工作区变化证据规则
 milestone: M1
 type: HITL
 label: ready-for-human
-status: in_progress
+status: done
 blocked_by: [10]
 started_at: 2026-12-20T03:53:03.860Z
+completed_at: 2026-12-20T04:06:28.683Z
 ---
 
 # 0015 — Git 分支与工作区变化证据规则
