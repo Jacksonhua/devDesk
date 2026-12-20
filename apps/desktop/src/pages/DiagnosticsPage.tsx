@@ -8,6 +8,7 @@ import {
   type PersistenceCheck,
 } from '../api';
 import { Button, StatePanel, StatusBadge } from '../ui';
+import { ThemeToggleButton } from '../ThemeToggleButton';
 import { GitHubConnectionPanel } from './GitHubConnectionPanel';
 import { SourcesPanel } from './SourcesPanel';
 
@@ -121,7 +122,10 @@ export default function DiagnosticsPage({ api = tauriApi }: DiagnosticsPageProps
               <div className={`status-card ${ready ? 'is-ready' : 'is-attention'}`} aria-live="polite">
                 <div className="status-card-head">
                   <span className="eyebrow">FOUNDATION CHECK</span>
-                  <StatusBadge tone={ready ? 'success' : 'attention'}>{ready ? 'READY' : 'ATTENTION'}</StatusBadge>
+                  <div className="status-card-head-actions">
+                    <StatusBadge tone={ready ? 'success' : 'attention'}>{ready ? 'READY' : 'ATTENTION'}</StatusBadge>
+                    <ThemeToggleButton />
+                  </div>
                 </div>
                 <h2>{ready ? '基础链路就绪' : '需要检查'}</h2>
                 <p>

@@ -19,6 +19,7 @@ import {
   type Task,
 } from '../api';
 import { Button, StatePanel } from '../ui';
+import { ThemeToggleButton } from '../ThemeToggleButton';
 import {
   ActivityItem,
   EmptyState,
@@ -433,6 +434,7 @@ export default function OverviewPage({ api = tauriApi }: { api?: DesktopApi }) {
               </>
             ) : null}
           </p>
+          <ThemeToggleButton />
           <Button
             variant="ghost"
             className="ov-refresh"

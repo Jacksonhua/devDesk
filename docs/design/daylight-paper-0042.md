@@ -1,5 +1,7 @@
 # Daylight Paper：可切换的暖色浅色主题（0042）
 
+> 0043 细化：主题切换从侧栏整行导航项移除，改为页面 Header 右上角操作区的 34×34 紧凑图标按钮；Overview、共享 `PageHeader` 页面与 Settings 均已接入，见本文第 2 节与第 5 节。
+
 - 日期：2026-12-20
 - 参考：用户提供的暖米色 / 柔白卡片 / 深蓝灰文字 / 低饱和蓝主交互 / 暖琥珀提醒的 Dashboard 色系。
 - 范围：主题 Token、全局主题切换与持久化、共享 CSS 状态色迁移、Overview 与共用应用壳的浅色适配、测试与真实运行截图。
@@ -33,7 +35,7 @@
   - `readStoredTheme(storage)`：读取 `localStorage['devdesk.theme']`，只有 `'light'` 开启浅色；缺省/未知值回退 `'dark'`。
   - `applyStoredTheme()`：在 `main.tsx` 首屏渲染前把已存主题写入 `document.documentElement.dataset.theme`，避免浅色偏好先闪一帧暗色。
   - `applyTheme(theme)` / `persistTheme(theme)` / `nextTheme(theme)`：切换、应用、持久化；读取/写入 localStorage 都有 try/catch，存储不可用不会阻塞切换。
-- `AppShell.tsx` 在「系统」导航组增加全局按钮：暗色时显示太阳图标 + `浅色模式`（无障碍名称「切换到浅色主题」），浅色时显示月亮图标 + `深色模式`（「切换到深色模式」）。按钮对 Overview 与所有其他页面、窄屏顶部换行导航均可见。
+- `ThemeToggleButton.tsx` 是唯一的紧凑图标按钮：34×34px，只显示目标主题图标（暗色时太阳 /「切换到浅色主题」，浅色时月亮 /「切换到深色模式」），带 `title` 与 `aria-label`，hover/focus 使用共享 token。它出现在 Overview Header 右上角、共享 `PageHeader` 的右上操作区（通过 `ui.tsx` 自动加入）以及 Settings 顶部状态卡右上角操作组；侧栏与顶部换行导航不再有主题切换行。
 - 切换只修改 `data-theme` / `color-scheme`，无需刷新页面；已通过真实 WebView2 的点击、刷新后恢复、再切回暗色验证。
 - 默认仍为 Graphite 暗色，不自动跟随系统偏好；用户的选择在下次启动/刷新后保留。
 
@@ -45,7 +47,7 @@
 - `ui.css`：StatePanel 错误/权限态背景、Modal scrim 与阴影改为 `--ds-danger-bg*` / `--ds-attention-bg` / `--ds-scrim` / `--ds-shadow`。
 - `overview.css`：Attention/错误背景、项目/任务/AI/Activity 分隔线、Activity 时间线轨道、错误表面、任务状态环改为语义 token（`--ds-attention-bg`、`--ds-danger-bg*`、`--ds-border-soft`、`--ds-border-faint`、`--ds-rail`、`--ds-task-progress-border`、`--ds-task-review-border`）。
 - 检查结果：`apps/desktop/src` 下 CSS 的剩余字面量颜色只存在于 `design-tokens.css` 的主题定义；其他组件样式不再写死颜色。
-- 共用应用壳侧栏的 `theme-toggle` 使用与其他导航项相同的 `.nav-link` 外观；窄屏下继续换行，不移出视野。
+- 紧凑 `theme-toggle` 使用 `ui.css` 中的共享图标按钮样式（34×34、8px 圆角、表面色与细边框）；窄屏 Header 操作区自动换行，按钮仍留在内容顶部操作区，不进入或挤压侧栏。
 
 ## 4. 自动测试与构建
 
@@ -62,7 +64,7 @@
 
 - **切换行为**：暗色 → 点击 → `data-theme=light`、`localStorage['devdesk.theme']='light'`、按钮变为「切换到深色主题」；刷新页面后仍为 light；再切回暗色刷新仍为 dark；最终恢复 light 用于 Daylight 截图。
 - **Daylight Overview 宽桌面**（外宽 1440×1200 / WebView 内宽 1424×1161）：`overflowX=false`，画布 `rgb(241,240,232)`、文字 `rgb(28,38,55)`，页面完整无溢出。
-- **Daylight Overview 窄窗口**（外宽 760×2030 / WebView 内宽 744×1991）：`overflowX=false`，单栏顺序与三行 Activity 布局正常，主题切换按钮在顶部导航中可见。
+- **Daylight Overview 窄窗口**（外宽 760×2030 / WebView 内宽 744×1991）：`overflowX=false`，单栏顺序与三行 Activity 布局正常，主题切换图标按钮位于 Header 的更新/刷新操作区。
 - **其他页面回归抽查**：Daylight 下 Projects、Settings、Tasks、Activity 均无大面积残留暗色块；Settings/Tasks/Activity 的大面积暗背景扫描结果为空。
 - **真实数据**：截图时本机有 3 个活跃项目、5 个今日未完成任务、2 条 Needs Attention 提醒、5 条可见 Recent Activity（今天 5 条；另有 94 条更早记录）；GitHub 已连接，AI Coding 仍诚实显示无 Session 数据。没有为截图注入数据。
 
@@ -70,6 +72,7 @@
 
 - [Daylight Overview 宽桌面（1424×1161）](evidence/daylight-overview-desktop.png)
 - [Daylight Overview 窄窗口（744×1991）](evidence/daylight-overview-narrow.png)
+- [Header 右上角紧凑主题按钮真实截图裁剪（2× 放大）](evidence/daylight-theme-toggle-crop.png)
 
 ## 6. 已知边界
 

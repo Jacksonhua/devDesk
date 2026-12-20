@@ -28,6 +28,7 @@ h1 span { color: var(--ink-subtle); }
 .status-card { border: 1px solid var(--hairline); border-radius: 16px; padding: 24px 25px 22px; background: var(--surface-1); box-shadow: inset 0 1px 0 rgba(255,255,255,.035); }
 .status-card.is-attention { border-color: var(--ds-amber-border-strong); }
 .status-card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.status-card-head-actions { display: flex; align-items: center; gap: 8px; }
 .state-badge { display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px; border-radius: 99px; font-family: var(--mono); font-size: 10px; letter-spacing: .05em; background: var(--surface-2); color: var(--ink-muted); }
 .state-badge.attention { color: var(--ds-amber); }
 .state-badge.attention i { background: var(--ds-amber); }
@@ -132,8 +133,6 @@ textarea:focus { border-color: var(--primary); }
 .nav-link svg { flex: none; color: var(--ink-tertiary); }
 .nav-link:hover svg { color: var(--ink-muted); }
 .nav-link.is-active svg { color: var(--primary-hover); }
-.theme-toggle { background: transparent; cursor: pointer; font-family: inherit; text-align: left; }
-.theme-toggle:hover svg { color: var(--ink-muted); }
 .sidebar-footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: auto; border-top: 1px solid var(--hairline); padding: 15px 8px 0; color: var(--ink-tertiary); font-family: var(--mono); font-size: 9px; letter-spacing: .04em; }
 .sidebar-footer .local-mark { gap: 6px; color: var(--ink-subtle); }
 .workspace { min-width: 0; }

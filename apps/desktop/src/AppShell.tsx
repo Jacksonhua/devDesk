@@ -1,15 +1,6 @@
-import { useEffect, useState } from 'react';
-import { Moon, Sun } from 'lucide-react';
 import { NavLink, Outlet } from 'react-router-dom';
 
 import { MODULES, NAV_GROUPS } from './navigation';
-import {
-  applyTheme,
-  nextTheme,
-  persistTheme,
-  readStoredTheme,
-  type AppTheme,
-} from './theme';
 
 export function BrandLockup() {
   return (
@@ -24,14 +15,6 @@ export function BrandLockup() {
 }
 
 export function AppShell() {
-  const [theme, setTheme] = useState<AppTheme>(() => readStoredTheme());
-  const themeActionLabel = theme === 'dark' ? '切换到浅色主题' : '切换到深色主题';
-
-  useEffect(() => {
-    applyTheme(theme);
-    persistTheme(theme);
-  }, [theme]);
-
   return (
     <div className="app-shell">
       <aside className="sidebar">
@@ -58,22 +41,6 @@ export function AppShell() {
                       </NavLink>
                     );
                   })}
-                  {group.label === '系统' && (
-                    <button
-                      type="button"
-                      className="nav-link theme-toggle"
-                      aria-label={themeActionLabel}
-                      title={themeActionLabel}
-                      onClick={() => setTheme((current) => nextTheme(current))}
-                    >
-                      {theme === 'dark' ? (
-                        <Sun size={17} strokeWidth={1.8} aria-hidden="true" />
-                      ) : (
-                        <Moon size={17} strokeWidth={1.8} aria-hidden="true" />
-                      )}
-                      <span>{theme === 'dark' ? '浅色模式' : '深色模式'}</span>
-                    </button>
-                  )}
                 </div>
               </div>
             ))}

@@ -1095,7 +1095,9 @@ describe('GitHub Issue detail', () => {
     const detailPage = document.querySelector<HTMLElement>('.github-issue-detail-page');
     expect(detailPage).not.toBeNull();
     const detail = within(detailPage as HTMLElement);
-    expect(detail.queryAllByRole('button')).toHaveLength(0);
+    expect(
+      detail.queryAllByRole('button').filter((button) => !button.classList.contains('theme-toggle')),
+    ).toHaveLength(0);
     forbiddenMutationControl();
     expect(detail.getByRole('link', { name: '查看所属 GitHub 仓库' }).getAttribute('href')).toBe(
       '/github/42',
