@@ -4,8 +4,9 @@ title: "主题切换：Header 右上角紧凑图标按钮"
 milestone: M1
 type: AFK
 label: ready-for-agent
-status: open
+status: in_progress
 blocked_by: []
+started_at: 2026-12-20T15:49:27.203Z
 ---
 
 # 0043 — 主题切换：Header 右上角紧凑图标按钮
