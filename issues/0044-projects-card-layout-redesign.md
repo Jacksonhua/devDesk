@@ -4,9 +4,10 @@ title: "Projects 卡片布局重构：轻量项目卡片"
 milestone: M1
 type: AFK
 label: ready-for-agent
-status: in_progress
+status: done
 blocked_by: []
 started_at: 2026-12-20T15:58:17.367Z
+completed_at: 2026-12-20T16:21:59.742Z
 ---
 
 # 0044 — Projects 卡片布局重构：轻量项目卡片
