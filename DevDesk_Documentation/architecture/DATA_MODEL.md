@@ -125,13 +125,15 @@ DevDesk 自己维护的个人任务，是唯一由用户管理的工作项。
 
 Git 首次登记时，有限最近窗口内的本地提交可作为明确标记的 Historical Backfill 导入为 `GIT_COMMIT_CREATED`：`occurred_at` 取 committer 时间（不是 author 时间），`collected_at` 取首次导入时间，`time_source` 标明 commit 证据，`is_backfilled=1`；窗口与条数有界。GitHub 只取与事件严格对应的语义时间（如 `created_at`、`merged_at`）作为 `occurred_at`；通用 `updated_at` 不是事件发生时间。仅由轮询快照推断且无对应事件时间的变化，`occurred_at` 保持 NULL。
 
+**Git 分支／工作区变化（0015 已确认，ADR-0022）：** V1 只生产 `GIT_CHECKOUT_CHANGED` 与 `GIT_WORKTREE_CHANGED`（以及既有的 `GIT_COMMIT_CREATED`），不生产 `GIT_BRANCH_CREATED`／`GIT_BRANCH_UPDATED`。两者的 `source_type='GIT'`、`source_id=projectPathId`、`project_id` 为观察时所属 Project；`occurred_at=NULL`、`time_source=NULL`、`collected_at` 为第二次完整观察确认新状态的时间、`is_backfilled=0`。当前检出身份只比较命名分支名或 `detached`（忽略同分支 OID、unborn 与分离 HEAD 的 OID 差异）；工作区只比较 `CONFLICTED`（conflicted>0）、`CLEAN`（clean 且计数全零）、其余 `CHANGES` 的粗类别。`payload_json` 仅含粗状态证据（事件种类、前后身份／类别），不含文件路径、diff、内容、mtime 或命令输出。只比较同一 Project 中同一 ProjectPath 的相邻完整成功观察；首次观察、任何观察链中断后的首次恢复观察只更新持久化的可比较基线，不产生事件。持久化至少需要每 ProjectPath 的可比较基线、有效／失效状态、单调转换序号／generation 与同步确认信息；具体表结构由 0016 以追加 migration 定义，0015 不新增表。每条事件对应一次确认的净转换而非永久状态对，事件、新基线／转换序号及对应 Git 同步批次原子提交；重试与并发陈旧计划不得重复写入。缺失路径／分支不被解释为删除或切换。
+
 事件类型示例：
+
 - `AGENT_SESSION_STARTED`
 - `AGENT_SESSION_UPDATED`
 - `AGENT_SESSION_COMPLETED`
 - `GIT_COMMIT_CREATED`
-- `GIT_BRANCH_CREATED`
-- `GIT_BRANCH_UPDATED`
+- `GIT_CHECKOUT_CHANGED`
 - `GIT_WORKTREE_CHANGED`
 - `GITHUB_PR_OPENED`
 - `GITHUB_PR_UPDATED`

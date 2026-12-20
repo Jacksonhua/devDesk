@@ -54,7 +54,7 @@
 AgentSession 的标准状态仅为来源证据支持的 `ACTIVE`、`COMPLETED`、`FAILED`、`UNKNOWN`，其中 FAILED 必须由来源明确表达，UNKNOWN 不是失败，COMPLETED 非终态；Provider 映射由其脱敏样本和测试固定。每个 AgentSession 最多直接归属一个 Project（可为空），跨项目引用走 TaskLink。工作目录精确命中或唯一归属于已确认 ProjectPath 时可自动关联，多个候选或仅靠共同 Git 仓库推断时只给建议，由用户选一个或不关联。
 
 ### 4.3 Git Service
-通过 Git CLI 读取仓库状态、分支、提交和 Remote。不得执行写入型 Git 命令；优先使用不会刷新可选索引写入的读取方式，任何工具自身缓存副作用都不得改变源码、暂存、引用、分支或远端等用户可观察状态。
+通过 Git CLI 读取仓库状态、分支、提交和 Remote。不得执行写入型 Git 命令；优先使用不会刷新可选索引写入的读取方式，任何工具自身缓存副作用都不得改变源码、暂存、引用、分支或远端等用户可观察状态。分支／工作区变化的候选证据仅为同一 ProjectPath 的相邻完整成功快照之间的归一净差异；不读取 reflog、文件 mtime 或 ref 历史来填充发生时间，见 ADR-0022。
 
 ### 4.4 GitHub Service
 负责授权、只读 API 查询、分页、增量同步和限流处理。V1 仅支持 `github.com` 的单个已连接账号，使用 GitHub App + device flow；App 只安装到用户明确选择的仓库并申请最小只读权限。使用短时 user access token 与 refresh token，Token 只进入操作系统安全凭据库，不进入普通数据库、配置或日志；不以 OAuth App 宽泛 `repo` scope 或手填 PAT 作为默认路径（ADR-0018）。V1 只同步所选仓库的 Repo／PR／Issue；Review 状态／请求与远端 Branch 快照不进入 V1 验收，分支状态来自本地 Git。GitHubRepo 以 GitHub 外部 Repository ID 为稳定身份；SSH／HTTPS 等 URL 规范化只提出候选，仓库改名或转移更新原身份，不生成新对象或关联。
@@ -66,6 +66,8 @@ AgentSession 的标准状态仅为来源证据支持的 `ACTIVE`、`COMPLETED`�
 负责统一事件写入、查询、排序、时间范围聚合和摘要数据准备。不要把 Activity Event 当成所有实体的替代品。ActivityEvent 只记录来源证据能够证明的发生或变化；首次发现只建立实体快照，不生成历史活动。实际发生时间未知时保持未知，不得用 `collected_at` 填充 `occurred_at`；时间范围聚合与界面必须区分“发生”和“检测到”。
 Task 内部事件由 Task Service 产生并在同一数据库事务提交，不由扫描反推；其 `occurred_at` 是 DevDesk 当时直接确认的用户操作时间，`collected_at` 记录 DevDesk 接收／确认时间。Project 合并后历史 ActivityEvent 保留原归因，通过别名从保留者访问。TaskLink V1 只指向身份稳定的 AgentSession／GitHubPullRequest／GitHubIssue 内部对象，不含 Branch；目标不可用时关联保留并标为不可用。
 Git 首次登记可在有限最近窗口内回填历史提交为明确标记的 Historical Backfill：`occurred_at` 取 committer 时间，`collected_at` 取导入时间，窗口与条数有界（ADR-0021）。GitHub 等来源只使用与事件严格对应的语义时间（如 `created_at`、`merged_at`）；通用 `updated_at` 不是事件时间，仅由轮询快照推断且无对应事件时间的差异保持发生时间未知。
+
+Git／Activity 协调器将 ProjectPath 的当前检出归一为命名分支名或 `detached`，将工作区归一为 `CLEAN`／`CHANGES`／`CONFLICTED`。仅与紧邻的完整成功观察比较：命名分支互切或分支 ↔ 分离 HEAD 产生 `GIT_CHECKOUT_CHANGED`；工作区粗类别转换产生 `GIT_WORKTREE_CHANGED`。同分支 OID 变化、分离 HEAD 间 OID 变化、工作区计数／staged 分布变化不产生这些事件；不生产 `GIT_BRANCH_CREATED`／`GIT_BRANCH_UPDATED`。两类事件 `occurred_at` 与 `time_source` 为空，`collected_at` 是确认新状态的时间，`is_backfilled=0`，仅按“检测到”展示。首次观察只建立基线；路径不可用、失败、权限／支持不足、不完整、Source 停用后重启或其他观察链中断都使该 ProjectPath 的基线失效，恢复后的首次完整成功观察只重建基线，不跨缺口推断。检测基线／单调转换序号需持久化；事件与新基线／序号及既有同步批次原子提交，去重以“这一次确认的净转换”为实例而非永久状态对，失败回滚且重试不重复（ADR-0022）。这不是新的 Source、调度器、通知或写 Git 功能。
 
 ### 4.7 Notifications（不属于 V1）
 V1 不实现 Notification Service、通知实体、通知中心、系统推送或规则引擎。Dashboard 只提供被动的 Needs Attention 查询，每项必须带来源、原因和时间。通知作为独立后续项目，重新定义触发者、阈值、持久化与关闭语义后才进入范围。
@@ -132,6 +134,7 @@ Repository 负责持久化和查询，不承担跨模块业务编排。事务边
 
 ### 7.1 状态与鲜度
 
+- Git 分支／工作区观察链中断后，该 ProjectPath 的可比较基线失效；恢复后的首次完整成功观察只重建基线，不把恢复本身或跨缺口的差异计为活动（ADR-0022）。
 - **Source Health** 只取 `AVAILABLE`、`UNAVAILABLE`、`PERMISSION_DENIED`、`UNSUPPORTED`、`ERROR`、`UNKNOWN`。启用／停用是独立配置叠加层，不是健康值；`DETECTED` 只是瞬时检测结果，未安装或暂不可达为 `UNAVAILABLE` 并附原因。限流或请求失败属于 Sync Result，只有健康检查也确认不可访问时才改变 Source Health。
 - **Sync Result** 描述单次运行成功、部分完成或失败及其覆盖范围。
 - **Data Freshness** 取 `UNVERIFIED`、`FRESH`、`STALE`，按“当前时间－最近成功确认时间”与来源声明的 TTL 比较；`STALE` 只是叠加标志，不能替代 `AVAILABLE`。
@@ -192,6 +195,7 @@ devdesk/
 - Project 合并／路径与可用性遵守 ADR-0013、ADR-0014；远程身份关系遵守 ADR-0015；Session 状态遵守 ADR-0016；Task 生命周期与原子事件遵守 ADR-0017。
 - GitHub 授权遵守 ADR-0018；运行状态归属与 Collector／同步协调器事务边界遵守 ADR-0019；Task 截止日期遵守 ADR-0020。
 - Git 历史回填遵守 ADR-0021；其他来源不得无证据照搬。
+- Git 分支／工作区活动遵守 ADR-0022：只来自相邻完整观察的净差异，仅 `GIT_CHECKOUT_CHANGED` 与 `GIT_WORKTREE_CHANGED`，发生时间未知、无历史回填、缺口后重建基线。
 - Notifications 不属于 V1；不得以占位服务、通知表或系统推送暗示已支持。
 - Task 的写入仅作用于 DevDesk 自己的数据库。
 - 不因未来数据库扩展而提前实现多数据库。

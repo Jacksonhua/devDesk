@@ -1,11 +1,11 @@
-# 0015 决策草案：Git 分支与工作区变化如何成为 Activity 证据
+# 0015 已确认产品决定：Git 分支与工作区变化如何成为 Activity 证据
 
-- 状态：**DRAFT，等待用户确认；不是权威决策，不进入实现。**
+- 状态：**已确认（2026-12-20）；权威决策见 [ADR-0022](../../DevDesk_Documentation/adr/0022-git-change-events-from-observed-net-differences.md)。**
 - 任务：[0015 — Git 分支与工作区变化证据规则](../../issues/0015-git-change-evidence-policy.md)
 - 日期：2026-12-20
-- 适用版本：DevDesk V1；确认后写入 PRD／架构／DATA_MODEL／COLLECTOR_SPEC，并形成 ADR-0022。
+- 适用版本：DevDesk V1；用户已确认下列三项取舍，结论已写入 PRD／架构／DATA_MODEL／COLLECTOR_SPEC，并形成 ADR-0022。本文件是供 0016 使用的已确认规则说明；0015 不新增实现。
 
-## 1. 建议结论（待确认）
+## 1. 已确认结论
 
 V1 **只从两次相邻、完整、成功的本地 Git 观察之间的净状态差异**产生两类新活动：
 
@@ -93,12 +93,12 @@ V1 **只从两次相邻、完整、成功的本地 Git 观察之间的净状态�
 - 历史回填分支／工作区事件；Notifications／提醒规则／AI 推断／系统推送；自动 checkout、自动修复或任何写 Git 的动作。
 - 0010 Git commit 回填与 `GIT_COMMIT_CREATED` 的既有规则、0015 之后 0016 的实现设计之外的其他 Activity 生产者。
 
-## 7. 需要用户确认的产品取舍
+## 7. 用户已确认的产品取舍
 
-请确认以下三项（建议全部接受，如不同意请指出）：
+用户于 2026-12-20 确认以下三项：
 
 1. **窄事件集**：V1 新增 `GIT_CHECKOUT_CHANGED`；工作区只记粗类别 `CLEAN / CHANGES / CONFLICTED` 的转换；不生产 `GIT_BRANCH_CREATED/UPDATED`。
 2. **无严格发生时间**：两条新事件均 `occurred_at = NULL`，只显示检测时间；不做分支／工作区的历史回填，初始观察只建立基线。
 3. **保守缺口规则**：任一次观察链中断后第一次恢复只重建基线，不跨缺口报告净差异；同分支 OID 变化和分离 HEAD 间的 OID 变化交给 commit／不产生事件，不冒充 checkout。
 
-确认后：把最终结论写入 PRD／架构／DATA_MODEL／COLLECTOR_SPEC 的相关章节并新增 ADR-0022；如你修改任一项，先更新本草案再落权威文档，然后才关闭 0015 并解锁 0016。
+三项均已接受：最终结论已写入 PRD／架构／DATA_MODEL／COLLECTOR_SPEC，并由 ADR-0022 记录。0015 仅交付产品决策与文档，不编写事件采集实现；实现由 0016 承担。

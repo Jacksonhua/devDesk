@@ -90,6 +90,17 @@ pub trait Collector: Send + Sync {
 - Git commit 首次回填使用 committer 时间，不使用 author 时间；回填必须标记为历史证据。
 - GitHub 只使用与事件严格对应的语义时间（如 `created_at`、`merged_at`）作为 `occurred_at`；通用 `updated_at` 不是事件发生时间。
 - 仅由轮询快照推断、拿不到对应事件时间的变化，`occurred_at` 保持未知，只能按 `collected_at` 标为“检测到”。
+- Git 分支／工作区变化只有快照差异证据：`occurred_at=NULL`、`time_source=NULL`、`collected_at` 为确认时间、`is_backfilled=0`，只能显示“仅检测到”，不进入已确认发生的日期分桶。
+
+### 4.8 Git 分支与工作区变化（0015 已确认）
+
+本节是 0016 的强制采集契约；0015 不实现采集。完整决策见 ADR-0022。
+
+- **范围。** 只从同一 Project 范围内同一 ProjectPath 的相邻、完整、成功的本地 Git 快照归一后比较。`GitSnapshot.head`：`Branch {name,..}` → 命名身份（`name` 是状态值，忽略 `unborn` 和 OID），`Detached` → `detached`（忽略 OID）。命名分支 A→B、命名分支↔分离 HEAD 产生 `GIT_CHECKOUT_CHANGED`。同分支名 OID 变化、分离 HEAD 间 OID 变化不产生 checkout 事件，不冒充新 commit。`GIT_COMMIT_CREATED` 仍只由 0010 提交采集产生。
+- **工作区粗类别。** `conflicted > 0` → `CONFLICTED`；否则 `clean == true` 且 staged／modified／untracked 均为零 → `CLEAN`；否则 `CHANGES`。只有类别转换产生 `GIT_WORKTREE_CHANGED`；计数变化、staged／unstaged 分布变化、同一类别内变化不产生事件。字段自相矛盾或证据不完整按观察链中断处理，不产生事件。
+- **不补造历史。** 首次完整观察（含新确认、移除后重加、归档／停用后恢复）只建立基线，不产生事件；V1 不读取 reflog、文件 mtime、目录时间、提交谱系或 committer 时间给这两类事件做历史回填或作为发生时间。reflog 可选、可过期、可重建且只记录 ref 变化，不能直接证明 checkout／工作区语义时间；缺失扫描不能推导删除、清理或切换。无严格时间时保持未知（ADR-0008）。
+- **中断与恢复。** 对某 ProjectPath，不可用／失联、权限不足、非 Git／不支持、读取失败、超时、截断或输出不完整、Source 停用后重新启用、路径移除后恢复、Project 归档后恢复，或该轮没有真正完成对该路径的观察：作废该路径可比较基线。恢复后的首次完整成功观察只建新基线，不报告跨缺口的前后差异，也不补造中间过程。其他路径不受影响；未变化成功观察只推进确认信息，不产生事件。
+- **身份、去重与原子提交。** 事件 `source_type='GIT'`、`source_id=projectPathId`、`project_id` 为观察时 Project；同一 Project 的 linked worktree 独立，共享根按各 Project 分别归因。标题只陈述粗状态转换，不推断用户动作；payload 只含转换种类与前后粗状态，不含绝对路径、文件名、diff、内容或原始命令输出。持久化每路径基线、有效性和单调转换序号／generation；去重实例是这次确认的净转换而非永久状态对。事件、新基线／序号、同步记录与覆盖必须原子提交；注入失败回滚，陈旧 generation 不写，重试恰好一次。复用 Git Source 既有只读成功观察入口，不新增 Source／调度／网络／通知或写 Git 命令，不改变 Source Health／Sync／Coverage／Freshness 规则。
 
 ## 5. 调度策略（初始建议）
 
@@ -154,3 +165,5 @@ pub trait Collector: Send + Sync {
 - 时间与 TTL 边界测试：UNVERIFIED、FRESH、STALE；未变化成功确认重置计时；同步失败本身不立即变更鲜度。
 - Source Health 与启用配置分离：DISABLED 不写入健康枚举；DETECTED 不持久化；未安装／暂不可达为 UNAVAILABLE + 原因；限流／请求失败归 Sync Result，只有健康检查确认不可访问才改变健康。
 - 历史回填边界：仅有界导入 Git commit 历史，committer 时间作 occurred_at、导入时间作 collected_at、显式历史标记；不把 GitHub updated_at 当事件发生时间合格证。
+- Git 分支／工作区证据：命名分支互切与分支↔分离 HEAD 才产生 checkout 变化；同分支 OID 变化／分离 HEAD 间 OID 变化不产生；工作区只有 `CLEAN`／`CHANGES`／`CONFLICTED` 类别转换产生事件，计数抖动不产生；所有事件 occurred_at 未知，只按检测显示。
+- Git 变化基线：首次只建基线；未变化不产生事件；观察链缺失／失败／不支持／停用重启后该路径基线失效，恢复首次只重建基线；同 Project+Path 去重按确认的净转换实例，不永久绑定状态对；事件、基线／转换序号及同步批次任一步失败整体回滚、重试不重复；共享根、linked worktree 与路径移除按 ProjectPath 独立处理；不得声称分支删除、用户动作或文件级变化。

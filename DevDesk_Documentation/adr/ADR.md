@@ -25,3 +25,4 @@
 | [ADR-0019](0019-source-instance-and-sync-ownership.md) | 运行状态归属唯一 Source 实例，Collector 不拥有持久化 | Accepted |
 | [ADR-0020](0020-task-due-date-is-calendar-date.md) | Task 截止日期是本机日历日期，不是时间戳 | Accepted |
 | [ADR-0021](0021-git-history-backfill-uses-committer-time.md) | 首次登记 Git 仓库时有限回填提交历史，使用 committer 时间 | Accepted |
+| [ADR-0022](0022-git-change-events-from-observed-net-differences.md) | Git 分支／工作区变化只从相邻完整观察的净差异进入 Activity，发生时间未知 | Accepted |

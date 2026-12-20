@@ -36,6 +36,7 @@
 | [docs/design/github-issue-sync-0029.md](docs/design/github-issue-sync-0029.md) | 0029 GitHubIssue 只读分页同步、PR 过滤、复合身份、部分覆盖与 Issue 列表／详情 |
 | [docs/design/github-semantic-activity-0030.md](docs/design/github-semantic-activity-0030.md) | 0030 GitHub PR／Issue 语义时间活动：基线、事件推导、仅检测到与原子提交 |
 | [docs/design/project-merge-split-0014.md](docs/design/project-merge-split-0014.md) | 0014 Project 非破坏性合并／拆分、归档别名、关联去重与历史归因保留 |
+| [docs/design/git-change-evidence-policy-0015.md](docs/design/git-change-evidence-policy-0015.md) | 0015 Git 分支／工作区变化的产品证据决定：事件范围、时间未知、粗类别与缺口／去重规则 |
 | [adr/ADR.md](DevDesk_Documentation/adr/ADR.md) | 重要架构决策记录索引；各编号文件为正文 |
 | [GLOSSARY.md](GLOSSARY.md) | 已确认的 DevDesk 领域术语；只定义概念，不记录实现 |
 
@@ -106,6 +107,8 @@ pnpm --dir apps/desktop install --frozen-lockfile
 36. V1 不做自动保留期清理，不提供 Project／Task／ActivityEvent 的物理删除或清空历史入口；归档、逻辑删除、未验证目标均保留数据，ActivityEvent 追加。未来保留期或彻底删除须另行决策并覆盖 WAL、备份、同步记录与关联数据；存储诊断只报告体积异常。
 37. V1 只提供 Source 启用／停用和手动刷新；刷新周期与鲜度 TTL 使用按来源声明的内部固定默认值，Settings 不暴露可编辑的频率／TTL。待默认值经真实测量校准且两者关系有规则后再开放高级配置。
 38. V1 Needs Attention 只包含两类确定规则：①已启用 Source 的权限拒绝／不支持／错误／不可用、同步部分完成或数据超过 TTL；②未逻辑删除且非 DONE／CANCELLED 的 Task 已超过本机 `due_date`。每项显示来源、原因、时间；停用 Source 不出现；不做 AI 推断、PR 评分、积压预测、临近截止提醒或任意逾期通知。
+
+39. Git 分支／工作区活动只来自同一 ProjectPath 相邻完整成功观察的净差异：V1 仅 `GIT_CHECKOUT_CHANGED`（命名分支互切或分支↔分离 HEAD）与 `GIT_WORKTREE_CHANGED`（`CLEAN`／`CHANGES`／`CONFLICTED` 粗类别转换）；`occurred_at` 未知，只显示检测时间，不生产 `GIT_BRANCH_CREATED`／`GIT_BRANCH_UPDATED`、不做历史回填；首次只建基线，观察链中断后恢复只重建基线；事件与基线／转换序号原子提交（[ADR-0022](DevDesk_Documentation/adr/0022-git-change-events-from-observed-net-differences.md)）。
 
 ## 3. 文档维护规则
 
