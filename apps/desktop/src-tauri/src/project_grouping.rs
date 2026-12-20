@@ -18,6 +18,7 @@ use sqlx::Row;
 
 use crate::database::Database;
 use crate::domain::{Project, ProjectError, ProjectStatus};
+use crate::git_change_repository::invalidate_project_in;
 use crate::projects;
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -394,6 +395,12 @@ async fn merge_in_transaction(
     .execute(&mut *connection)
     .await?;
 
+    // Merge changes Project attribution/eligibility for the keeper and the archived alias.
+    // Every baseline under either Project is void; the first later complete observation
+    // only re-establishes a baseline (no diff across the transformation).
+    invalidate_project_in(connection, source_id, now).await?;
+    invalidate_project_in(connection, keeper_id, now).await?;
+
     Ok(counts)
 }
 
@@ -652,6 +659,11 @@ async fn split_in_transaction(
             .execute(&mut *connection)
             .await?;
     }
+
+    // Split moves ProjectPath rows to another Project (and may reactivate an alias).
+    // Baselines under both Projects are void; first later complete observation rebaselines.
+    invalidate_project_in(connection, source_id, now).await?;
+    invalidate_project_in(connection, target_id, now).await?;
 
     Ok(counts)
 }

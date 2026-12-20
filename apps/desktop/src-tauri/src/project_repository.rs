@@ -10,6 +10,7 @@ use crate::domain::{
     ProjectPathKind, ProjectRepo, ProjectStatus, RecentCommit, RemoteLocatorKind,
     WorkingTreeStatus,
 };
+use crate::git_change_repository::{invalidate_baseline_in, invalidate_project_in};
 
 pub struct NewProjectInput<'a> {
     pub name: &'a str,
@@ -426,6 +427,13 @@ impl<'a> ProjectRepository<'a> {
             if let Some(snapshot) = snapshot {
                 upsert_snapshot(&mut transaction, &path_id, snapshot).await?;
             }
+            if was_removed || input.kind == ProjectPathKind::Git {
+                // A revived association, or an explicit re-confirmation that refreshes the
+                // snapshot outside the refresh batch, is a new observation-chain boundary:
+                // its first later complete refresh only establishes a comparable baseline.
+                invalidate_baseline_in(&mut transaction, input.project_id, &path_id, input.now)
+                    .await?;
+            }
             touch_project(&mut transaction, input.project_id, input.now).await?;
             AddProjectPathResult {
                 path_id,
@@ -517,6 +525,7 @@ impl<'a> ProjectRepository<'a> {
             .bind(path_id)
             .execute(&mut *transaction)
             .await?;
+        invalidate_baseline_in(&mut transaction, project_id, path_id, now).await?;
         if was_primary != 0 {
             sqlx::query(
                 "UPDATE project_paths SET is_primary = 1 WHERE id = ( \
@@ -587,6 +596,10 @@ impl<'a> ProjectRepository<'a> {
                 .bind(project_id)
                 .execute(&mut *transaction)
                 .await?;
+            // Archive/restore is an observation-chain boundary for every path of this
+            // Project: a restored Project must re-establish its baselines, never diff
+            // across the archived period.
+            invalidate_project_in(&mut transaction, project_id, now).await?;
         }
         transaction.commit().await?;
         Ok(SetProjectArchivedOutcome::Completed)

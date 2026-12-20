@@ -19,6 +19,11 @@ use tokio::process::Command;
 use crate::database::Database;
 use crate::domain::{ProjectError, ProjectPathKind, ScanResult};
 use crate::git::canonical_fs_path;
+use crate::git_change::{plan_change, GitChangeObservation};
+use crate::git_change_repository::{
+    invalidate_all_baselines, invalidate_all_in, invalidate_baseline_in, ApplyGitChangePlanOutcome,
+    GitChangeRepository, PlannedGitChange,
+};
 use crate::git_commit_history::collect_commit_history;
 use crate::git_commit_repository::{
     ApplyGitCommitPlanOutcome, GitCommitRepository, PlannedGitPathCommit,
@@ -234,6 +239,9 @@ pub struct GitPathRefreshRecord {
     pub issue: Option<crate::domain::PathIssue>,
     /// HEAD captured by the validated snapshot (`None` = unborn or failed validation).
     pub observed_head_oid: Option<String>,
+    /// Coarse checkout/worktree evidence from the same validated snapshot. `None` on a
+    /// failed validation or when the working-tree evidence is inconsistent/incomplete.
+    pub change_observation: Option<GitChangeObservation>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -681,14 +689,31 @@ pub async fn refresh_source(
 
 async fn refresh_git_source(database: &Database, now: i64) -> Result<(), ProjectError> {
     let projects = ProjectRepository::new(database.pool());
-    let project_list = projects.list_projects().await?;
+    let project_list = match projects.list_projects().await {
+        Ok(projects) => projects,
+        Err(error) => {
+            // No path completed a comparable observation in this batch. Persist the
+            // invalidation first (fail closed); a later retry only re-establishes baselines.
+            invalidate_all_baselines(database.pool(), now).await?;
+            return Err(error.into());
+        }
+    };
     let mut records = Vec::new();
     for project in project_list {
         for path in &project.paths {
             if path.kind != ProjectPathKind::Git {
                 continue;
             }
-            let outcome = crate::projects::validate_confirmed_path(&projects, path, now).await?;
+            let outcome = match crate::projects::validate_confirmed_path(&projects, path, now).await
+            {
+                Ok(outcome) => outcome,
+                Err(error) => {
+                    // Validation aborted before the batch could record this refresh. No
+                    // path's comparable baseline may survive an incomplete refresh.
+                    invalidate_all_baselines(database.pool(), now).await?;
+                    return Err(error);
+                }
+            };
             records.push(GitPathRefreshRecord {
                 project_id: project.id.clone(),
                 project_name: project.name.clone(),
@@ -697,6 +722,7 @@ async fn refresh_git_source(database: &Database, now: i64) -> Result<(), Project
                 success: outcome.success,
                 issue: outcome.issue,
                 observed_head_oid: outcome.observed_head_oid,
+                change_observation: outcome.change_observation,
             });
         }
     }
@@ -713,6 +739,12 @@ async fn record_unavailable_sync(
     now: i64,
 ) -> Result<(), ProjectError> {
     let repository = SourceRepository::new(database.pool());
+    if matches!(row.source_type, SourceType::Git) {
+        // Persist the invalidation before any fallible coverage query: a failed Git health
+        // check already proves no path completed observation. The main transaction below
+        // repeats the idempotent invalidation atomically with the failed SyncRecord.
+        invalidate_all_baselines(database.pool(), now).await?;
+    }
     let synthetic_reason = reason
         .cloned()
         .unwrap_or_else(|| SourceReason::new("source-unavailable", "本次刷新未能确认来源可用。"));
@@ -751,7 +783,37 @@ async fn record_unavailable_sync(
         error: Some(synthetic_reason),
         coverage,
     };
-    repository.insert_sync(&sync).await?;
+    let mut transaction = database.pool().begin_with("BEGIN IMMEDIATE").await?;
+    if matches!(row.source_type, SourceType::Git) {
+        // A failed Source health check means no Git path truly completed observation.
+        // The baseline invalidation commits atomically with the failed SyncRecord.
+        invalidate_all_in(&mut transaction, now).await?;
+    }
+    insert_sync_in(&mut transaction, &sync).await?;
+    transaction.commit().await?;
+    Ok(())
+}
+
+/// Commits the invalidation of every flagged record's comparable baseline in its own
+/// short transaction. Errors are propagated so a caller never continues comparing a
+/// baseline it failed to void.
+async fn persist_chain_break_invalidations(
+    database: &Database,
+    records: &[GitPathRefreshRecord],
+    broken: &[bool],
+    now: i64,
+) -> Result<(), ProjectError> {
+    if !broken.iter().any(|value| *value) {
+        return Ok(());
+    }
+    let mut invalidated = database.pool().begin_with("BEGIN IMMEDIATE").await?;
+    for (index, record) in records.iter().enumerate() {
+        if broken[index] {
+            invalidate_baseline_in(&mut invalidated, &record.project_id, &record.path_id, now)
+                .await?;
+        }
+    }
+    invalidated.commit().await?;
     Ok(())
 }
 
@@ -779,14 +841,67 @@ pub async fn record_git_path_refresh(
     }
 
     let commit_repository = GitCommitRepository::new(database.pool());
+    let change_repository = GitChangeRepository::new(database.pool());
     let mut planned: Vec<Option<PlannedGitPathCommit>> = (0..records.len()).map(|_| None).collect();
+    let mut planned_changes: Vec<Option<PlannedGitChange>> =
+        (0..records.len()).map(|_| None).collect();
     let mut collection_failures: Vec<Option<SourceReason>> =
         (0..records.len()).map(|_| None).collect();
+    let mut chain_break: Vec<bool> = vec![false; records.len()];
+
+    // First classify everything already known to be broken from the validated records.
     for (index, record) in records.iter().enumerate() {
         if !record.success {
+            chain_break[index] = true;
+        } else if record.change_observation.is_none() {
+            // Inconsistent/incomplete working-tree evidence is not a transition. It is a
+            // broken observation chain for this path, so the comparable baseline is void.
+            chain_break[index] = true;
+            collection_failures[index] = Some(SourceReason::new(
+                "git-change-evidence-incomplete",
+                "本次 Git 工作区观察证据不完整或不一致，已作废该路径的可比较基线。",
+            ));
+        }
+    }
+    // Persist all already-known chain-break invalidations BEFORE any fallible planning read
+    // (baseline/cursor queries). A read error on another path must never skip them.
+    persist_chain_break_invalidations(database, records, &chain_break, now).await?;
+
+    for (index, record) in records.iter().enumerate() {
+        if chain_break[index] {
             continue;
         }
-        let cursor = commit_repository.get_cursor(&record.path_id).await?;
+        let Some(observation) = record.change_observation.as_ref() else {
+            continue;
+        };
+        let baseline = match change_repository
+            .get_baseline(&record.project_id, &record.path_id)
+            .await
+        {
+            Ok(baseline) => baseline,
+            Err(error) => {
+                // Planning aborted: this refresh did not complete observation for any path
+                // in the batch. Void every batch baseline before returning the read error.
+                let all_broken = vec![true; records.len()];
+                persist_chain_break_invalidations(database, records, &all_broken, now).await?;
+                return Err(error.into());
+            }
+        };
+        let expected_change_generation = baseline.as_ref().map(|row| row.generation);
+        let change_plan = plan_change(
+            baseline.as_ref(),
+            observation,
+            &record.project_id,
+            &record.path_id,
+        );
+        let cursor = match commit_repository.get_cursor(&record.path_id).await {
+            Ok(cursor) => cursor,
+            Err(error) => {
+                let all_broken = vec![true; records.len()];
+                persist_chain_break_invalidations(database, records, &all_broken, now).await?;
+                return Err(error.into());
+            }
+        };
         let expected_generation = cursor.as_ref().map(|state| state.generation);
         match collect_commit_history(
             Path::new(&record.root_path),
@@ -803,12 +918,31 @@ pub async fn record_git_path_refresh(
                     expected_generation,
                     plan,
                 });
+                planned_changes[index] = Some(PlannedGitChange {
+                    project_id: record.project_id.clone(),
+                    project_path_id: record.path_id.clone(),
+                    expected_generation: expected_change_generation,
+                    observation: observation.clone(),
+                    plan: change_plan,
+                });
             }
             Err(error) => {
+                // Commit-history collection is part of this path's observation. A failure
+                // breaks its comparable chain: no checkout/worktree event across the gap.
+                chain_break[index] = true;
                 collection_failures[index] = Some(reason_from_project_error(&error));
             }
         }
     }
+
+    // Persist chain-break invalidations in their own short transaction before the main
+    // batch. If the main batch later rolls back (for example an event insert fails), these
+    // baselines must stay invalid; a retry then only re-establishes them instead of
+    // comparing across the broken observation. Success paths are untouched here: after a
+    // main-batch rollback their old baseline must still produce the same net transition once.
+    // Collection failures discovered during planning are persisted the same way before the
+    // main sync batch. Already-persisted invalidations are idempotent no-ops here.
+    persist_chain_break_invalidations(database, records, &chain_break, now).await?;
 
     let mut transaction = database.pool().begin_with("BEGIN IMMEDIATE").await?;
     let mut coverage = Vec::with_capacity(records.len());
@@ -825,41 +959,87 @@ pub async fn record_git_path_refresh(
             });
             continue;
         }
-        let failure_reason = collection_failures[index].clone().or_else(|| {
-            Some(SourceReason::new(
-                "git-commit-history-unavailable",
-                "未能读取此 ProjectPath 的 Git 提交历史。",
-            ))
-        });
-        let Some(commit_plan) = planned[index].as_ref() else {
+        if chain_break[index] {
+            let failure_reason = collection_failures[index].clone().unwrap_or_else(|| {
+                SourceReason::new(
+                    "git-observation-incomplete",
+                    "本次 Git 观察未完整完成，已作废该路径的可比较基线。",
+                )
+            });
             coverage.push(NewCoverage {
                 scope_key,
                 scope_label,
                 refreshed: false,
                 confirmed_at: None,
-                reason: failure_reason,
+                reason: Some(failure_reason),
             });
             continue;
-        };
-        match GitCommitRepository::apply_plan_in(&mut transaction, commit_plan, now).await? {
-            ApplyGitCommitPlanOutcome::Applied => coverage.push(NewCoverage {
-                scope_key,
-                scope_label,
-                refreshed: true,
-                confirmed_at: Some(now),
-                reason: None,
-            }),
-            ApplyGitCommitPlanOutcome::StaleCursor => coverage.push(NewCoverage {
+        }
+        let (Some(commit_plan), Some(change_plan)) =
+            (planned[index].as_ref(), planned_changes[index].as_ref())
+        else {
+            coverage.push(NewCoverage {
                 scope_key,
                 scope_label,
                 refreshed: false,
                 confirmed_at: None,
                 reason: Some(SourceReason::new(
-                    "git-history-conflict",
-                    "Git 提交历史在本次读取期间已由另一次刷新更新，请重试。",
+                    "git-commit-history-unavailable",
+                    "未能读取此 ProjectPath 的 Git 提交历史。",
                 )),
-            }),
+            });
+            continue;
+        };
+
+        // Both optimistic-concurrency units are checked before any write: a stale plan
+        // must not insert commit events or checkout/worktree events. A stale plan is just
+        // reported as unrefreshed; the current baseline is left for a fresh retry.
+        let current_cursor_generation =
+            GitCommitRepository::current_generation_in(&mut transaction, &record.path_id).await?;
+        let current_change_generation = GitChangeRepository::current_generation_in(
+            &mut transaction,
+            &record.project_id,
+            &record.path_id,
+        )
+        .await?;
+        if current_cursor_generation != commit_plan.expected_generation
+            || current_change_generation != change_plan.expected_generation
+        {
+            coverage.push(NewCoverage {
+                scope_key,
+                scope_label,
+                refreshed: false,
+                confirmed_at: None,
+                reason: Some(SourceReason::new(
+                    "git-refresh-conflict",
+                    "Git 观察在本次读取期间已由另一次刷新更新，请重试。",
+                )),
+            });
+            continue;
         }
+        if GitCommitRepository::apply_plan_in(&mut transaction, commit_plan, now).await?
+            == ApplyGitCommitPlanOutcome::StaleCursor
+        {
+            return Err(ProjectError::new(
+                "git-refresh-conflict",
+                "Git 观察发生并发冲突，请重试。",
+            ));
+        }
+        if GitChangeRepository::apply_plan_in(&mut transaction, change_plan, now).await?
+            == ApplyGitChangePlanOutcome::StaleBaseline
+        {
+            return Err(ProjectError::new(
+                "git-refresh-conflict",
+                "Git 观察发生并发冲突，请重试。",
+            ));
+        }
+        coverage.push(NewCoverage {
+            scope_key,
+            scope_label,
+            refreshed: true,
+            confirmed_at: Some(now),
+            reason: None,
+        });
     }
 
     let refreshed_count = coverage.iter().filter(|entry| entry.refreshed).count();

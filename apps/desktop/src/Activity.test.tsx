@@ -1598,3 +1598,93 @@ describe('Activity timeline page', () => {
     );
   });
 });
+
+describe('Git checkout / worktree detected-only activity', () => {
+  it('shows both coarse transitions only in the unknown-occurrence section with detection time and no invented occurred time', async () => {
+    const collectedAt = at(2026, 11, 16, 9, 30);
+    const checkout = makeEvent({
+      id: 'git-checkout',
+      projectId: 'project-a',
+      sourceType: 'GIT',
+      sourceId: 'path-1',
+      eventType: 'GIT_CHECKOUT_CHANGED',
+      title: '当前检出变化',
+      payloadJson:
+        '{"kind":"checkout","from":{"kind":"branch","name":"main"},"to":{"kind":"branch","name":"feature/x"}}',
+      occurredAt: null,
+      collectedAt,
+      timeSource: null,
+      isBackfilled: false,
+      dedupeKey: 'git_change:project-a:path-1:1:GIT_CHECKOUT_CHANGED',
+    });
+    const worktree = makeEvent({
+      id: 'git-worktree',
+      projectId: 'project-a',
+      sourceType: 'GIT',
+      sourceId: 'path-1',
+      eventType: 'GIT_WORKTREE_CHANGED',
+      title: '工作区变化',
+      payloadJson: '{"kind":"worktree","from":"CLEAN","to":"CHANGES"}',
+      occurredAt: null,
+      collectedAt: collectedAt + 1000,
+      timeSource: null,
+      isBackfilled: false,
+      dedupeKey: 'git_change:project-a:path-1:1:GIT_WORKTREE_CHANGED',
+    });
+    const knownToday = makeEvent({
+      id: 'known-task',
+      title: 'Known task today',
+      occurredAt: at(2026, 11, 16, 8, 0),
+      collectedAt: at(2026, 11, 16, 8, 0),
+    });
+    const api = makeApi({
+      listActivityEvents: vi.fn().mockResolvedValue([knownToday, worktree, checkout]),
+      listProjects: vi.fn().mockResolvedValue([makeProject()]),
+    });
+    renderPage(api);
+    const timeline = await screen.findByRole('region', { name: 'Activity 时间线' });
+
+    const dateSections = Array.from(
+      timeline.querySelectorAll<HTMLElement>('section.activity-day[data-date]'),
+    );
+    expect(dateSections).toHaveLength(1);
+    expect(idsIn(dateSections[0])).toEqual(['known-task']);
+
+    const unknownSection = timeline.querySelector<HTMLElement>('section.activity-unknown');
+    if (!unknownSection) throw new Error('unknown section missing');
+    expect(idsIn(unknownSection)).toEqual(['git-worktree', 'git-checkout']);
+
+    const checkoutCard = cardIn(timeline, 'git-checkout');
+    expect(within(checkoutCard).getByRole('heading', { level: 3, name: '当前检出变化' })).toBeTruthy();
+    expect(checkoutCard.textContent).toContain('main → feature/x');
+    expect(checkoutCard.textContent).toContain('发生时间未知 · 仅检测到');
+    expect(checkoutCard.textContent).toContain('Git');
+    expect(checkoutCard.textContent).toContain('Alpha Project');
+    expect(checkoutCard.textContent).not.toContain('历史回填');
+    expect(checkoutCard.getAttribute('aria-label')).toContain('发生时间未知，仅检测到');
+    const occurredField = checkoutCard.querySelector('[data-time-field="occurred"]');
+    expect(occurredField?.textContent).toContain('发生时间未知');
+    expect(occurredField?.querySelector('time')).toBeNull();
+    const collectedField = checkoutCard.querySelector('[data-time-field="collected"]');
+    expect(collectedField?.textContent).toContain('检测到');
+    expect(collectedField?.querySelector('time')?.getAttribute('dateTime')).toBe(
+      new Date(collectedAt).toISOString(),
+    );
+
+    const worktreeCard = cardIn(timeline, 'git-worktree');
+    expect(within(worktreeCard).getByRole('heading', { level: 3, name: '工作区变化' })).toBeTruthy();
+    expect(worktreeCard.textContent).toContain('干净 → 有未提交变更');
+    expect(worktreeCard.querySelector('[data-time-field="occurred"] time')).toBeNull();
+    expect(worktreeCard.textContent).not.toContain('已确认发生');
+
+    // Even when another range is selected the unknown observations stay outside date buckets.
+    fireEvent.click(screen.getByRole('button', { name: '昨天' }));
+    expect(
+      within(timeline).getByRole('heading', { level: 2, name: '发生时间未知 · 仅检测到' }),
+    ).toBeTruthy();
+    expect(
+      timeline.querySelectorAll('section.activity-day[data-date] article[data-event-id]'),
+    ).toHaveLength(0);
+    expect(idsIn(timeline)).toEqual(['git-worktree', 'git-checkout']);
+  });
+});

@@ -7,7 +7,7 @@ use std::process::{Command, Output};
 
 use devdesk_lib::activity::list_visible_activity_events;
 use devdesk_lib::database::{database_file, initialize_database, Database};
-use devdesk_lib::domain::HealthState;
+use devdesk_lib::domain::{ActivityEvent, HealthState};
 use devdesk_lib::git_commit_history::{
     GIT_HISTORY_BACKFILL_MAX_COMMITS, GIT_HISTORY_BACKFILL_WINDOW_DAYS,
     GIT_HISTORY_BACKFILL_WINDOW_MS,
@@ -1069,6 +1069,10 @@ async fn per_path_commit_collection_failure_is_unrefreshed_coverage_while_anothe
             success: true,
             issue: None,
             observed_head_oid: Some(good_oid.clone()),
+            change_observation: Some(devdesk_lib::git_change::GitChangeObservation {
+                checkout: devdesk_lib::git_change::CheckoutIdentity::branch("main"),
+                worktree: devdesk_lib::git_change::WorktreeClass::Clean,
+            }),
         },
         GitPathRefreshRecord {
             project_id: broken_project.id.clone(),
@@ -1078,6 +1082,10 @@ async fn per_path_commit_collection_failure_is_unrefreshed_coverage_while_anothe
             success: true,
             issue: None,
             observed_head_oid: Some(broken_oid.clone()),
+            change_observation: Some(devdesk_lib::git_change::GitChangeObservation {
+                checkout: devdesk_lib::git_change::CheckoutIdentity::branch("main"),
+                worktree: devdesk_lib::git_change::WorktreeClass::Clean,
+            }),
         },
     ];
     devdesk_lib::sources::record_git_path_refresh(&database, &records, NOW)
@@ -1454,15 +1462,15 @@ async fn schema_adds_only_two_history_tables_with_oid_checks_and_restrict_foreig
     let health = devdesk_lib::application::inspect_health(&database)
         .await
         .unwrap();
-    assert_eq!(health.migration_version, 13);
-    assert_eq!(health.migrations.len(), 13);
+    assert_eq!(health.migration_version, 14);
+    assert_eq!(health.migrations.len(), 14);
     assert_eq!(
         health
             .migrations
             .iter()
             .map(|migration| migration.version)
             .collect::<Vec<_>>(),
-        vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
+        vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
     );
     assert!(health.migrations.iter().all(|migration| migration.success));
 
@@ -1487,6 +1495,7 @@ async fn schema_adds_only_two_history_tables_with_oid_checks_and_restrict_foreig
             "github_repos",
             "github_sync_repositories",
             "persistence_checks",
+            "project_path_git_change_baselines",
             "project_path_git_commit_baseline_anchors",
             "project_path_git_commit_cursors",
             "project_path_git_snapshots",
@@ -1789,15 +1798,15 @@ async fn version_10_database_upgrades_to_13_and_preserves_legacy_activity_source
         .await
         .unwrap();
     assert_eq!(health.state, HealthState::Ready);
-    assert_eq!(health.migration_version, 13);
-    assert_eq!(health.migrations.len(), 13);
+    assert_eq!(health.migration_version, 14);
+    assert_eq!(health.migrations.len(), 14);
     assert_eq!(
         health
             .migrations
             .iter()
             .map(|migration| migration.version)
             .collect::<Vec<_>>(),
-        vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
+        vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
     );
     assert!(health.migrations.iter().all(|migration| migration.success));
     for (table, expected) in [
@@ -1855,8 +1864,8 @@ async fn version_10_database_upgrades_to_13_and_preserves_legacy_activity_source
     let reopened_health = devdesk_lib::application::inspect_health(&reopened)
         .await
         .unwrap();
-    assert_eq!(reopened_health.migration_version, 13);
-    assert_eq!(reopened_health.migrations.len(), 13);
+    assert_eq!(reopened_health.migration_version, 14);
+    assert_eq!(reopened_health.migrations.len(), 14);
     assert_eq!(table_count(&reopened, "activity_events").await, 1);
     assert_eq!(
         table_count(&reopened, "project_path_git_commit_cursors").await,
@@ -1895,16 +1904,37 @@ async fn branch_switch_excludes_baseline_history_and_rewrite_records_new_oids_on
     assert_eq!(baseline_events.len(), 1);
     assert_eq!(baseline_events[0].source_id, baseline);
     assert!(baseline_events[0].is_backfilled);
+    let commit_events = |events: &[ActivityEvent]| -> Vec<ActivityEvent> {
+        events
+            .iter()
+            .filter(|event| event.event_type == "GIT_COMMIT_CREATED")
+            .cloned()
+            .collect()
+    };
+    let checkout_events = |events: &[ActivityEvent]| -> Vec<ActivityEvent> {
+        events
+            .iter()
+            .filter(|event| event.event_type == "GIT_CHECKOUT_CHANGED")
+            .cloned()
+            .collect()
+    };
 
     // Switching to an already-existing baseline branch does not backfill its old history.
     git_ok(&repo, &["checkout", "legacy"]);
     refresh_source(&database, GIT_SOURCE_ID, NOW + 1_000)
         .await
         .unwrap();
-    assert_eq!(
-        list_visible_activity_events(&database).await.unwrap(),
-        baseline_events
-    );
+    let after_switch = list_visible_activity_events(&database).await.unwrap();
+    assert_eq!(commit_events(&after_switch), baseline_events);
+    let switch_events = checkout_events(&after_switch);
+    assert_eq!(switch_events.len(), 1);
+    assert_eq!(switch_events[0].source_id, *path_id);
+    assert_eq!(switch_events[0].collected_at, NOW + 1_000);
+    assert_eq!(switch_events[0].occurred_at, None);
+    assert!(!switch_events[0].is_backfilled);
+    let switch_payload = switch_events[0].payload_json.as_deref().unwrap();
+    assert!(switch_payload.contains("\"name\":\"main\""));
+    assert!(switch_payload.contains("\"name\":\"legacy\""));
     let after_switch = cursor_row(&database, path_id).await.unwrap();
     assert_eq!(after_switch.0.as_deref(), Some(legacy_existing.as_str()));
     assert!(baseline_events
@@ -1922,7 +1952,8 @@ async fn branch_switch_excludes_baseline_history_and_rewrite_records_new_oids_on
         .await
         .unwrap();
     let after_live = list_visible_activity_events(&database).await.unwrap();
-    assert_eq!(after_live.len(), 2);
+    assert_eq!(commit_events(&after_live).len(), 2);
+    assert_eq!(checkout_events(&after_live).len(), 1);
     let live = after_live
         .iter()
         .find(|event| event.source_id == live_on_legacy)
@@ -1943,7 +1974,8 @@ async fn branch_switch_excludes_baseline_history_and_rewrite_records_new_oids_on
         .await
         .unwrap();
     let after_rewrite = list_visible_activity_events(&database).await.unwrap();
-    assert_eq!(after_rewrite.len(), 3);
+    assert_eq!(commit_events(&after_rewrite).len(), 3);
+    assert_eq!(checkout_events(&after_rewrite).len(), 1);
     let replacement_event = after_rewrite
         .iter()
         .find(|event| event.source_id == replacement)
@@ -1960,18 +1992,41 @@ async fn branch_switch_excludes_baseline_history_and_rewrite_records_new_oids_on
     refresh_source(&database, GIT_SOURCE_ID, NOW + 4_000)
         .await
         .unwrap();
+    let after_back_to_main = list_visible_activity_events(&database).await.unwrap();
     assert_eq!(
-        list_visible_activity_events(&database).await.unwrap(),
-        after_rewrite
+        commit_events(&after_back_to_main),
+        commit_events(&after_rewrite)
     );
+    let back_to_main_checkout = checkout_events(&after_back_to_main);
+    assert_eq!(back_to_main_checkout.len(), 2);
+    let latest_back_to_main = back_to_main_checkout
+        .iter()
+        .find(|event| event.collected_at == NOW + 4_000)
+        .unwrap();
+    assert_eq!(latest_back_to_main.source_id, *path_id);
+    assert_eq!(latest_back_to_main.occurred_at, None);
+    assert!(!latest_back_to_main.is_backfilled);
+    let main_checkout_payload = latest_back_to_main.payload_json.as_deref().unwrap();
+    assert!(main_checkout_payload.contains("\"name\":\"legacy\""));
+    assert!(main_checkout_payload.contains("\"name\":\"main\""));
     git_ok(&repo, &["checkout", "legacy"]);
     refresh_source(&database, GIT_SOURCE_ID, NOW + 5_000)
         .await
         .unwrap();
+    let after_return_to_legacy = list_visible_activity_events(&database).await.unwrap();
     assert_eq!(
-        list_visible_activity_events(&database).await.unwrap(),
-        after_rewrite
+        commit_events(&after_return_to_legacy),
+        commit_events(&after_rewrite)
     );
+    let return_checkouts = checkout_events(&after_return_to_legacy);
+    assert_eq!(return_checkouts.len(), 3);
+    let latest_return = return_checkouts
+        .iter()
+        .find(|event| event.collected_at == NOW + 5_000)
+        .unwrap();
+    assert_eq!(latest_return.source_id, *path_id);
+    assert_eq!(latest_return.occurred_at, None);
+    assert!(!latest_return.is_backfilled);
     assert_eq!(
         cursor_row(&database, path_id).await.unwrap().0.as_deref(),
         Some(replacement.as_str())
