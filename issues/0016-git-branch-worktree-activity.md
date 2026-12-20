@@ -4,9 +4,10 @@ title: Git 分支与工作区变化接入 Activity
 milestone: M1
 type: AFK
 label: ready-for-agent
-status: in_progress
+status: done
 blocked_by: [10, 15]
 started_at: 2026-12-20T04:08:36.066Z
+completed_at: 2026-12-20T05:22:17.171Z
 ---
 
 # 0016 — Git 分支与工作区变化接入 Activity
