@@ -169,6 +169,55 @@ pub struct ScanWarning {
     pub message: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ScanLimitKind {
+    DirectoryLimit,
+    DepthLimit,
+    WorktreeLimit,
+}
+
+impl ScanLimitKind {
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::DirectoryLimit => "directory-limit",
+            Self::DepthLimit => "depth-limit",
+            Self::WorktreeLimit => "worktree-limit",
+        }
+    }
+
+    pub fn gap_message(self) -> &'static str {
+        match self {
+            Self::DirectoryLimit => "已达到目录数量上限，后续目录未扫描。",
+            Self::DepthLimit => "已达到递归深度上限，更深目录未扫描。",
+            Self::WorktreeLimit => "已达到工作副本数量上限，后续目录未扫描。",
+        }
+    }
+}
+
+/// One concrete reason why the scanner stopped covering part of the selected tree.
+/// `directory` is relative to the scan root, like `ScanWarning.directory`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScanLimitHit {
+    pub kind: ScanLimitKind,
+    pub limit: u32,
+    pub observed: u32,
+    pub directory: String,
+}
+
+/// Bounded-walk coverage and filtering statistics. `limit_hits` describes missing
+/// coverage; `warnings_omitted` only means the capped warning list has more entries.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ScanCoverage {
+    pub visited_directories: u32,
+    pub filtered_directories: u32,
+    pub skipped_links: u32,
+    pub limit_hits: Vec<ScanLimitHit>,
+    pub warnings_omitted: u32,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AlreadyConfirmedPath {
@@ -187,7 +236,7 @@ pub struct ScanResult {
     /// as unconfirmed candidates and are never duplicated as Projects or paths.
     pub already_confirmed: Vec<AlreadyConfirmedPath>,
     pub warnings: Vec<ScanWarning>,
-    pub truncated: bool,
+    pub coverage: ScanCoverage,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

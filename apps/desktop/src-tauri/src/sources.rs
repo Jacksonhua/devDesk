@@ -18,7 +18,7 @@ use tokio::process::Command;
 
 use crate::database::Database;
 use crate::domain::{ProjectError, ProjectPathKind, ScanResult};
-use crate::git::canonical_fs_path;
+use crate::git::{canonical_fs_path, hide_console_window};
 use crate::git_change::{plan_change, GitChangeObservation};
 use crate::git_change_repository::{
     invalidate_all_baselines, invalidate_all_in, invalidate_baseline_in, ApplyGitChangePlanOutcome,
@@ -511,6 +511,7 @@ async fn check_git_health() -> (SourceHealthStatus, Option<SourceReason>) {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
+    hide_console_window(&mut command);
 
     match tokio::time::timeout(GIT_HEALTH_TIMEOUT, command.output()).await {
         Err(_) => (
@@ -1078,9 +1079,10 @@ pub async fn record_git_path_refresh(
 }
 
 /// Record a completed Project Scanner scan. The scanned directory is the
-/// refreshed coverage; warnings and a truncated walk are explicit uncovered
-/// gaps. Any partial coverage makes the SyncResult PARTIAL. The scanner's
-/// `lastScanRoot` and AVAILABLE health commit with this record.
+/// refreshed coverage; warnings, omitted warning records and concrete limit
+/// hits are explicit uncovered gaps. Any partial coverage makes the SyncResult
+/// PARTIAL. The scanner's `lastScanRoot` and AVAILABLE health commit with this
+/// record.
 pub async fn record_project_scanner_success(
     database: &Database,
     result: &ScanResult,
@@ -1106,20 +1108,32 @@ pub async fn record_project_scanner_success(
             )),
         });
     }
-    if result.truncated {
+    for hit in &result.coverage.limit_hits {
         coverage.push(NewCoverage {
-            scope_key: "gap:truncated".to_string(),
-            scope_label: "未覆盖 · 超出扫描上限的范围".to_string(),
+            scope_key: format!("gap:limit:{}:{}", hit.kind.code(), hit.directory),
+            scope_label: format!("未覆盖 · 目录 {} · {}", hit.directory, hit.kind.code()),
+            refreshed: false,
+            confirmed_at: None,
+            reason: Some(SourceReason::new(hit.kind.code(), hit.kind.gap_message())),
+        });
+    }
+    if result.coverage.warnings_omitted > 0 {
+        coverage.push(NewCoverage {
+            scope_key: "gap:warnings-omitted".to_string(),
+            scope_label: "未逐条列出 · 超出提示记录上限的扫描提示".to_string(),
             refreshed: false,
             confirmed_at: None,
             reason: Some(SourceReason::new(
-                "scan-truncated",
-                "扫描达到范围上限，后续目录未覆盖。",
+                "scan-warnings-omitted",
+                "部分扫描提示超过记录上限，未逐条列出；目录扫描已继续。",
             )),
         });
     }
 
-    let result_state = if result.warnings.is_empty() && !result.truncated {
+    let result_state = if result.warnings.is_empty()
+        && result.coverage.warnings_omitted == 0
+        && result.coverage.limit_hits.is_empty()
+    {
         SyncResult::Succeeded
     } else {
         SyncResult::Partial

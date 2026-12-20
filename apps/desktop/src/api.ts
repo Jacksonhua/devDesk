@@ -117,13 +117,31 @@ export interface AlreadyConfirmedPath {
   rootPath: string;
 }
 
+export type ScanLimitKind = 'directory-limit' | 'depth-limit' | 'worktree-limit';
+
+export interface ScanLimitHit {
+  kind: ScanLimitKind;
+  limit: number;
+  observed: number;
+  /** Directory relative to the scan root where the limit was reached. */
+  directory: string;
+}
+
+export interface ScanCoverage {
+  visitedDirectories: number;
+  filteredDirectories: number;
+  skippedLinks: number;
+  limitHits: ScanLimitHit[];
+  warningsOmitted: number;
+}
+
 export interface ScanResult {
   scanRoot: string;
   scannedAt: number;
   candidates: ProjectCandidate[];
   alreadyConfirmed: AlreadyConfirmedPath[];
   warnings: ScanWarning[];
-  truncated: boolean;
+  coverage: ScanCoverage;
 }
 
 export interface PathIssue {
