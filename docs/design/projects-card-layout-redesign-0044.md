@@ -48,6 +48,7 @@
 - 受影响旧测试加验：`Projects.test.tsx`、`ProjectGrouping.test.tsx`、`projectCardModel.test.ts`、`App.navigation.test.tsx`、`ThemeToggle.test.tsx`：**5 文件 / 83 项通过**。
 - `pnpm exec tsc --noEmit`：通过。
 - `pnpm build`（`tsc --noEmit && vite build`）：通过；只有既有 >500kB chunk 提示。
+- 合入最新 main 后的最终树：`pnpm exec vitest run --maxWorkers=2 --testTimeout=20000`：**27 文件 / 390 项通过**；`pnpm build` 再次通过；`git diff --check` 通过。
 - 未改 Rust、Migration 或数据库，因此未重复跑 Rust 套件。
 
 ### 真实 Tauri 窗口
