@@ -417,49 +417,53 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe('Overview page — compact real-data workbench', () => {
-  it('loads five typed reads once and renders clear Attention, projects, work, tasks, Agent and source states', async () => {
+describe('Overview page — Graphite Ledger workbench', () => {
+  it('loads five typed reads once and renders calm, real project, task, activity, Agent and source states', async () => {
     const api = makePopulatedApi();
     const { container } = renderOverview(api);
 
-    expect(screen.getByRole('heading', { level: 1, name: 'Overview' })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1, name: '中午好。' })).toBeTruthy();
+    expect(screen.getByText(/2026年12月19日 周六/)).toBeTruthy();
     const refresh = screen.getByRole('button', { name: '刷新 Overview' }) as HTMLButtonElement;
     expect(refresh.disabled).toBe(true);
+    expect(container.querySelector('.ov-updated')?.textContent).toContain('正在读取…');
     for (const title of ['正在读取 Projects…', '正在读取 Activity…']) {
-      expect(screen.getByText(title)).toBeTruthy();
+      expect(screen.getAllByText(title).length).toBeGreaterThan(0);
     }
-    const attentionWhileLoading = screen.getByRole('region', { name: 'Needs Attention' });
+    expect(screen.getAllByText('正在读取 Tasks…').length).toBeGreaterThan(0);
+    const attentionWhileLoading = screen.getByRole('region', { name: '需要关注' });
     expect(within(attentionWhileLoading).getByText('正在读取来源状态…')).toBeTruthy();
     expect(within(attentionWhileLoading).getByText('正在读取 Tasks…')).toBeTruthy();
-    expect(within(attentionWhileLoading).queryByText('0 项')).toBeNull();
-    expect(within(attentionWhileLoading).queryByText('当前没有需要关注的事项。')).toBeNull();
-    expect(screen.getByText('正在读取本地数据…')).toBeTruthy();
+    expect(within(attentionWhileLoading).queryByText('当前没有需要关注的事项')).toBeNull();
 
     await screen.findByRole('link', { name: 'Alpha' });
 
-    expect(screen.queryAllByText(/正在读取/)).toHaveLength(0);
+    expect(screen.queryByText('正在读取 Projects…')).toBeNull();
+    expect(screen.queryByText('正在读取 Activity…')).toBeNull();
     expect(refresh.disabled).toBe(false);
-    expect(flat(screen.getByText(/本次读取完成于/))).toContain(localTimestamp(NOW_MS));
+    expect(container.querySelector('.ov-updated')?.textContent).toContain('12:00 更新');
+    expect(container.querySelector('.ov-updated time')?.getAttribute('datetime')).toBe(
+      isoDateTime(NOW_MS),
+    );
     expect(api.listProjects).toHaveBeenCalledOnce();
     expect(api.listTasks).toHaveBeenCalledOnce();
     expect(api.listActivityEvents).toHaveBeenCalledOnce();
     expect(api.getGitHubConnection).toHaveBeenCalledOnce();
     expect(api.listSources).toHaveBeenCalledOnce();
 
-    // A complete, issue-free read collapses Needs Attention to one compact truthful line.
-    const attention = screen.getByRole('region', { name: 'Needs Attention' });
-    expect(attention.classList.contains('is-clear')).toBe(true);
-    expect(within(attention).getByRole('heading', { level: 2, name: 'Needs Attention' })).toBeTruthy();
-    expect(within(attention).getByText('0 项')).toBeTruthy();
-    expect(within(attention).getByText('当前没有需要关注的事项。')).toBeTruthy();
+    // Complete, issue-free data collapses attention to one quiet line.
+    const attention = screen.getByRole('region', { name: '需要关注' });
+    expect(within(attention).getByRole('heading', { level: 2, name: '需要关注' })).toBeTruthy();
+    expect(within(attention).getByText('当前没有需要关注的事项')).toBeTruthy();
+    expect(within(attention).queryByText('0 项')).toBeNull();
+    expect(within(attention).queryAllByRole('listitem')).toHaveLength(0);
     expect(within(attention).getByRole('link', { name: '查看来源状态' }).getAttribute('href')).toBe(
       '/settings',
     );
-    expect(within(attention).queryAllByRole('listitem')).toHaveLength(0);
-    expect(flat(attention)).not.toContain('被动规则摘要');
 
-    // My Projects is the main region and keeps the existing evidence ranking, capped at 5.
+    // My Projects: name first, branch and workspace state next, single calm commit line.
     const projectsRegion = screen.getByRole('region', { name: '我的项目' });
+    expect(within(projectsRegion).getByText('3 个活跃项目')).toBeTruthy();
     const projectList = within(projectsRegion).getByRole('list', { name: '最近项目' });
     const projectItems = within(projectList).getAllByRole('listitem');
     expect(projectItems).toHaveLength(3);
@@ -472,9 +476,15 @@ describe('Overview page — compact real-data workbench', () => {
     expect(alphaText).toContain('feature/overview-v2');
     expect(alphaText).toContain('有未提交变更');
     expect(alphaText).toContain('Add overview model');
-    expect(alphaText).toContain(shortHash('a'.repeat(40)));
-    expect(alphaText).toContain(localTimestamp(COMMIT_AT));
-    expect(alphaText).toContain(`最近活动 ${localTimestamp(NOW_MS - 30 * MINUTE)}`);
+    expect(alphaText).toContain('今天 10:00');
+    expect(alphaText).not.toContain('最近活动');
+    expect(alphaText).not.toContain('个可访问路径');
+    expect(
+      within(projectItems[0]).getByTitle(`${shortHash('a'.repeat(40))} · Add overview model`),
+    ).toBeTruthy();
+    const alphaTime = projectItems[0].querySelector('time');
+    expect(alphaTime?.getAttribute('datetime')).toBe(isoDateTime(COMMIT_AT));
+    expect(alphaTime?.getAttribute('title')).toBe(localTimestamp(COMMIT_AT));
     expect(within(projectItems[0]).getByRole('link', { name: 'Alpha' }).getAttribute('href')).toBe(
       '/projects/p1',
     );
@@ -486,176 +496,134 @@ describe('Overview page — compact real-data workbench', () => {
     expect(betaText).toContain('main');
     expect(betaText).toContain('干净');
     expect(betaText).toContain('Refresh project cards');
-    expect(betaText).toContain(localTimestamp(BETA_COMMIT_AT));
-    expect(betaText).toContain(`最近活动 ${localTimestamp(BETA_EVENT_AT)}`);
+    expect(betaText).toContain('今天 07:00');
+    expect(within(projectItems[1]).getByRole('link', { name: 'Beta' }).getAttribute('href')).toBe(
+      '/projects/p2',
+    );
 
     const gammaText = flat(projectItems[2]);
     expect(gammaText).toContain('非 Git 项目');
     expect(gammaText).toContain('最近提交：暂无记录');
-    expect(gammaText).toContain(`最近确认 ${localTimestamp(GAMMA_VERIFIED_AT)}`);
+    expect(projectItems[2].querySelector('time')).toBeNull();
     expect(within(projectItems[2]).getByRole('link', { name: 'Gamma' }).getAttribute('href')).toBe(
       '/projects/p3',
     );
-
-    expect(within(projectsRegion).getByRole('link', { name: /全部项目/ }).getAttribute('href')).toBe(
+    expect(within(projectsRegion).getByRole('link', { name: '全部项目' }).getAttribute('href')).toBe(
       '/projects',
     );
-    expect(flat(projectsRegion)).toContain('已确认 Project 6 个 · 符合条件 3 个 · 显示 3 个');
-    expect(flat(projectsRegion)).toContain('已排除：已归档 1 · 无可访问路径 1 · 暂无活动证据 1');
     for (const hidden of ['Old project', 'Lost project', 'Fresh project', 'Retained old snapshot']) {
       expect(projectsRegion.textContent).not.toContain(hidden);
     }
 
-    // Today's Tasks: real counts, unfinished rows only, cap semantics, no full status distribution.
+    // Today's Tasks: compact counts, three-row cap semantics, no all-Task distribution.
     const tasksRegion = screen.getByRole('region', { name: '今日任务' });
     expect(flat(tasksRegion)).toContain('今日 3 个 · 未完成 2 个');
     const todayList = within(tasksRegion).getByRole('list', { name: '今日未完成的 Task' });
     const todayItems = within(todayList).getAllByRole('listitem');
-    expect(todayItems).toHaveLength(2);
     expect(todayItems.map((item) => item.getAttribute('data-task-id'))).toEqual(['t1', 't2']);
     expect(flat(todayItems[0])).toContain('Ship overview');
-    expect(flat(todayItems[0])).toContain('IN_PROGRESS · 进行中');
-    expect(flat(todayItems[0])).toContain('今天截止 · 2026-12-19');
-    expect(flat(todayItems[0])).toContain('HIGH · 高');
+    expect(flat(todayItems[0])).toContain('进行中');
+    expect(flat(todayItems[0])).toContain('今天截止');
+    expect(flat(todayItems[0])).not.toContain('HIGH');
     expect(flat(todayItems[1])).toContain('Review copy');
-    expect(flat(todayItems[1])).toContain('TODO · 待办');
+    expect(flat(todayItems[1])).toContain('待办');
     expect(flat(todayItems[1])).toContain('未设截止');
-    expect(todayRegionText(tasksRegion)).not.toContain('Finished today');
-    expect(todayRegionText(tasksRegion)).not.toContain('Old backlog');
+    expect(within(tasksRegion).queryByText('Finished today')).toBeNull();
+    expect(within(tasksRegion).queryByText('Old backlog')).toBeNull();
     expect(tasksRegion.querySelector('.overview-distribution')).toBeNull();
     expect(within(tasksRegion).queryByText(/状态分布/)).toBeNull();
-    expect(
-      within(tasksRegion).getByRole('link', { name: /打开 Tasks 看板/ }).getAttribute('href'),
-    ).toBe('/tasks');
-
-    // Recent Work: date groups, descending order inside each day, four real source labels,
-    // project names, happened vs detected times, backfill and an undated observation section.
-    const activityRegion = screen.getByRole('region', { name: '最近工作' });
-    expect(flat(activityRegion)).not.toContain('Duplicate must not appear');
-    expect(activityRegion.querySelectorAll('[data-event-id="e1"]')).toHaveLength(1);
-    expect(within(activityRegion).getByRole('link', { name: /完整 Activity/ }).getAttribute('href')).toBe(
-      '/activity',
+    expect(within(tasksRegion).getByRole('link', { name: 'Tasks 看板' }).getAttribute('href')).toBe(
+      '/tasks',
     );
 
-    const todayDay = activityRegion.querySelector<HTMLElement>(`[data-date="${TODAY_KEY}"]`);
-    expect(todayDay).not.toBeNull();
-    expect(
-      within(todayDay as HTMLElement).getByRole('heading', {
-        level: 3,
-        name: `今天 · ${TODAY_KEY}`,
-      }),
-    ).toBeTruthy();
-    const todayWork = within(todayDay as HTMLElement).getAllByRole('listitem');
-    expect(todayWork.map((item) => item.getAttribute('data-event-id'))).toEqual([
+    // Recent Activity: one ledger line per event, local-date groups, sources and projects.
+    const activityRegion = screen.getByRole('region', { name: '最近动态' });
+    expect(within(activityRegion).getByRole('link', { name: '全部动态' }).getAttribute('href')).toBe(
+      '/activity',
+    );
+    expect(activityRegion.textContent).not.toContain('Duplicate must not appear');
+    expect(activityRegion.querySelectorAll('[data-event-id="e1"]')).toHaveLength(1);
+    expect(activityRegion.querySelectorAll('[data-event-id]')).toHaveLength(5);
+
+    const todayWork = activityRegion.querySelector<HTMLElement>(`[data-date="${TODAY_KEY}"]`);
+    expect(todayWork).not.toBeNull();
+    expect(within(todayWork as HTMLElement).getByText('今天')).toBeTruthy();
+    expect(within(todayWork as HTMLElement).getByText('12月19日')).toBeTruthy();
+    const todayItemsWork = within(todayWork as HTMLElement).getAllByRole('listitem');
+    expect(todayItemsWork.map((item) => item.getAttribute('data-event-id'))).toEqual([
       'e1',
       'e4',
       'e5',
     ]);
-    const e1Text = flat(todayWork[0]);
-    expect(e1Text).toContain('创建 Task「Ship overview」');
-    expect(e1Text).toContain('初始状态：IN_PROGRESS · 进行中');
-    expect(e1Text).toContain('Task');
-    expect(e1Text).toContain('Alpha');
-    expect(e1Text).toContain(`检测于 ${localTimestamp(NOW_MS - 29 * MINUTE)}`);
+    expect(flat(todayItemsWork[0])).toContain('创建 Task「Ship overview」');
+    expect(flat(todayItemsWork[0])).toContain('初始状态：IN_PROGRESS · 进行中');
+    expect(flat(todayItemsWork[0])).toContain('Task');
+    expect(flat(todayItemsWork[0])).toContain('Alpha');
+    expect(flat(todayItemsWork[0])).toContain('检测 11:31');
+    expect(flat(todayItemsWork[0])).not.toContain('未关联项目');
     expect(
-      todayWork[0].querySelector(`time[datetime="${isoDateTime(NOW_MS - 30 * MINUTE)}"]`),
+      todayItemsWork[0].querySelector(`time[datetime="${isoDateTime(NOW_MS - 30 * MINUTE)}"]`),
     ).toBeTruthy();
     expect(
-      todayWork[0].querySelector(`time[datetime="${isoDateTime(NOW_MS - 29 * MINUTE)}"]`),
+      todayItemsWork[0].querySelector(`time[datetime="${isoDateTime(NOW_MS - 29 * MINUTE)}"]`),
     ).toBeTruthy();
+    expect(flat(todayItemsWork[1])).toContain('状态变更「Beta task」');
+    expect(flat(todayItemsWork[1])).toContain('TODO · 待办 → DONE · 已完成');
+    expect(flat(todayItemsWork[1])).toContain('Beta');
+    expect(flat(todayItemsWork[2])).toContain('Agent session started');
+    expect(flat(todayItemsWork[2])).toContain('Agent');
+    expect(flat(todayItemsWork[2])).toContain('Alpha');
 
-    const e4Text = flat(todayWork[1]);
-    expect(e4Text).toContain('状态变更「Beta task」');
-    expect(e4Text).toContain('TODO · 待办 → DONE · 已完成');
-    expect(e4Text).toContain('Task');
-    expect(e4Text).toContain('Beta');
-    expect(e4Text).toContain(`检测于 ${localTimestamp(NOW_MS - 39 * MINUTE)}`);
-
-    const e5Text = flat(todayWork[2]);
-    expect(e5Text).toContain('Agent session started');
-    expect(e5Text).toContain('Agent');
-    expect(e5Text).toContain('Alpha');
-
-    const backfillDay = activityRegion.querySelector<HTMLElement>(
+    const backfillGroup = activityRegion.querySelector<HTMLElement>(
       `[data-date="${localDateKey(BACKFILL_AT)}"]`,
     );
-    expect(backfillDay).not.toBeNull();
-    expect(
-      flat(within(backfillDay as HTMLElement).getByRole('heading', { level: 3 })),
-    ).toContain('2026-11-20');
-    const backfillItems = within(backfillDay as HTMLElement).getAllByRole('listitem');
+    expect(backfillGroup).not.toBeNull();
+    expect(within(backfillGroup as HTMLElement).getByText('11月20日 周五')).toBeTruthy();
+    const backfillItems = within(backfillGroup as HTMLElement).getAllByRole('listitem');
     expect(backfillItems).toHaveLength(1);
-    const backfillText = flat(backfillItems[0]);
-    expect(backfillText).toContain('历史回填');
-    expect(backfillText).toContain('提交「Initial commit」');
-    expect(backfillText).toContain('Git');
-    expect(backfillText).toContain('未关联项目');
-    expect(backfillText).toContain(`检测于 ${localTimestamp(BACKFILL_COLLECTED)}`);
+    expect(flat(backfillItems[0])).toContain('提交「Initial commit」');
+    expect(flat(backfillItems[0])).toContain('Git');
+    expect(flat(backfillItems[0])).toContain('未关联项目');
+    expect(flat(backfillItems[0])).toContain('回填');
     expect(
       backfillItems[0].querySelector(`time[datetime="${isoDateTime(BACKFILL_AT)}"]`),
     ).toBeTruthy();
-    expect(
-      backfillItems[0].querySelector(`time[datetime="${isoDateTime(BACKFILL_COLLECTED)}"]`),
-    ).toBeTruthy();
 
-    const unknownSection = activityRegion.querySelector<HTMLElement>('.overview-work-unknown');
-    expect(unknownSection).not.toBeNull();
-    expect(
-      within(unknownSection as HTMLElement).getByRole('heading', {
-        level: 3,
-        name: '发生时间未知 · 仅检测到',
-      }),
-    ).toBeTruthy();
-    expect(flat(unknownSection as HTMLElement)).toContain('未计入上面的日期分组');
-    const unknownItems = within(
-      within(unknownSection as HTMLElement).getByRole('list', {
-        name: '发生时间未知的 Activity',
-      }),
-    ).getAllByRole('listitem');
+    const unknownGroup = activityRegion.querySelector<HTMLElement>('.ov-day-group.is-unknown');
+    expect(unknownGroup).not.toBeNull();
+    expect(flat(unknownGroup as HTMLElement)).toContain('仅有检测时间');
+    expect(flat(unknownGroup as HTMLElement)).toContain('发生时间未知 · 仅检测到');
+    const unknownItems = within(unknownGroup as HTMLElement).getAllByRole('listitem');
     expect(unknownItems.map((item) => item.getAttribute('data-event-id'))).toEqual(['e3']);
-    const unknownText = flat(unknownItems[0]);
-    expect(unknownText).toContain('Issue detected without time');
-    expect(unknownText).toContain('GitHub');
-    expect(unknownText).toContain(`仅检测到 ${localTimestamp(UNKNOWN_COLLECTED)}`);
-    expect(unknownText).not.toContain('检测于');
-    expect(
-      unknownItems[0].querySelector(`time[datetime="${isoDateTime(UNKNOWN_COLLECTED)}"]`),
-    ).toBeTruthy();
-    expect(within(todayDay as HTMLElement).queryByText(/Issue detected without time/)).toBeNull();
+    expect(flat(unknownItems[0])).toContain('Issue detected without time');
+    expect(flat(unknownItems[0])).toContain('GitHub');
+    expect(flat(unknownItems[0])).toContain('未关联项目');
+    expect(unknownItems[0].querySelector('.ov-activity-time')?.textContent).toBe('—');
+    expect(unknownItems[0].querySelector(`time[datetime="${isoDateTime(UNKNOWN_COLLECTED)}"]`)).toBeTruthy();
+    expect(within(todayWork as HTMLElement).queryByText(/Issue detected without time/)).toBeNull();
 
-    // Agent Sessions is an honest, compact empty state with a real Agents entry.
-    const agentRegion = screen.getByRole('region', { name: 'Agent 会话' });
-    expect(within(agentRegion).getByText('尚未接入 Agent 数据')).toBeTruthy();
-    expect(flat(agentRegion)).toContain('最近 2–3 条会话与状态');
-    expect(agentRegion.querySelector('.ui-state-unavailable')).toBeNull();
-    expect(within(agentRegion).getByRole('link', { name: '查看 Agents' }).getAttribute('href')).toBe(
+    // AI Coding stays a small auxiliary line until a real Session API exists.
+    const aiRegion = screen.getByRole('region', { name: 'AI Coding' });
+    expect(within(aiRegion).getByText('尚未接入 Agent 数据')).toBeTruthy();
+    expect(aiRegion.querySelector('.ui-state-panel')).toBeNull();
+    expect(within(aiRegion).getByRole('link', { name: '查看 Agents' }).getAttribute('href')).toBe(
       '/agents',
     );
 
-    // GitHub connection and every real Source live in the compact bottom source strip.
-    const sourcesRegion = screen.getByRole('region', { name: '数据源状态' });
-    expect(within(sourcesRegion).getByRole('link', { name: 'GitHub 已连接' }).getAttribute('href')).toBe(
-      '/github',
-    );
-    const sourceList = within(sourcesRegion).getByRole('list', { name: '已配置来源' });
-    for (const linkName of [
-      'Git 可用 · 新鲜',
-      'Project Scanner 可用 · 新鲜',
-      'GitHub 可用 · 新鲜',
-    ]) {
-      expect(within(sourceList).getByRole('link', { name: linkName }).getAttribute('href')).toBe(
-        '/settings',
-      );
-    }
-    expect(within(sourcesRegion).getByRole('link', { name: '来源设置' }).getAttribute('href')).toBe(
+    // Source footer shows GitHub connection and every real Source as compact status text.
+    const footer = screen.getByRole('region', { name: '数据源状态' });
+    const githubLink = within(footer).getByRole('link', { name: 'GitHub 已连接' });
+    expect(githubLink.getAttribute('href')).toBe('/github');
+    expect(githubLink.getAttribute('title')).toBe('GitHub 已连接');
+    expect(within(footer).getAllByText('可用 · 新鲜')).toHaveLength(3);
+    expect(within(footer).getByText('Project Scanner')).toBeTruthy();
+    expect(within(footer).getByRole('link', { name: '来源设置' }).getAttribute('href')).toBe(
       '/settings',
     );
-    expect(container.querySelectorAll('.overview-panel')).toHaveLength(4);
   });
 
-  it('uses actionable compact empty states for no projects, tasks, activity, sources and Agent data', async () => {
+  it('uses compact, actionable empty states for no projects, tasks, activity, sources and Agent data', async () => {
     renderOverview(makeApi());
-
     await screen.findByText('还没有 Task');
 
     const tasksRegion = screen.getByRole('region', { name: '今日任务' });
@@ -663,8 +631,8 @@ describe('Overview page — compact real-data workbench', () => {
     expect(within(tasksRegion).getByRole('link', { name: '前往 Tasks 创建' }).getAttribute('href')).toBe(
       '/tasks',
     );
-    expect(flat(tasksRegion)).toContain('今日 0 个 · 未完成 0 个');
-    expect(tasksRegion.querySelector('.overview-distribution')).toBeNull();
+    expect(flat(tasksRegion)).toContain('0 个未完成');
+    expect(within(tasksRegion).queryByRole('list', { name: '今日未完成的 Task' })).toBeNull();
 
     const projectsRegion = screen.getByRole('region', { name: '我的项目' });
     expect(within(projectsRegion).getByText('还没有已确认的 Project')).toBeTruthy();
@@ -672,25 +640,24 @@ describe('Overview page — compact real-data workbench', () => {
       '/projects',
     );
 
-    const activityRegion = screen.getByRole('region', { name: '最近工作' });
+    const activityRegion = screen.getByRole('region', { name: '最近动态' });
     expect(within(activityRegion).getByText('还没有 Activity 记录')).toBeTruthy();
     expect(within(activityRegion).getByRole('link', { name: '打开 Activity' }).getAttribute('href')).toBe(
       '/activity',
     );
 
-    const agentRegion = screen.getByRole('region', { name: 'Agent 会话' });
-    expect(within(agentRegion).getByText('尚未接入 Agent 数据')).toBeTruthy();
-
-    const attention = screen.getByRole('region', { name: 'Needs Attention' });
-    expect(within(attention).getByText('0 项')).toBeTruthy();
-    expect(within(attention).getByText('当前没有需要关注的事项。')).toBeTruthy();
+    expect(
+      within(screen.getByRole('region', { name: 'AI Coding' })).getByText('尚未接入 Agent 数据'),
+    ).toBeTruthy();
+    const attention = screen.getByRole('region', { name: '需要关注' });
+    expect(within(attention).getByText('当前没有需要关注的事项')).toBeTruthy();
     expect(within(attention).queryAllByRole('listitem')).toHaveLength(0);
 
-    const sourcesRegion = screen.getByRole('region', { name: '数据源状态' });
-    expect(within(sourcesRegion).getByRole('link', { name: 'GitHub 尚未连接' }).getAttribute('href')).toBe(
+    const footer = screen.getByRole('region', { name: '数据源状态' });
+    expect(within(footer).getByRole('link', { name: 'GitHub 尚未连接' }).getAttribute('href')).toBe(
       '/github',
     );
-    expect(within(sourcesRegion).getByText('尚无来源')).toBeTruthy();
+    expect(within(footer).getByText('尚无来源')).toBeTruthy();
   });
 
   it('shows compact distinct states when no Task is today or all today Tasks are finished', async () => {
@@ -704,7 +671,7 @@ describe('Overview page — compact real-data workbench', () => {
     const first = renderOverview(makeApi({ listTasks: vi.fn().mockResolvedValue([oldDone]) }));
     let tasksRegion = screen.getByRole('region', { name: '今日任务' });
     expect(await within(tasksRegion).findByText('今天没有到期或新建的 Task')).toBeTruthy();
-    expect(flat(tasksRegion)).toContain('今日 0 个 · 未完成 0 个');
+    expect(flat(tasksRegion)).toContain('0 个未完成');
     expect(within(tasksRegion).getByRole('link', { name: '查看全部 Tasks' }).getAttribute('href')).toBe(
       '/tasks',
     );
@@ -751,7 +718,7 @@ describe('Overview page — compact real-data workbench', () => {
       'listitem',
     );
     expect(items).toHaveLength(3);
-    expect(flat(tasksRegion)).toContain('今日 5 个 · 未完成 5 个');
+    expect(flat(tasksRegion)).toContain('5 个未完成');
     expect(flat(tasksRegion)).toContain('另有 2 个未完成 Task');
   });
 
@@ -760,7 +727,7 @@ describe('Overview page — compact real-data workbench', () => {
     await screen.findByRole('link', { name: 'Alpha' });
 
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
-    for (const name of ['Needs Attention', '我的项目', 'Agent 会话', '最近工作', '今日任务', '数据源状态']) {
+    for (const name of ['需要关注', '我的项目', '今日任务', 'AI Coding', '最近动态', '数据源状态']) {
       expect(screen.getByRole('region', { name })).toBeTruthy();
     }
     const refresh = screen.getByRole('button', { name: '刷新 Overview' });
@@ -769,16 +736,12 @@ describe('Overview page — compact real-data workbench', () => {
     for (const link of screen.getAllByRole('link')) {
       expect(link.getAttribute('href')).toBeTruthy();
     }
-    expect(screen.getAllByText('历史回填').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('发生时间未知 · 仅检测到').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('有未提交变更').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('回填').length).toBeGreaterThan(0);
+    expect(screen.getByText('发生时间未知 · 仅检测到')).toBeTruthy();
+    expect(screen.getByText('有未提交变更')).toBeTruthy();
     expect(screen.queryByText(/状态分布/)).toBeNull();
   });
 });
-
-function todayRegionText(tasksRegion: HTMLElement): string {
-  return flat(tasksRegion);
-}
 
 describe('Overview page — errors, retry, freshness and reload', () => {
   it('shows real initial errors with retry, while independently loaded activity stays visible', async () => {
@@ -793,7 +756,7 @@ describe('Overview page — errors, retry, freshness and reload', () => {
       makeApi({ listProjects, listTasks, listActivityEvents, getGitHubConnection }),
     );
 
-    const activityRegion = screen.getByRole('region', { name: '最近工作' });
+    const activityRegion = screen.getByRole('region', { name: '最近动态' });
     expect(await within(activityRegion).findByText(/创建 Task「Ship overview」/)).toBeTruthy();
 
     const tasksRegion = screen.getByRole('region', { name: '今日任务' });
@@ -801,31 +764,33 @@ describe('Overview page — errors, retry, freshness and reload', () => {
     expect(within(tasksRegion).getByText('无法读取 Tasks')).toBeTruthy();
     expect(within(tasksRegion).getByText('tasks read failed')).toBeTruthy();
     expect(within(tasksRegion).queryByText('还没有 Task')).toBeNull();
-    expect(flat(tasksRegion)).not.toMatch(/今日\s*0\s*个/);
+    expect(flat(tasksRegion)).not.toContain('0 个未完成');
 
     const projectsRegion = screen.getByRole('region', { name: '我的项目' });
     expect(within(projectsRegion).getByText('无法读取 Projects')).toBeTruthy();
     expect(within(projectsRegion).getByText('projects read failed')).toBeTruthy();
     expect(within(projectsRegion).queryByText('还没有已确认的 Project')).toBeNull();
 
-    const attention = screen.getByRole('region', { name: 'Needs Attention' });
-    expect(within(attention).getByText('部分数据不可用')).toBeTruthy();
-    expect(within(attention).getByRole('alert')).toBeTruthy();
-    expect(within(attention).queryByText('0 项')).toBeNull();
+    const attention = screen.getByRole('region', { name: '需要关注' });
+    expect(attention.querySelector('.is-issues')).toBeNull();
+    expect(within(attention).getByRole('alert').textContent).toContain('tasks read failed');
+    expect(within(attention).queryByText('当前没有需要关注的事项')).toBeNull();
 
-    const sourcesRegion = screen.getByRole('region', { name: '数据源状态' });
-    expect(within(sourcesRegion).getByRole('alert').textContent).toContain('github status failed');
-    expect(within(agentRegion()).getByText('尚未接入 Agent 数据')).toBeTruthy();
+    const footer = screen.getByRole('region', { name: '数据源状态' });
+    expect(within(footer).getByRole('alert').textContent).toContain('github status failed');
+    expect(
+      within(screen.getByRole('region', { name: 'AI Coding' })).getByText('尚未接入 Agent 数据'),
+    ).toBeTruthy();
 
     fireEvent.click(within(tasksRegion).getByRole('button', { name: '重试' }));
     await waitFor(() => expect(within(tasksRegion).getByText('Ship overview')).toBeTruthy());
 
     expect(within(tasksRegion).queryByText('无法读取 Tasks')).toBeNull();
-    expect(within(tasksRegion).getByText('IN_PROGRESS · 进行中')).toBeTruthy();
+    expect(within(tasksRegion).getByText('进行中')).toBeTruthy();
     expect(listTasks).toHaveBeenCalledTimes(2);
     expect(listProjects).toHaveBeenCalledTimes(2);
     expect(within(projectsRegion).getByText('无法读取 Projects')).toBeTruthy();
-    expect(within(sourcesRegion).getByRole('alert').textContent).toContain('github status failed');
+    expect(within(footer).getByRole('alert').textContent).toContain('github status failed');
     expect(flat(activityRegion)).toContain('Ship overview');
   });
 
@@ -847,12 +812,10 @@ describe('Overview page — errors, retry, freshness and reload', () => {
     const listTasks = vi.fn().mockResolvedValue([oldTask]);
     const listActivityEvents = vi.fn().mockResolvedValue([oldEvent]);
     const getGitHubConnection = vi.fn().mockResolvedValue(connected);
-    renderOverview(
-      makeApi({ listProjects, listTasks, listActivityEvents, getGitHubConnection }),
-    );
+    renderOverview(makeApi({ listProjects, listTasks, listActivityEvents, getGitHubConnection }));
     await screen.findByRole('link', { name: 'Alpha' });
     expect(screen.getByText('Old task title')).toBeTruthy();
-    expect(flat(screen.getByRole('region', { name: '最近工作' }))).toContain('Old event title');
+    expect(flat(screen.getByRole('region', { name: '最近动态' }))).toContain('Old event title');
 
     const newTask = makeTask({
       id: 't-new',
@@ -872,7 +835,7 @@ describe('Overview page — errors, retry, freshness and reload', () => {
     expect(flat(partialAlert)).toContain('以下保留上次成功读取的数据');
 
     const projectsRegion = screen.getByRole('region', { name: '我的项目' });
-    const activityRegion = screen.getByRole('region', { name: '最近工作' });
+    const activityRegion = screen.getByRole('region', { name: '最近动态' });
     const tasksRegion = screen.getByRole('region', { name: '今日任务' });
 
     expect(within(projectsRegion).getByRole('link', { name: 'Alpha' })).toBeTruthy();
@@ -885,6 +848,7 @@ describe('Overview page — errors, retry, freshness and reload', () => {
 
     await waitFor(() => expect(within(tasksRegion).getByText('New task after refresh')).toBeTruthy());
     expect(within(tasksRegion).queryByText('Old task title')).toBeNull();
+    expect(flat(tasksRegion)).toContain('1 个未完成');
     expect(screen.getByRole('button', { name: '刷新 Overview' })).toBeTruthy();
 
     listProjects.mockResolvedValue([alpha]);
@@ -919,9 +883,7 @@ describe('Overview page — errors, retry, freshness and reload', () => {
     const listTasks = vi.fn().mockResolvedValue([oldTask]);
     const listActivityEvents = vi.fn().mockResolvedValue([oldEvent]);
     const getGitHubConnection = vi.fn().mockResolvedValue(disconnected);
-    renderOverview(
-      makeApi({ listProjects, listTasks, listActivityEvents, getGitHubConnection }),
-    );
+    renderOverview(makeApi({ listProjects, listTasks, listActivityEvents, getGitHubConnection }));
 
     await screen.findByRole('link', { name: 'Old project name' });
     expect(
@@ -968,18 +930,21 @@ describe('Overview page — errors, retry, freshness and reload', () => {
     const projectsRegion = screen.getByRole('region', { name: '我的项目' });
     expect(flat(projectsRegion)).toContain('Fresh commit subject');
     expect(flat(projectsRegion)).toContain('main');
-    expect(flat(projectsRegion)).toContain(localTimestamp(NOW_MS - 15 * MINUTE));
+    expect(flat(projectsRegion)).toContain('今天 11:45');
+    expect(
+      projectsRegion.querySelector(`time[datetime="${isoDateTime(NOW_MS - 15 * MINUTE)}"]`),
+    ).toBeTruthy();
     const tasksRegion = screen.getByRole('region', { name: '今日任务' });
     expect(within(tasksRegion).getByText('Fresh today task')).toBeTruthy();
-    expect(flat(tasksRegion)).toContain('今日 1 个 · 未完成 1 个');
-    const activityRegion = screen.getByRole('region', { name: '最近工作' });
+    expect(flat(tasksRegion)).toContain('1 个未完成');
+    const activityRegion = screen.getByRole('region', { name: '最近动态' });
     expect(flat(activityRegion)).toContain('创建 Task「Fresh activity title」');
     expect(flat(activityRegion)).toContain('初始状态：TODO · 待办');
     expect(flat(activityRegion)).toContain('New project name');
     expect(flat(activityRegion)).not.toContain('Old event title');
-    const sourcesRegion = screen.getByRole('region', { name: '数据源状态' });
-    expect(within(sourcesRegion).getByRole('link', { name: 'GitHub 已连接' })).toBeTruthy();
-    expect(within(sourcesRegion).queryByRole('link', { name: 'GitHub 尚未连接' })).toBeNull();
+    const footer = screen.getByRole('region', { name: '数据源状态' });
+    expect(within(footer).getByRole('link', { name: 'GitHub 已连接' })).toBeTruthy();
+    expect(within(footer).queryByRole('link', { name: 'GitHub 尚未连接' })).toBeNull();
 
     expect(listProjects).toHaveBeenCalledTimes(2);
     expect(listTasks).toHaveBeenCalledTimes(2);
@@ -987,7 +952,7 @@ describe('Overview page — errors, retry, freshness and reload', () => {
     expect(getGitHubConnection).toHaveBeenCalledTimes(2);
   });
 
-  it('surfaces a reauth-required GitHub status and real error in the source strip without hiding core data', async () => {
+  it('surfaces a reauth-required GitHub status and real error in the source footer without hiding core data', async () => {
     const reauth: GitHubConnection = {
       ...disconnected,
       state: 'REAUTH_REQUIRED',
@@ -996,27 +961,17 @@ describe('Overview page — errors, retry, freshness and reload', () => {
     const api = makePopulatedApi({ getGitHubConnection: vi.fn().mockResolvedValue(reauth) });
     renderOverview(api);
 
-    const sourcesRegion = screen.getByRole('region', { name: '数据源状态' });
-    const link = await within(sourcesRegion).findByRole('link', {
-      name: 'GitHub 需要重新授权',
-    });
+    const footer = screen.getByRole('region', { name: '数据源状态' });
+    const link = await within(footer).findByRole('link', { name: 'GitHub 需要重新授权' });
     expect(link.getAttribute('href')).toBe('/github');
-    expect(flat(sourcesRegion)).toContain('GitHub reauthorization required');
+    expect(flat(footer)).toContain('GitHub reauthorization required');
     expect(await screen.findByRole('link', { name: 'Alpha' })).toBeTruthy();
+    expect(within(screen.getByRole('region', { name: '今日任务' })).getByText('Ship overview')).toBeTruthy();
     expect(
-      within(screen.getByRole('region', { name: '今日任务' })).getByText('Ship overview'),
-    ).toBeTruthy();
-    expect(
-      within(screen.getByRole('region', { name: '最近工作' })).getByRole('list', {
-        name: `今天 · ${TODAY_KEY}的已确认活动`,
-      }),
-    ).toBeTruthy();
+      screen.getByRole('region', { name: '最近动态' }).querySelectorAll('[data-event-id]').length,
+    ).toBe(5);
   });
 });
-
-function agentRegion(): HTMLElement {
-  return screen.getByRole('region', { name: 'Agent 会话' });
-}
 
 describe('Overview page — Needs Attention rules and compact failure semantics', () => {
   const HEALTH_AT = NOW_MS - 20 * MINUTE;
@@ -1133,7 +1088,7 @@ describe('Overview page — Needs Attention rules and compact failure semantics'
     ];
   }
 
-  it('renders real enabled Source problems and overdue Tasks with traceable facts, links and no extra rules', async () => {
+  it('renders real enabled Source problems and overdue Tasks compactly, expands all items, and keeps exclusions', async () => {
     const api = makeApi({
       listSources: vi.fn().mockResolvedValue(attentionSources()),
       listTasks: vi.fn().mockResolvedValue(attentionTasks()),
@@ -1141,94 +1096,72 @@ describe('Overview page — Needs Attention rules and compact failure semantics'
     });
     renderOverview(api);
 
-    const attention = screen.getByRole('region', { name: 'Needs Attention' });
-    const sourceList = await within(attention).findByRole('list', { name: '需要关注的来源' });
-    const sourceItems = within(sourceList).getAllByRole('listitem');
-    expect(sourceItems.map((item) => item.getAttribute('data-source-id'))).toEqual([
+    const attention = screen.getByRole('region', { name: '需要关注' });
+    expect(await within(attention).findByText('5 项')).toBeTruthy();
+    expect(attention.querySelectorAll('.ov-attention-item')).toHaveLength(2);
+    expect(within(attention).getByRole('button', { name: '查看全部 5 项' })).toBeTruthy();
+    fireEvent.click(within(attention).getByRole('button', { name: '查看全部 5 项' }));
+    expect(within(attention).getByRole('button', { name: '收起' })).toBeTruthy();
+    const items = Array.from(attention.querySelectorAll<HTMLElement>('.ov-attention-item'));
+    expect(items).toHaveLength(5);
+    expect(items.map((item) => item.getAttribute('data-entity'))).toEqual([
+      'source',
+      'source',
+      'source',
+      'task',
+      'task',
+    ]);
+    expect(items.map((item) => item.getAttribute('data-source-id') ?? item.getAttribute('data-task-id'))).toEqual([
       'git-error',
       'agent-partial',
       'github-stale',
-    ]);
-    for (const item of sourceItems) {
-      expect(item.getAttribute('data-entity')).toBe('source');
-    }
-    expect(sourceItems[0].getAttribute('data-condition')).toBe('health');
-    const healthText = flat(sourceItems[0]);
-    expect(healthText).toContain('来源异常');
-    expect(healthText).toContain('ERROR · 错误');
-    expect(healthText).toContain('Work Git');
-    expect(healthText).toContain('GIT');
-    expect(healthText).toContain('凭据已失效');
-    expect(healthText).toContain('健康检查于');
-    expect(healthText).toContain(localTimestamp(HEALTH_AT));
-    expect(sourceItems[0].querySelector(`time[datetime="${isoDateTime(HEALTH_AT)}"]`)).toBeTruthy();
-    expect(
-      within(sourceItems[0]).getByRole('link', { name: '查看 Work Git 的来源详情' }).getAttribute('href'),
-    ).toBe('/settings');
-
-    expect(sourceItems[1].getAttribute('data-condition')).toBe('partial-sync');
-    const partialText = flat(sourceItems[1]);
-    expect(partialText).toContain('同步部分完成');
-    expect(partialText).toContain('Agent Sync');
-    expect(partialText).toContain('AGENT');
-    expect(partialText).toContain('PARTIAL');
-    expect(partialText).toContain('1 个范围未覆盖');
-    expect(partialText).toContain('仓库未访问');
-    expect(partialText).toContain('同步结束于');
-    expect(sourceItems[1].querySelector(`time[datetime="${isoDateTime(PARTIAL_AT)}"]`)).toBeTruthy();
-
-    expect(sourceItems[2].getAttribute('data-condition')).toBe('stale');
-    const staleText = flat(sourceItems[2]);
-    expect(staleText).toContain('数据已过期');
-    expect(staleText).toContain('GitHub Sync');
-    expect(staleText).toContain('GITHUB');
-    expect(staleText).toContain('STALE');
-    expect(staleText).toContain('数据已过期（STALE）：最近成功确认已超过内部 TTL。');
-    expect(staleText).toContain('最近成功确认于');
-    expect(staleText).toContain(localTimestamp(STALE_AT));
-    expect(sourceItems[2].querySelector(`time[datetime="${isoDateTime(STALE_AT)}"]`)).toBeTruthy();
-
-    const taskList = within(attention).getByRole('list', { name: '需要关注的 Task' });
-    const taskItems = within(taskList).getAllByRole('listitem');
-    expect(taskItems.map((item) => item.getAttribute('data-task-id'))).toEqual([
       'overdue-orphan',
       'overdue-main',
     ]);
-    expect(taskItems[0].getAttribute('data-entity')).toBe('task');
-    expect(taskItems[0].getAttribute('data-condition')).toBe('overdue');
-    const orphanText = flat(taskItems[0]);
-    expect(orphanText).toContain('Orphan overdue');
-    expect(orphanText).toContain('BACKLOG · 待整理');
-    expect(orphanText).toContain('LOW · 低');
+
+    const healthText = flat(items[0]);
+    expect(items[0].getAttribute('data-condition')).toBe('health');
+    expect(healthText).toContain('来源异常「Work Git」');
+    expect(healthText).toContain('凭据已失效');
+    expect(healthText).toContain('健康检查于');
+    expect(healthText).toContain(localTimestamp(HEALTH_AT));
+    expect(within(items[0]).getByRole('link', { name: '查看来源' }).getAttribute('href')).toBe(
+      '/settings',
+    );
+
+    const partialText = flat(items[1]);
+    expect(items[1].getAttribute('data-condition')).toBe('partial-sync');
+    expect(partialText).toContain('同步部分完成「Agent Sync」');
+    expect(partialText).toContain('1 个范围未覆盖');
+    expect(partialText).toContain('仓库未访问');
+    expect(partialText).toContain('同步结束于');
+    expect(partialText).toContain(localTimestamp(PARTIAL_AT));
+
+    const staleText = flat(items[2]);
+    expect(items[2].getAttribute('data-condition')).toBe('stale');
+    expect(staleText).toContain('数据已过期「GitHub Sync」');
+    expect(staleText).toContain('数据已过期（STALE）：最近成功确认已超过内部 TTL。');
+    expect(staleText).toContain('最近成功确认于');
+    expect(staleText).toContain(localTimestamp(STALE_AT));
+
+    const orphanText = flat(items[3]);
+    expect(items[3].getAttribute('data-condition')).toBe('overdue');
+    expect(orphanText).toContain('逾期 Task「Orphan overdue」');
     expect(orphanText).toContain('未知 Project');
     expect(orphanText).toContain('p-missing');
-    expect(orphanText).toContain('2026-12-17');
-    expect(orphanText).toContain('已逾期：本机今天 2026-12-19，截止日期 2026-12-17（早于今天）。');
-    expect(taskItems[0].querySelector('time[datetime="2026-12-17"]')).toBeTruthy();
-    expect(
-      within(taskItems[0]).getByRole('link', { name: 'Orphan overdue' }).getAttribute('href'),
-    ).toBe('/tasks');
-    expect(
-      within(taskItems[0]).getByRole('link', { name: '打开 Tasks 看板：Orphan overdue' }).getAttribute('href'),
-    ).toBe('/tasks');
+    expect(orphanText).toContain('截止 12月17日');
+    expect(items[3].querySelector('time[datetime="2026-12-17"]')).toBeTruthy();
+    expect(within(items[3]).getByRole('link', { name: '查看 Task' }).getAttribute('href')).toBe('/tasks');
 
-    const mainText = flat(taskItems[1]);
-    expect(mainText).toContain('Fix overdue docs');
-    expect(mainText).toContain('IN_PROGRESS · 进行中');
-    expect(mainText).toContain('HIGH · 高');
+    const mainText = flat(items[4]);
+    expect(mainText).toContain('逾期 Task「Fix overdue docs」');
     expect(mainText).toContain('Alpha');
-    expect(mainText).toContain('2026-12-18');
-    expect(mainText).toContain('已逾期：本机今天 2026-12-19，截止日期 2026-12-18（早于今天）。');
-    expect(within(taskItems[1]).getByRole('link', { name: 'Fix overdue docs' }).getAttribute('href')).toBe(
-      '/tasks',
-    );
-    expect(within(taskItems[1]).getByRole('link', { name: 'Alpha' }).getAttribute('href')).toBe(
-      '/projects/p1',
-    );
-    expect(taskItems[1].querySelector('time[datetime="2026-12-18"]')).toBeTruthy();
+    expect(mainText).toContain('截止 12月18日');
+    expect(within(items[4]).getByRole('link', { name: 'Alpha' }).getAttribute('href')).toBe('/projects/p1');
+    expect(within(items[4]).getByRole('link', { name: '查看 Task' }).getAttribute('href')).toBe('/tasks');
+    expect(items[4].querySelector('time[datetime="2026-12-18"]')).toBeTruthy();
 
-    expect(within(attention).getByText('5 项')).toBeTruthy();
-    expect(within(attention).queryByText('当前没有需要关注的事项。')).toBeNull();
+    expect(within(attention).queryByText('当前没有需要关注的事项')).toBeNull();
     const attentionText = flat(attention);
     for (const hidden of [
       'Healthy Scanner',
@@ -1277,13 +1210,15 @@ describe('Overview page — Needs Attention rules and compact failure semantics'
     });
     renderOverview(api);
 
-    const attention = screen.getByRole('region', { name: 'Needs Attention' });
-    const sourceList = await within(attention).findByRole('list', { name: '需要关注的来源' });
-    const item = within(sourceList).getByRole('listitem');
+    const attention = screen.getByRole('region', { name: '需要关注' });
+    const item = await waitFor(() => {
+      const element = attention.querySelector<HTMLElement>('[data-source-id="stale-unknown"]');
+      expect(element).not.toBeNull();
+      return element as HTMLElement;
+    });
     expect(item.getAttribute('data-condition')).toBe('stale');
     const text = flat(item);
-    expect(text).toContain('Offline Cache');
-    expect(text).toContain('STALE · 已过期');
+    expect(text).toContain('数据已过期「Offline Cache」');
     expect(text).toContain('尚无成功确认时间');
     expect(text).toContain('最近成功确认已超过内部 TTL');
     expect(item.querySelector('time')).toBeNull();
@@ -1307,11 +1242,10 @@ describe('Overview page — Needs Attention rules and compact failure semantics'
       .mockResolvedValueOnce([makeTask({ id: 't-overdue', title: 'Fix overdue docs', dueDate: OVERDUE_DUE })]);
     renderOverview(makeApi({ listSources, listTasks }));
 
-    const attention = screen.getByRole('region', { name: 'Needs Attention' });
-    await within(attention).findByRole('list', { name: '需要关注的来源' });
-    expect(within(attention).getByText('2 项')).toBeTruthy();
-    expect(flat(attention)).toContain('Work Git');
-    expect(flat(attention)).toContain('Fix overdue docs');
+    const attention = screen.getByRole('region', { name: '需要关注' });
+    await within(attention).findByText('2 项');
+    expect(flat(attention)).toContain('来源异常「Work Git」');
+    expect(flat(attention)).toContain('逾期 Task「Fix overdue docs」');
 
     listSources.mockRejectedValueOnce(new Error('sources refresh failed'));
     listTasks.mockResolvedValueOnce([
@@ -1330,22 +1264,19 @@ describe('Overview page — Needs Attention rules and compact failure semantics'
     expect(flat(partialAlert)).toContain('Sources');
     const localAlert = await within(attention).findByText(/来源状态本次刷新失败/);
     expect(localAlert.closest('[role="alert"]')).toBeTruthy();
-    const staleText = flat(attention);
-    expect(staleText).toContain('sources refresh failed');
-    expect(staleText).toContain('以下仍保留上次成功读取的结果');
-    expect(staleText).toContain('Work Git');
-    expect(staleText).not.toContain('Fix overdue docs');
+    expect(flat(attention)).toContain('sources refresh failed');
+    expect(flat(attention)).toContain('Work Git');
+    expect(flat(attention)).not.toContain('Fix overdue docs');
     expect(within(attention).getByText('1 项')).toBeTruthy();
-    expect(within(attention).queryByText('当前没有需要关注的事项。')).toBeNull();
+    expect(within(attention).queryByText('当前没有需要关注的事项')).toBeNull();
 
     listSources.mockResolvedValueOnce([makeSource({ id: 'git-ok', displayName: 'Healthy Git' })]);
     listTasks.mockResolvedValueOnce([]);
     fireEvent.click(screen.getByRole('button', { name: '刷新 Overview' }));
 
     await waitFor(() =>
-      expect(within(attention).getByText('当前没有需要关注的事项。')).toBeTruthy(),
+      expect(within(attention).getByText('当前没有需要关注的事项')).toBeTruthy(),
     );
-    expect(within(attention).getByText('0 项')).toBeTruthy();
     expect(flat(attention)).not.toContain('Work Git');
     expect(within(attention).queryByText(/来源状态本次刷新失败/)).toBeNull();
     expect(screen.queryByText(/本次刷新有/)).toBeNull();
@@ -1364,20 +1295,16 @@ describe('Overview page — Needs Attention rules and compact failure semantics'
     });
     renderOverview(api);
 
-    const attention = screen.getByRole('region', { name: 'Needs Attention' });
+    const attention = screen.getByRole('region', { name: '需要关注' });
     const alert = await within(attention).findByText(/无法读取来源状态/);
     expect(alert.closest('[role="alert"]')).toBeTruthy();
-    const text = flat(attention);
-    expect(text).toContain('sources read failed');
-    expect(text).toContain('来源提醒可能不完整');
-    expect(within(attention).getByText('部分数据不可用')).toBeTruthy();
+    expect(flat(attention)).toContain('sources read failed');
+    expect(flat(attention)).toContain('来源提醒可能不完整');
+    expect(within(attention).queryByText('当前没有需要关注的事项')).toBeNull();
     expect(within(attention).queryByText('0 项')).toBeNull();
-    expect(within(attention).queryByText('当前没有需要关注的事项。')).toBeNull();
     expect(attention.querySelector('[data-entity="source"]')).toBeNull();
-
-    const taskList = await within(attention).findByRole('list', { name: '需要关注的 Task' });
-    expect(flat(taskList)).toContain('Fix overdue docs');
-    expect(flat(taskList)).toContain('Alpha');
+    expect(flat(attention)).toContain('逾期 Task「Fix overdue docs」');
+    expect(within(attention).getByRole('link', { name: 'Alpha' }).getAttribute('href')).toBe('/projects/p1');
   });
 
   it('shows loaded Source items and an error without an empty state when Tasks fail initially', async () => {
@@ -1394,18 +1321,16 @@ describe('Overview page — Needs Attention rules and compact failure semantics'
     });
     renderOverview(api);
 
-    const attention = screen.getByRole('region', { name: 'Needs Attention' });
-    const sourceList = await within(attention).findByRole('list', { name: '需要关注的来源' });
-    expect(flat(sourceList)).toContain('Work Git');
-    expect(flat(sourceList)).toContain('来源健康检查失败');
+    const attention = screen.getByRole('region', { name: '需要关注' });
+    await within(attention).findByText('来源异常「Work Git」');
+    expect(flat(attention)).toContain('来源健康检查失败');
     const alert = await within(attention).findByText(/无法读取 Tasks/);
     expect(alert.closest('[role="alert"]')).toBeTruthy();
-    const text = flat(attention);
-    expect(text).toContain('tasks read failed');
-    expect(text).toContain('逾期 Task 可能不完整');
-    expect(within(attention).getByText('部分数据不可用')).toBeTruthy();
+    expect(flat(attention)).toContain('tasks read failed');
+    expect(flat(attention)).toContain('逾期 Task 可能不完整');
+    expect(within(attention).getByText('1 项')).toBeTruthy();
+    expect(within(attention).queryByText('当前没有需要关注的事项')).toBeNull();
     expect(within(attention).queryByText('0 项')).toBeNull();
-    expect(within(attention).queryByText('当前没有需要关注的事项。')).toBeNull();
   });
 
   it('does not show an all-clear line when a refresh fails with previously empty last-good data', async () => {
@@ -1415,15 +1340,14 @@ describe('Overview page — Needs Attention rules and compact failure semantics'
       .mockRejectedValueOnce(new Error('sources refresh failed'));
     renderOverview(makeApi({ listSources }));
 
-    const attention = screen.getByRole('region', { name: 'Needs Attention' });
-    await within(attention).findByText('当前没有需要关注的事项。');
-    expect(within(attention).getByText('0 项')).toBeTruthy();
+    const attention = screen.getByRole('region', { name: '需要关注' });
+    await within(attention).findByText('当前没有需要关注的事项');
 
     fireEvent.click(screen.getByRole('button', { name: '刷新 Overview' }));
     await waitFor(() =>
-      expect(within(attention).getByText('部分数据不可用')).toBeTruthy(),
+      expect(within(attention).getByRole('alert').textContent).toContain('sources refresh failed'),
     );
-    expect(within(attention).getByRole('alert').textContent).toContain('sources refresh failed');
-    expect(within(attention).queryByText('当前没有需要关注的事项。')).toBeNull();
+    expect(within(attention).queryByText('当前没有需要关注的事项')).toBeNull();
+    expect(within(attention).queryByText('0 项')).toBeNull();
   });
 });

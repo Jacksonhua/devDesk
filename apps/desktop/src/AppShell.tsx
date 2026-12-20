@@ -8,7 +8,7 @@ export function BrandLockup() {
       <span className="brand-mark" aria-hidden="true">D</span>
       <div>
         <div className="brand-name">DevDesk</div>
-        <div className="brand-subtitle">Personal developer workspace</div>
+        <div className="brand-subtitle">本地开发者工作台</div>
       </div>
     </div>
   );

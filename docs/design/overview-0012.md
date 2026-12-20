@@ -1,6 +1,6 @@
 # Overview：真实 Project、Task 与 Activity 的信息入口（0012）
 
-> 2026-12-20：Overview 的展示层已由 [0039 Overview V2](overview-v2-0039.md) 收敛。数据资格、证据与刷新/失败边界沿用本文；卡片布局、今日任务上限（3 条未完成）、完整状态分布的移除、Recent Work 日期分组与底部来源细带以 0039 为准。
+> 2026-12-20：Overview 的展示层已由 [0039 Overview V2](overview-v2-0039.md) 与 [0041 Graphite Ledger](overview-graphite-ledger-0041.md) 演进。数据资格、证据与刷新/失败边界沿用本文；当前界面布局、组件与 tokens 以 0041 为准。
 
 - 日期：2026-12-19
 - 范围：把 `/overview` 的 `ModulePlaceholder` 替换为只读真实数据 Dashboard；单一 AppShell 与既有导航不变。

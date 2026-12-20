@@ -141,9 +141,9 @@ describe('application navigation shell', () => {
 
   it('renders the real Overview at /overview and marks Overview current', async () => {
     const api = renderAt('/overview');
-    expect(await screen.findByRole('heading', { level: 1, name: 'Overview' })).toBeTruthy();
+    const heading = await screen.findByRole('heading', { level: 1 });
+    expect(heading.textContent).toMatch(/^(早上好|中午好|下午好|晚上好)。$/);
     expect(screen.getByRole('link', { name: 'Overview' }).getAttribute('aria-current')).toBe('page');
-    expect(screen.queryByRole('heading', { level: 1, name: 'Overview 尚未接入' })).toBeNull();
     expect(await screen.findByText('还没有 Task')).toBeTruthy();
     expect(api.listProjects).toHaveBeenCalledOnce();
     expect(api.listTasks).toHaveBeenCalledOnce();

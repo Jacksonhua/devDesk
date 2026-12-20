@@ -4,15 +4,15 @@
 
 `C:\Users\asd11\.agents\skills\awesome-design-md\design-md\linear.app\DESIGN.md`
 
-本文件是项目级路由与约束，不复制整份样式库。实现前先读所选风格的 `DESIGN.md`，本文件的约束优先。
+本文件是项目级路由与约束，不复制整份样式库。实现前先读所选风格的 `DESIGN.md`，本文件的约束优先。0041 起产品桌面端使用 **Graphite Ledger** 设计系统，线性工具的结构感保留，但不再使用大面积纯黑画布。
 
 ## 视觉原则
 
-- 画布 `#010102`，表面依次 `#0f1011`、`#141516`、`#18191a`、`#191a1b`；用细线和表面层级表达深度，不用大气渐变、光斑或厚重阴影。
-- 主文字 `#f7f8f8`，次级 `#d0d6e0`，弱化 `#8a8f98`；细线 `#23252a`，强调细线 `#34343a`。
-- **唯一品牌强调色**是淡紫蓝 `#5e6ad2`（hover `#828fff`），只用于主 CTA、焦点、链接和进行中强调。已完成状态可用成功绿 `#27a644` 搭配文字／图标。
-- 标题使用较紧的负字距和 500–600 字重；大号进度数字是视觉焦点。编号、分支、路径用等宽字体。采用样式文档允许的本地／回退字体，不依赖远程字体。
-- 卡片、输入和按钮使用克制圆角（6–16px）；不用胶囊主按钮。信息层级来自表面、间距和字重，不靠装饰。
+- 画布 `#14171c`，侧栏 `#101317`，主表面 `#1a1e24`，抬起表面 `#20252c`，账本/内嵌表面 `#161a20`；用低对比细线（`#2a3038` / `#3a424d`）和细微明度差表达深度，不用大气渐变、光斑或厚重阴影。
+- 主文字 `#eef1f4`，次级 `#c4cbd4`，弱化 `#949da8`，时间/短元数据 `#838d99`；保证关键文字在表面上的对比度 ≥4.5:1。
+- **唯一品牌强调色**是 Muted Indigo：`#8b99e4` 用于链接、选中与进行中，主实心按钮 `#5967c4`（hover `#5060bf`）。Sage `#8db8a4` 仅用于正常/干净/可用，Warm Amber `#d7b384` 用于提醒/变更/过期，Red `#d98b85` 仅用于错误、冲突与严重异常。
+- 标题使用较紧的负字距和 500–600 字重；项目名、任务标题、事件内容优先于技术元数据。编号、分支、短哈希、时间才使用等宽字体，不再让所有辅助文案变成小号 monospace，也不再使用装饰性全大写英文 eyebrow。采用本地／回退字体，不依赖远程字体。
+- 卡片、输入和按钮使用克制圆角（6–14px）；不用胶囊主按钮、不使用大面积彩色 Badge。信息层级来自表面、间距、字重与留白，不靠装饰。
 - 动效克制：只给 hover、焦点、展开等必要反馈。尊重 `prefers-reduced-motion`。
 - 深色背景和文本、按钮要核对对比度；状态始终配合文字或图标，焦点环清晰可见。
 
@@ -27,13 +27,14 @@
 
 - 看板是自包含 HTML/CSS/JS；无远程图片、字体、脚本或 CDN。
 - 静态 HTML 快照是只读的，不显示写入入口。通过本地看板服务访问时才提供可写操作。
-- 更细的色值、字阶、表面和组件约定以选定的 Awesome Design MD `linear.app` 文档为依据；产品 UI 的公式化 tokens 在 `apps/desktop/src/styles.css`，本地工作流看板的对应 tokens 在 `tools/task-board/render.mjs`。
+- 产品 UI 的公式化 tokens 以 `apps/desktop/src/design-tokens.css` 为单一源（Graphite/Slate 色彩、字体、间距、圆角、兼容别名）；旧页面未重排的部分继续通过兼容别名读取，不再新增一套色板。本地工作流看板的对应 tokens 在 `tools/task-board/render.mjs`。
 
 ## 产品应用壳与共享控件
 
 - 0037 已落地：左导航按「工作台 / 连接 / 系统」分组、统一 Lucide 图标；内容区只保留一个当前上下文，不叠加重复顶部操作栏。窄屏下导航变为换行标签，不移出视野。
 - 所有业务页面使用 `apps/desktop/src/AppShell.tsx`、`pages/`、`ui.tsx` 和 `ui.css`；路由与文案元数据集中在 `navigation.ts`。不要为某个页面再建独立侧栏或复制一套 tokens。
 - 共用基础：`Button`（primary／quiet／ghost）、`StatusBadge`（neutral／success／attention／info）、`PageHeader`、`StatePanel`（loading／empty／error／unavailable／permission-denied）、`TextField`、`SearchField`、`SelectField`、`TextAreaField`、`Modal`。原生控件通过 shared 风格类和焦点环保持一致。
+- Overview 使用 `apps/desktop/src/overview/OverviewComponents.tsx` 的展示组件：`SectionHeader`、`StatusIndicator`、`ProjectItem`、`TaskItem`、`ActivityItem`、`EmptyState`、`SourceStatus`；只负责展示，不访问 API 或修改真实数据。完整规范见 [docs/design/overview-graphite-ledger-0041.md](docs/design/overview-graphite-ledger-0041.md)。
 - 完整规范与扩展示例见 [docs/design/ui-foundation.md](docs/design/ui-foundation.md)。
 
 ## 外部设计参考
