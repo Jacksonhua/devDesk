@@ -9,7 +9,7 @@
 
 V1 **只从两次相邻、完整、成功的本地 Git 观察之间的净状态差异**产生两类新活动：
 
-| 建议事件类型 | 什么变化成立 | 事件主体 | 发生时间 | 去重语义 |
+| 已确认事件类型 | 什么变化成立 | 事件主体 | 发生时间 | 去重语义 |
 |---|---|---|---|---|
 | `GIT_CHECKOUT_CHANGED`（新类型） | 同一 ProjectPath 的**当前检出身份类别**发生变化：命名分支 A → 命名分支 B、命名分支 → 分离 HEAD、分离 HEAD → 命名分支。分支名相同而 OID 改变不算；分离 HEAD → 另一个分离 HEAD 不算。 | ProjectPath（`source_id = projectPathId`），归因到观察时的 Project | `occurred_at = NULL`；`time_source = NULL`；`collected_at = 第二次完整观察确认新状态的时间`；`is_backfilled = 0` | 每一次确认的净转换只记一次。A→B→A→B 在不同观察间发生，是两个 B 转换，可各记一次。 |
 | `GIT_WORKTREE_CHANGED`（复用现有示例名） | 同一 ProjectPath 的**粗粒度工作区状态类别**发生变化：`CLEAN` ↔ `CHANGES` ↔ `CONFLICTED`。只改计数（例如 modified 1→2、staged/modified 互换）不算。 | 同上 | 同上：未知发生时间，只按检测语义显示 | 每一次确认的净类别转换只记一次；同一状态重复观察不再记。 |
