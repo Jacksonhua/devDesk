@@ -17,7 +17,7 @@ started_at: 2026-12-20T15:04:03.424Z
 
 ## Acceptance criteria
 
-- [ ] 建立统一 Design Tokens（Graphite/Slate 色彩、字体、间距、圆角），取消纯黑画布并收敛状态色。
+- [x] 建立统一 Design Tokens（Graphite/Slate 色彩、字体、间距、圆角），取消纯黑画布并收敛状态色。
 - [ ] 建立并复用 SectionHeader、StatusIndicator、ProjectItem、TaskItem、ActivityItem、EmptyState、SourceStatus 展示组件。
 - [ ] Overview 采用确认稿布局：顶部日期欢迎语与刷新、紧凑 Needs Attention、左侧我的项目、右侧今日任务与紧凑 AI Coding、底部单行账本式最近动态与数据源状态。
 - [ ] My Projects 每条保留项目名、分支与工作区状态、最近提交摘要和详情入口，字号与行距按确认稿放松并保持最多 5 项。
