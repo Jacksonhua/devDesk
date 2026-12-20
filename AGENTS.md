@@ -23,6 +23,10 @@
 12. **测试预算：实现者只跑聚焦测试 + fmt/clippy/typecheck；controller 在合并最新 main 后的最终树只跑一次全量 Rust、一次前端 test 和一次 build。** 不重复全量、不追无关既有时序 flake（记录确切测试名，单独复跑或复跑其测试二进制；当前已知 `tests/projects.rs::detached_and_unborn_heads_are_reported_without_inventing_commits` 为并行负载偶发）。真实窗口抽查在冻结后按验收点做一次有代表性的检查，不每步打印 DOM/做大量 CDP 调用。
 13. **不要多个 worktree 共用同一个可变 Cargo target 目录。** 每个并发实现使用独立的 `CARGO_TARGET_DIR`（按任务区分）；共享缓存只在确认无并发构建时复用。遇到生成文件/指纹缺失按缓存损坏处理并换 target，不清其他会话的缓存。测试中的 Git 非零退出（含 Windows `-1073741510`）一律按失败/部分处理，不推进游标、不吞错；记录确切命令与环境后复现。
 14. **共享测试 mock 要收敛。** 新增 `DesktopApi` 方法时同步更新共享 factory（优先抽取一个共享 `makeApi`，避免每个测试文件各自复制）；合并 main 后必须跑 `pnpm --dir apps/desktop build`，不能只依赖 Git 文本合并没有冲突。大段 diff／日志写文件、只回报摘要；不要复制整个上一任务的几千行测试 harness，先复用/抽取共享 helper。
+15. **时间盒是硬停点，不是提示词。** controller 从看板 `started_at` 记开始时间，并在每次检查/报告中写明已用分钟。首个检查点（10–15 分钟）必须已有已提交、可验证的首个小片；到点无 commit，立即要求实现者在 ≤2–3 分钟内提交可编译状态；仍不提交就由 controller 接管或终止该子 agent，不得继续等到 30 分钟。20 分钟核心尚未完成即缩范围，30 分钟冻结实现（只允许修失败测试/必要文档），45 分钟仍未通过最终自动门禁必须停手报告当前状态与阻塞；常规任务不得无汇报地拖到 60 分钟以上。Review 与一轮针对性修复合计 ≤15 分钟，再次不收敛由 controller 接管或缩范围，不开启第二轮开放式排查。
+16. **提交前必须跑“直接受影响的旧测试”。** 除新测试外，实现者要运行所有直接受影响的旧测试文件／测试二进制（仍不是全量）。涉及 migration 时必须全局 grep 并更新所有硬编码 schema 表清单、migration 版本/数量断言，并运行这些 schema 测试；新增或修改事件生产者时必须 grep ActivityEvent 的数量/列表断言并运行受影响旧测试，禁止只测新文件或靠放宽断言通过。最终 `cargo fmt --all -- --check` 与 `cargo clippy --all-targets -- -D warnings` 必须包含测试 target；只跑 `--lib` 不算通过。
+17. **最终门禁一次有效执行，先检查环境再启动。** 全量前端前先看 CPU／内存与高负载进程；全量 test 与 build 不并发运行。高负载时首次就直接用受控 `--maxWorkers=2 --testTimeout=20000` 并记录原因，不先默认跑失败两轮再换参数。环境超时可按失败名单定点复跑；只有真实断言失败或代码再次变更才重跑全量。日志写文件并只读失败名/计数，不打印整段 DOM 或全量测试输出。启动门禁前确认最新 main 已合入、工作树干净、受影响旧测试已过。
+18. **构建缓存缺失要记录并先查后编，不能靠反复换目录兜底。** 每个任务/最终门禁使用独立 `CARGO_TARGET_DIR`；复用已有 target 前检查 `debug|release/build/libsqlite3-sys-*/out/bindgen.rs` 及生成文件是否存在，缺失就直接换新 target、不清共享目录，也不原目录反复重编。把 target 路径、profile、缺失文件、失败命令与时间戳写入任务报告及 [并行协作规范](docs/workflows/parallel-tasks-and-subagents.md) 的 0016 复盘。`libsqlite3-sys` bindgen 文件反复丢失的根因尚未闭环；下一个任务前必须先做最小复现/诊断，不得再把“换 target 全量重编”当成问题已解决。
 
 ## 1. 开始工作前
 

@@ -94,14 +94,14 @@
 
 - [ ] 只允许改的目录/文件（防同文件并发写）；提交前只 `git add <明确路径>`，绝不 `git add -A`，不 push/merge main、不改 tracker/.sdd。
 - [ ] 先读 plan 与 `AGENTS.md`、对应工单验收；实现顺序与接口契约。
-- [ ] 时间盒：“先尽快实现一小片并提交；XX 分钟内给我一次状态；到点未完成则停止扩 scope、提交可保留部分并报告”；阻塞立即报告。
-- [ ] 验证命令仅聚焦测试 + fmt/clippy/typecheck；**明确不要跑全量 Rust 套件**（由 controller 跑）。
+- [ ] 时间盒：“先尽快实现一小片并提交；XX 分钟内给我一次状态并写明已用分钟；到点未完成则停止扩 scope、提交可保留部分并报告”；阻塞立即报告。到首个检查点没有 commit 时，按 §4.2 立即止损，不继续等。
+- [ ] 验证命令仅聚焦测试 + fmt/clippy/typecheck；**明确不要跑全量 Rust 套件**（由 controller 跑），但必须包含“直接受影响的旧测试”，并按 §4.3 做 migration／事件生产者的断言影响面预检；最终必须跑 `cargo clippy --all-targets -- -D warnings`，只跑 `--lib` 不算。
 - [ ] 增量提交与报告要求（≤20 行最终回复：状态/commit/测试计数/阻塞/报告路径）。
 - [ ] 不得复制庞大 harness；复用/抽取共享 helper。
 
 ### 进行中（controller）
 
-- [ ] 10–15 分钟检查一次 `git log`、`git status`、报告/日志；发现长时间无新 commit 或日志停滞要介入（缩小范围/要求提交 WIP/换人）。
+- [ ] 从看板 `started_at` 记开始时间，10–15 分钟检查一次 `git log`、`git status`、报告/日志并要求报告写明已用分钟；检查点无 commit 就按 §4.2 要求 ≤2–3 分钟提交，仍不提交则立即终止子 agent／接管原 WIP，不能只再等一轮。20／30／45 分钟硬停点见 §4.2。
 - [ ] 子 agent 失败：立刻查 WIP 与残留进程 → 在**原 worktree** 恢复或换实现者；平台错误如实记录；不要空等用户来问。
 - [ ] main 前进时：合并前先看 main 变化；合并后检查 migration version 唯一、补共享 fixture/冲突，保留双方行为。
 - [ ] 不在多个 worktree 同时使用同一个可变 Cargo target。
@@ -110,10 +110,96 @@
 
 - [ ] 先 `git merge main`（若 main 前进），解决冲突；确认没有两个同版本 migration；根据需要重编号并更新所有断言/文档。
 - [ ] 分支 worktree 干净（实现/测试/文档全部已提交；`.sdd`/临时日志在 worktree 外或已清理、不提交）。
-- [ ] 最终树上跑**一次**全量 Rust、一次前端 test、一次 build、fmt check；如遇已知无关 flake，记录并隔离重跑，不修改无关测试。
+- [ ] 最终树上跑**一次**全量 Rust、一次前端 test、一次 build、fmt check；开跑前按 §4.4 先看环境／target 生成文件并顺序执行，不把 test 与 build 并发。高负载时从第一次就受控并行与超时；环境超时只隔离复跑失败名单，保留日志，不打印整段 DOM。如遇真实断言失败，修复后按预算重跑。
 - [ ] `git merge --no-ff feature/...` 合入 main；通过看板 API 按真实证据逐项验收并完成；**不 push main**。
 - [ ] 完成后汇报：实现摘要、测试数量、分支/merge commit、未 push、已知限制、下一步可做任务。
 
 ## 3. 这次事故的一句话总结
 
 **耗时不是平台卡死，而是流程把风险放大了：大任务给了单个子 agent、没设时间盒与检查点、没要求小步提交；失败后没有立即从 WIP 恢复；并行分支各自取 migration 版本、共享可变构建目录和复制测试 fixture 又制造了额外合并/验证成本。** 以后按上面的清单执行：小步、限时、聚焦测试、合并前查 migration 号、失败即恢复、最终树只回归一次。
+
+## 4. 0016 复盘（2026-12-20）：硬停点、受影响测试预检与构建缓存
+
+### 4.1 实测时间线（Asia/Shanghai）
+
+0016 从 `12:08:36` 开始到 `13:22:17` 关闭，共 **73 分 41 秒**。虽然已有 §1 的“时间盒、小步提交”规则，仍然发生了与 0010 同类的超时；这次不再把它归为平台或偶发。
+
+| 时间 | 事实 | 判断 |
+|---|---|---|
+| 12:08:36 | 任务开始 | 没有把开始时间当作强制计时起点。 |
+| 12:13 检查点 | `git log` 仍无实现 commit，只有未提交 WIP | 没有立即止损；催了一次后仍继续等待。 |
+| 12:33:41 | 第一笔实现提交 `32166c8` | 距开始 **25 分 05 秒**，首个提交过晚，验证了“到点必须提交 WIP”没有执行。 |
+| 12:33–12:51 | Review → Important 修复 `12d5017`（12:49:46）→ 复审通过 | 质量循环本身有效；但旧 schema 断言漏更新是提交前就该发现的。 |
+| 12:52–13:15 | 最终门禁、旧 0010 测试断言修复 `e3095ba`、Clippy 测试 target 修复、合并 `3bc2739` | 前端全量跑了 3 次；Rust 全量跑了 2 次；Clippy 从 `--lib` 才发现测试 target 的 lint。 |
+| 12:58–13:09 | 全新 debug target 编译并运行，撞上 0010 旧断言失败 | 约 11 分钟；受旧测试未预检和缓存重编双重影响。 |
+| 13:15–13:19:54 | 旧 release target 缺 `bindgen.rs`，换全新 target 重编并打包 | 约 5 分钟全量重编，是反复出现的构建缓存问题，不是产品代码故障。 |
+| 13:19–13:22 | 安装、真实窗口验收、恢复数据、关闭工单 | 约 2 分钟，不是主要成本。 |
+
+**直接根因：**
+
+1. 时间盒只写在 prompt 里，controller 到点没有硬止损；首个检查点无 commit 后还允许继续 20 分钟。
+2. 实现者只测新文件，没有跑所有直接受影响的旧测试；migration 新表与新增事件类型分别造成旧 schema 列表和 0010 分支切换测试失败。Reviewer 只读源码没有运行这些测试，不能替代提交前预检。
+3. `libsqlite3-sys` 的 `bindgen.rs` 在工作 target 中再次缺失，换新 target 导致 debug 约 11 分钟、release 约 5 分钟的完整重编；具体丢失原因尚未查明，不能用“缓存损坏”一句话当作已解决。
+4. 前端首跑没有先看外部重载进程（当时另一个桌面进程长期占约 90% CPU）并与 build 并发，默认 5 秒超时造成多次失败；应先受控并行／超时，并保留 JSON 日志。
+5. Clippy 只在实现阶段跑了 `--lib`，只到最终门禁 `--all-targets` 才发现新集成测试中的 lint；最终绿树又被机械修正一次，必须重跑受影响测试。
+
+### 4.2 硬停点（controller 执行，不是建议）
+
+开始从看板的 `started_at` 记录到任务报告；每次状态检查与向用户汇报都写明“已用 X 分钟”。`wait_agent` 返回不等于阶段达标，必须看 clock、`git log`、`git status` 与可验证测试结果。
+
+| 已用时间 | 必须发生的动作 |
+|---|---|
+| 0 分钟 | 记录开始时间、前缀预算、专用 `CARGO_TARGET_DIR` 与当前 CPU／高负载进程。 |
+| 10–15 分钟 | **首个已提交、可独立验证的小片必须存在**。若没有 commit：立即向实现者发“停止扩展，≤2–3 分钟内提交可编译状态并报已用分钟”；若仍不提交，controller 终止该子 agent／接管原 worktree WIP（不新开 worktree 重做）。 |
+| 20 分钟 | 核心纵向路径仍未完成 → 缩小范围；不要新增可选测试、架构抽象或文档润色。 |
+| 25–30 分钟 | **硬冻结实现**；只允许修失败测试、必要文档与验证。不得开始新特性或宽泛重构。 |
+| 45 分钟 | 仍未通过最终自动门禁 → 停手并向用户报告当前绿／红状态、已用分钟、测试日志和具体阻塞；不得静默继续长排查。若此时正在等待已经启动且预计 ≤10 分钟结束的验证，可继续收尾，但必须带预计结束时间汇报。 |
+| 60 分钟 | 常规工单的绝对截止：不得仍然“正在做”。没有交付就报告未完成／阻塞与可恢复的 WIP，不把超时藏在“快好了”里。 |
+
+Review 预算：reviewer 结论 ≤10 分钟；一轮针对性修复 ≤10 分钟；delta 复审 ≤5 分钟。第二次复审仍不收敛就由 controller 接管或缩范围，不开启开放式调查轮次。
+
+### 4.3 受影响旧测试预检（实现者完成，controller 抽查）
+
+“聚焦测试”不是“只跑刚写的新测试”。先列出本任务改变了哪些共享契约，再运行所有可能被该变化影响的旧测试文件／测试二进制；仍不跑无关全量。
+
+- **新增／修改 migration：** 在 `apps/desktop/src-tauri/tests` 全局搜索 `sqlite_master`、`sqlite_sequence`、`migration_version`、`migrations.len()`、`vec![1, 2,`、`table_count`、新表名相邻的 schema 列表；更新所有精确表清单、迁移版本／成功标记断言，并直接运行每个受影响测试（或对应测试二进制）。不能只依赖新 schema 测试。
+- **新增／修改 Activity 事件生产者：** 搜索 `list_visible_activity_events`、`activity_count`、`events.len()`、`activity_events` 的旧精确计数／完全相等断言；0016 的 checkout 事件会让旧的“只比 commit”断言多一条，必须把 commit 与 change 事件分开断言、保留原“不重不漏”证明，而不是删除精确断言或直接过滤掉所有东西。运行受影响的旧 producer 测试文件。
+- **测试文件也是最终 lint 对象：** 完成最后一次测试改动后运行 `cargo fmt --all -- --check` 与 `cargo clippy --all-targets -- -D warnings`。实现报告必须写实际跑的完整命令；只写 `cargo clippy --lib`／`cargo check --lib` 不代表通过。
+- Reviewer 的只读审阅也要扫上述硬编码契约的爆炸半径；发现可疑旧断言，应要求/触发受影响测试，而不是等到 controller 全量才发现。
+
+### 4.4 最终门禁一次有效执行（先环境，后命令）
+
+1. 确认最新 main 已合入，worktree 干净，实现者已完成 §4.3 的受影响测试预检与 `--all-targets` Clippy。
+2. 开跑前看负载：`Get-Process | Sort-Object CPU -Descending | Select-Object -First 10 Id,ProcessName,CPU`，并结合近期 CPU 采样；不要结束用户进程。全量 test 与 build **顺序执行**，不要并发抢 CPU。
+3. 高负载时首次就直接用受控前端命令（不改测试源码阈值）：
+
+   ```powershell
+   pnpm --dir apps/desktop exec vitest run --maxWorkers=2 --testTimeout=20000
+   ```
+
+   记录触发原因（外部进程名／CPU／默认超时失败的测试名），不要先用默认参数跑两轮再换。把输出写日志，用 JSON 报告只提取通过/失败数、失败文件与首个错误摘要。
+4. 判定失败类型：外部负载导致的 `TestTimeoutError` 可以只对失败名单定点复跑；真实 `AssertionError`／编译或 lint 错误必须修代码或测试，再重跑受影响范围。只有代码／测试再次变化或原因不明会改变结论时才重跑全量；最后报告要给出最终“全量通过”的那一次命令与总数。禁止重跑全量来掩盖真实失败。
+5. Rust 全量前先按 §4.5 检查 target 完整性；跑失败就保存完整日志，只回传失败测试名与关键断言，不贴整段 Activity/ DOM。
+6. 最后再跑 build（`pnpm --dir apps/desktop build`）、安装包与按验收点的一次代表性真实窗口检查。最后的小机械修正（如 Clippy-only 的测试表达式改动）也要重跑直接受影响测试并报告，不能只靠“语义等价”口头判断。
+
+### 4.5 构建缓存：`bindgen.rs` 丢失是未闭环问题，不是正常步骤
+
+**已观察到的事实（0016）：**
+
+- 实现者 target `C:\Users\asd11\AppData\Local\Temp\devdesk-targets\0016` 的 `debug/build/libsqlite3-sys/.../out/bindgen.rs` 在最终全量时缺失；编译报 `couldn't find file ...\out/bindgen.rs`。
+- 复用的旧 release target `C:\Users\asd11\AppData\Local\Temp\devdesk-0010-release-target` 在 release 构建时也缺失同类 `out/bindgen.rs`。
+- 新建 `...\devdesk-targets\0016-final-fresh`（debug）和 `...\devdesk-targets\0016-release-fresh`（release）可以正常从零编译。这只能证明换 target 可绕过，**没有解释文件为什么消失**。
+
+**复现／处置规则：**
+
+- 每个实现者、controller 全量、release 构建各自使用独立 `CARGO_TARGET_DIR`；不得同时有两个 cargo 进程写同一目录。
+- 复用 target 前查看其 `debug\build\libsqlite3-sys-*\out\` 与 `release\build\libsqlite3-sys-*\out\`：如果已有该包构建目录／fingerprint 但关键生成文件（至少 `bindgen.rs`）缺失，按损坏处理，直接换新目录；不要在原目录 `cargo clean` 赌修复，也不要删别人的 target。
+- 记录事件：target 路径、profile、缺失文件完整路径、失败命令与耗时、是否并行跑过 cargo、运行哪个 cargo 子命令（test/check/clippy/build）、时间戳。保留坏 target 供诊断，直到查明原因才清理。
+- 缺失文件后**不要连续换目录重试两次以上**；若连续出现，停止任务并在报告中列为阻塞，不要让每个任务靠 5–11 分钟全新重编来“顺利交付”。
+- **下一个任务开始前必须做最小复现／诊断**（谁删了／没生成 `bindgen.rs`；检查 build-script 输出、fingerprint、是否曾并行 cargo、外部清理／杀软是否介入）。未查清前，这是一个 open 构建可靠性问题，不是可以继续忽略的惯例。相关诊断结论继续补充到本节。
+
+### 4.6 超时后的反馈
+
+- 一旦任一硬停点被突破，马上在任务报告按 §4.1 格式记下实际时间线、已用分钟与最少一个具体纠正动作；不要等用户问“怎么又超时”。
+- 汇报只写里程碑、阻塞、已用分钟与结果；不重复贴整段 DOM、全量 diff 或每次小检查。把日志留档，结果引用计数和失败名即可。
+- 规则只有在下一次任务中按 §4.2 硬停点执行、§4.3 预检、§4.4 一次门禁和 §4.5 缓存诊断都做出来才算生效；写进文档本身不减少一分钟。
