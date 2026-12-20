@@ -1,5 +1,15 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
+import {
+  ArrowRight,
+  Bot,
+  CircleAlert,
+  CircleCheck,
+  FolderKanban,
+  GitBranch,
+  LoaderCircle,
+  RefreshCw,
+} from 'lucide-react';
 
 import {
   errorMessage,
@@ -12,13 +22,18 @@ import {
   type Task,
   type TaskPriority,
 } from '../api';
-import { Button, PageHeader, StatePanel, StatusBadge } from '../ui';
+import { Button, PageHeader, StatePanel, StatusBadge, type BadgeTone } from '../ui';
 import { TASK_STATUS_LABELS, describeActivityEvent } from './activityFormat';
-import { isKnownOccurrenceTime, localDateKey } from './activityModel';
+import {
+  formatActivityDateHeading,
+  isKnownOccurrenceTime,
+  localDateKey,
+} from './activityModel';
 import {
   buildRecentActivity,
   buildRecentProjects,
   buildTodayTasks,
+  resolveActivityProjectLabel,
   summarizeGitHubConnection,
   type RecentProjectItem,
   type RecentProjectsView,
@@ -27,6 +42,7 @@ import { isoDateTime, localTimestamp, shortHash } from './projectFormat';
 import {
   SOURCE_FRESHNESS_LABEL,
   SOURCE_HEALTH_LABEL,
+  SOURCE_SYNC_LABEL,
 } from './sourceFormat';
 import {
   buildNeedsAttention,
@@ -36,17 +52,14 @@ import {
 } from './needsAttention';
 
 /**
- * 0012 Overview (Dashboard): a read-only composition of already-existing typed desktop reads.
+ * Overview V2: a compact, read-only personal developer workbench.
  *
- * Every number and row comes from `listProjects`, `listTasks`, `listActivityEvents`,
- * `getGitHubConnection` or `listSources` (0013 Needs Attention). There is no new backend
- * command, no SQLite access from React, no write/mutation call, no outbound request and no
- * fabricated Session/PR/AI metric.
- *
- * Refresh semantics: each source is an independent panel. A failed initial read shows the
- * shared error StatePanel with a real message and retry. A failed refresh keeps the last
- * successfully loaded data for that panel and shows an explicit stale-data warning (and a
- * page-level partial-failure summary) — never zero/empty defaults.
+ * Every number and row still comes only from the existing typed reads:
+ * `listProjects`, `listTasks`, `listActivityEvents`, `getGitHubConnection` and
+ * `listSources`. There is no new backend command, no SQLite access from React, no
+ * write/mutation call, no outbound request and no fabricated Session/PR/AI metric.
+ * Initial failures show a real error; failed refreshes keep the last good data and mark it
+ * stale instead of replacing it with zero or empty defaults.
  */
 
 interface PanelState<T> {
@@ -85,6 +98,7 @@ function PanelHeading({
       </div>
       <Link className="quiet-link overview-panel-link" to={link.to}>
         {link.label}
+        <ArrowRight size={13} strokeWidth={1.8} aria-hidden="true" />
       </Link>
     </header>
   );
@@ -112,6 +126,24 @@ function PanelError({ title, error, onRetry }: { title: string; error: string; o
   );
 }
 
+function InlineEmpty({
+  title,
+  description,
+  children,
+}: {
+  title: string;
+  description?: string;
+  children?: ReactNode;
+}) {
+  return (
+    <div className="overview-empty" role="status">
+      <h3>{title}</h3>
+      {description !== undefined && <p>{description}</p>}
+      {children !== undefined && <div className="overview-empty-action">{children}</div>}
+    </div>
+  );
+}
+
 function exclusionSummary(view: RecentProjectsView): string {
   const parts: string[] = [];
   if (view.archivedCount > 0) parts.push(`已归档 ${view.archivedCount}`);
@@ -120,119 +152,248 @@ function exclusionSummary(view: RecentProjectsView): string {
   return parts.length > 0 ? `已排除：${parts.join(' · ')}。` : '';
 }
 
-const EVIDENCE_LABEL: Record<RecentProjectItem['evidenceKind'], string> = {
-  commit: '最近提交',
-  activity: '最近活动',
-  observation: '最近确认',
-};
+function workspaceStateLabel(item: RecentProjectItem): string {
+  if (item.workspace.pathKind === 'nonGit') return '非 Git 项目';
+  if (item.workspace.branchLabel === null) return 'Git 状态未读取';
+  return item.workspace.workingTreeLabel ?? '工作区状态待确认';
+}
+
+function workspaceStateClass(item: RecentProjectItem): string {
+  if (item.workspace.pathKind === 'nonGit') return 'is-non-git';
+  return `is-${item.workspace.workingTreeState ?? 'unknown'}`;
+}
 
 function RecentProjectRow({ item }: { item: RecentProjectItem }) {
-  const { project, evidenceKind, evidenceAt, commit, activity } = item;
+  const { project, commit, activity, evidenceKind, evidenceAt, workspace } = item;
   const nameId = `overview-project-${project.id}`;
+  const hasKnownActivity =
+    activity !== null && isKnownOccurrenceTime(activity.occurredAt);
   return (
     <li className="overview-project-item">
       <article className="overview-project" aria-labelledby={nameId}>
         <div className="overview-project-head">
-          <h3 id={nameId} className="overview-project-name">
-            <Link to={`/projects/${project.id}`}>{project.name}</Link>
-          </h3>
-          <span className="overview-evidence-label">{EVIDENCE_LABEL[evidenceKind]}</span>
+          <div className="overview-project-title-line">
+            <span className="overview-project-glyph" aria-hidden="true">
+              <FolderKanban size={15} strokeWidth={1.8} />
+            </span>
+            <h3 id={nameId} className="overview-project-name">
+              <Link to={`/projects/${project.id}`}>{project.name}</Link>
+            </h3>
+            {workspace.branchLabel !== null ? (
+              <span className="overview-branch" title="最近观察到的 Git 分支">
+                <GitBranch size={12} strokeWidth={1.9} aria-hidden="true" />
+                <code>{workspace.branchLabel}</code>
+              </span>
+            ) : null}
+            <span
+              className={`overview-workspace-state ${workspaceStateClass(item)}`}
+              title={workspace.workingTreeDetail ?? undefined}
+            >
+              <i aria-hidden="true" />
+              {workspaceStateLabel(item)}
+            </span>
+          </div>
+          <Link
+            className="overview-project-open"
+            to={`/projects/${project.id}`}
+            aria-label={`查看项目 ${project.name}`}
+          >
+            <ArrowRight size={15} strokeWidth={1.8} aria-hidden="true" />
+          </Link>
         </div>
-        {evidenceKind === 'commit' && commit !== null && (
-          <p className="overview-project-evidence">
-            <span className="overview-project-subject">{commit.subject || '（无提交说明）'}</span>
-            <code>{shortHash(commit.hash)}</code>
-            <time dateTime={isoDateTime(commit.committedAt)}>{localTimestamp(commit.committedAt)}</time>
-          </p>
-        )}
-        {evidenceKind === 'activity' && activity !== null && (
-          <p className="overview-project-evidence">
-            {activity.isBackfilled && <StatusBadge tone="attention">历史回填</StatusBadge>}
-            <span className="overview-project-subject">{describeActivityEvent(activity).headline}</span>
-            <time dateTime={isoDateTime(activity.occurredAt as number)}>
-              {localTimestamp(activity.occurredAt as number)}
+
+        {commit !== null ? (
+          <p className="overview-project-commit">
+            <code className="overview-commit-hash">{shortHash(commit.hash)}</code>
+            <span className="overview-commit-subject">
+              {commit.subject || '（无提交说明）'}
+            </span>
+            <time dateTime={isoDateTime(commit.committedAt)}>
+              {localTimestamp(commit.committedAt)}
             </time>
           </p>
+        ) : (
+          <p className="overview-project-commit is-empty">最近提交：暂无记录</p>
         )}
-        {evidenceKind === 'observation' && (
-          <p className="overview-project-evidence">
-            <time dateTime={isoDateTime(evidenceAt)}>{localTimestamp(evidenceAt)}</time>
-          </p>
-        )}
-        <p className="overview-project-meta">{item.availablePathCount} 个可访问路径</p>
+
+        <p className="overview-project-meta">
+          {hasKnownActivity ? (
+            <span>
+              最近活动{' '}
+              <time dateTime={isoDateTime(activity.occurredAt as number)}>
+                {localTimestamp(activity.occurredAt as number)}
+              </time>
+            </span>
+          ) : evidenceKind === 'observation' ? (
+            <span>
+              最近确认{' '}
+              <time dateTime={isoDateTime(evidenceAt)}>{localTimestamp(evidenceAt)}</time>
+            </span>
+          ) : (
+            <span>最近活动：暂无记录</span>
+          )}
+          {workspace.gitWorktreeCount > 1 && (
+            <span>{workspace.gitWorktreeCount} 个 Git 工作区</span>
+          )}
+          {item.availablePathCount > 1 && (
+            <span>{item.availablePathCount} 个可访问路径</span>
+          )}
+        </p>
       </article>
     </li>
   );
 }
 
+const TASK_PRIORITY_LABEL: Record<TaskPriority, string> = {
+  LOW: '低',
+  MEDIUM: '中',
+  HIGH: '高',
+  URGENT: '紧急',
+};
+
+function taskStatusTone(status: Task['status']): BadgeTone {
+  if (status === 'DONE') return 'success';
+  if (status === 'IN_PROGRESS') return 'info';
+  if (status === 'REVIEW') return 'attention';
+  return 'neutral';
+}
+
 function TodayTaskRow({ task, todayKey }: { task: Task; todayKey: string }) {
-  const dueToday = task.dueDate === todayKey;
-  const createdToday =
-    typeof task.createdAt === 'number' &&
-    Number.isFinite(task.createdAt) &&
-    localDateKey(task.createdAt) === todayKey;
+  let dueNode: ReactNode;
+  let dueClass = 'overview-task-due';
+  if (task.dueDate === null) {
+    dueNode = '未设截止';
+  } else if (task.dueDate === todayKey) {
+    dueNode = (
+      <>
+        今天截止 · <time dateTime={task.dueDate}>{task.dueDate}</time>
+      </>
+    );
+  } else if (task.dueDate < todayKey) {
+    dueClass += ' is-overdue';
+    dueNode = (
+      <>
+        已逾期 · <time dateTime={task.dueDate}>{task.dueDate}</time>
+      </>
+    );
+  } else {
+    dueNode = (
+      <>
+        截止 <time dateTime={task.dueDate}>{task.dueDate}</time>
+      </>
+    );
+  }
+
   return (
-    <li className="overview-task-item">
-      <div className="overview-task-head">
-        <span className="overview-task-title">{task.title}</span>
-        <span className="overview-task-status">
-          {task.status} · {TASK_STATUS_LABELS[task.status]}
-        </span>
-      </div>
+    <li className="overview-task-item" data-task-id={task.id}>
+      <span className="overview-task-title">
+        {task.title.trim() === '' ? '（无标题）' : task.title}
+      </span>
       <p className="overview-task-meta">
-        {dueToday && <span>今天到期 · {task.dueDate}</span>}
-        {createdToday && <span>今天创建</span>}
-        {task.priority !== null && <code>{task.priority}</code>}
+        <StatusBadge tone={taskStatusTone(task.status)}>
+          {task.status} · {TASK_STATUS_LABELS[task.status]}
+        </StatusBadge>
+        <span className={dueClass}>{dueNode}</span>
+        {task.priority !== null && (
+          <span className="overview-task-priority">
+            <code>{task.priority}</code> · {TASK_PRIORITY_LABEL[task.priority]}
+          </span>
+        )}
       </p>
     </li>
   );
 }
 
-function ActivitySummaryRow({ event, unknown }: { event: ActivityEvent; unknown: boolean }) {
+const ACTIVITY_SOURCE_LABELS: Record<string, string> = {
+  TASK: 'Task',
+  GIT: 'Git',
+  GITHUB: 'GitHub',
+  AGENT: 'Agent',
+  SYSTEM: 'System',
+  PROJECT_SCANNER: 'Project Scanner',
+};
+
+function activitySourceLabel(sourceType: string): string {
+  return ACTIVITY_SOURCE_LABELS[sourceType] ?? sourceType;
+}
+
+function localClock(milliseconds: number): string {
+  return new Intl.DateTimeFormat('zh-CN', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).format(new Date(milliseconds));
+}
+
+function ActivityWorkRow({
+  event,
+  projects,
+  unknown,
+}: {
+  event: ActivityEvent;
+  projects: Project[];
+  unknown: boolean;
+}) {
   const description = describeActivityEvent(event);
   const known = isKnownOccurrenceTime(event.occurredAt);
+  const projectLabel = resolveActivityProjectLabel(event.projectId, projects);
+  const source = activitySourceLabel(event.sourceType);
+  const occurredAt = known ? event.occurredAt : null;
+  const accessibleTime =
+    occurredAt !== null
+      ? `发生时间 ${localTimestamp(occurredAt)}，检测时间 ${localTimestamp(event.collectedAt)}`
+      : `发生时间未知，检测时间 ${localTimestamp(event.collectedAt)}`;
+
   return (
     <li
-      className={`overview-activity-item${unknown ? ' is-unknown-time' : ''}`}
+      className={`overview-work-item${unknown ? ' is-unknown-time' : ''}`}
       data-event-id={event.id}
       data-event-type={event.eventType}
+      aria-label={`${description.headline}；来源 ${source}；项目 ${projectLabel}；${accessibleTime}`}
     >
-      <div className="overview-activity-head">
-        <span className="overview-activity-headline">{description.headline}</span>
-        <span className="overview-activity-badges">
-          {event.isBackfilled && <StatusBadge tone="attention">历史回填</StatusBadge>}
-          {unknown && <StatusBadge tone="attention">发生时间未知 · 仅检测到</StatusBadge>}
-        </span>
-      </div>
-      {description.detail !== null && (
-        <p className="overview-activity-detail">{description.detail}</p>
-      )}
-      <p className="overview-activity-meta">
-        <code>{event.sourceType}</code>
-        {known && !unknown ? (
+      <div className="overview-work-time">
+        {unknown ? (
           <>
-            <span>
-              发生{' '}
-              <time dateTime={isoDateTime(event.occurredAt as number)}>
-                {localTimestamp(event.occurredAt as number)}
-              </time>
-            </span>
-            <span>
-              确认 <time dateTime={isoDateTime(event.collectedAt)}>{localTimestamp(event.collectedAt)}</time>
-            </span>
+            <span>检测</span>
+            <time dateTime={isoDateTime(event.collectedAt)}>
+              {localClock(event.collectedAt)}
+            </time>
           </>
         ) : (
-          <span>
-            仅检测到{' '}
-            <time dateTime={isoDateTime(event.collectedAt)}>{localTimestamp(event.collectedAt)}</time>
-          </span>
+          <time dateTime={isoDateTime(occurredAt as number)}>
+            {localClock(occurredAt as number)}
+          </time>
         )}
-      </p>
-      {event.isBackfilled && (
-        <p className="overview-activity-note">
-          历史回填：发生时间来自来源历史记录，不代表 DevDesk 刚刚观察到它。
+      </div>
+      <div className="overview-work-body">
+        <div className="overview-work-title-line">
+          <span className="overview-work-headline">{description.headline}</span>
+          {event.isBackfilled && <StatusBadge tone="attention">历史回填</StatusBadge>}
+          {unknown && <StatusBadge tone="attention">发生时间未知 · 仅检测到</StatusBadge>}
+        </div>
+        {description.detail !== null && (
+          <p className="overview-work-detail">{description.detail}</p>
+        )}
+        <p className="overview-work-meta">
+          <span className="overview-work-source">{source}</span>
+          <span>{projectLabel}</span>
+          {occurredAt !== null ? (
+            <span>
+              检测于{' '}
+              <time dateTime={isoDateTime(event.collectedAt)}>
+                {localTimestamp(event.collectedAt)}
+              </time>
+            </span>
+          ) : (
+            <span>
+              仅检测到{' '}
+              <time dateTime={isoDateTime(event.collectedAt)}>
+                {localTimestamp(event.collectedAt)}
+              </time>
+            </span>
+          )}
         </p>
-      )}
+      </div>
     </li>
   );
 }
@@ -241,13 +402,6 @@ const ATTENTION_CONDITION_LABEL: Record<NeedsAttentionSourceCondition, string> =
   health: '来源异常',
   'partial-sync': '同步部分完成',
   stale: '数据已过期',
-};
-
-const TASK_PRIORITY_LABEL: Record<TaskPriority, string> = {
-  LOW: '低',
-  MEDIUM: '中',
-  HIGH: '高',
-  URGENT: '紧急',
 };
 
 function SourceAttentionRow({ item }: { item: NeedsAttentionSourceItem }) {
@@ -264,50 +418,54 @@ function SourceAttentionRow({ item }: { item: NeedsAttentionSourceItem }) {
       data-condition={item.condition}
       data-source-id={item.sourceId}
     >
-      <div className="overview-attention-item-head">
-        <h4 className="overview-attention-title">{ATTENTION_CONDITION_LABEL[item.condition]}</h4>
-        <StatusBadge tone="attention">
-          {item.condition === 'health'
-            ? `${item.healthStatus} · ${SOURCE_HEALTH_LABEL[item.healthStatus]}`
-            : item.condition === 'partial-sync'
-              ? 'PARTIAL'
-              : 'STALE'}
-        </StatusBadge>
+      <div className="overview-attention-item-main">
+        <div className="overview-attention-item-head">
+          <h4 className="overview-attention-title">
+            <Link to="/settings">{item.sourceName}</Link>
+          </h4>
+          <StatusBadge tone="attention">
+            {ATTENTION_CONDITION_LABEL[item.condition]}
+          </StatusBadge>
+        </div>
+        <p className="overview-attention-meta">
+          <code>{item.sourceType}</code>
+          {item.condition === 'health' ? (
+            <span>
+              {item.healthStatus} · {SOURCE_HEALTH_LABEL[item.healthStatus]}
+            </span>
+          ) : item.condition === 'partial-sync' ? (
+            <span>
+              PARTIAL · {item.freshness} · {SOURCE_FRESHNESS_LABEL[item.freshness]}
+            </span>
+          ) : (
+            <span>
+              STALE · {SOURCE_FRESHNESS_LABEL[item.freshness]}
+            </span>
+          )}
+          {item.at !== null ? (
+            <span>
+              {timeLabel.prefix}{' '}
+              <time dateTime={isoDateTime(item.at)}>{localTimestamp(item.at)}</time>
+            </span>
+          ) : (
+            <span>{timeLabel.missing}</span>
+          )}
+        </p>
+        <p className="overview-attention-reason">{item.reason}</p>
       </div>
-      <p className="overview-attention-meta">
-        <span className="overview-attention-entity">{item.sourceName}</span>
-        <code>{item.sourceType}</code>
-        <code>{item.sourceId}</code>
-        {item.reasonCode !== null && (
-          <span>
-            原因代码 <code>{item.reasonCode}</code>
-          </span>
-        )}
-      </p>
-      <p className="overview-attention-meta">
-        <span>
-          健康 <code>{item.healthStatus}</code> · {SOURCE_HEALTH_LABEL[item.healthStatus]}
-        </span>
-        <span>
-          鲜度 <code>{item.freshness}</code> · {SOURCE_FRESHNESS_LABEL[item.freshness]}
-        </span>
-      </p>
-      <p className="overview-attention-reason">{item.reason}</p>
-      <p className="overview-attention-time">
-        {item.at !== null ? (
-          <>
-            {timeLabel.prefix}{' '}
-            <time dateTime={isoDateTime(item.at)}>{localTimestamp(item.at)}</time>
-          </>
-        ) : (
-          timeLabel.missing
-        )}
-      </p>
+      <Link
+        className="quiet-link overview-attention-action"
+        to="/settings"
+        aria-label={`查看 ${item.sourceName} 的来源详情`}
+      >
+        查看来源
+      </Link>
     </li>
   );
 }
 
 function TaskAttentionRow({ item }: { item: NeedsAttentionTaskItem }) {
+  const title = item.title.trim() === '' ? '（无标题）' : item.title;
   return (
     <li
       className="overview-attention-item"
@@ -315,44 +473,195 @@ function TaskAttentionRow({ item }: { item: NeedsAttentionTaskItem }) {
       data-condition="overdue"
       data-task-id={item.taskId}
     >
-      <div className="overview-attention-item-head">
-        <h4 className="overview-attention-title">
-          <Link to="/tasks">{item.title.trim() === '' ? '（无标题）' : item.title}</Link>
-        </h4>
-        <StatusBadge tone="attention">逾期 Task</StatusBadge>
-      </div>
-      <p className="overview-attention-meta">
-        <span>
-          状态 <code>{item.status}</code> · {TASK_STATUS_LABELS[item.status]}
-        </span>
-        <span>
-          优先级{' '}
-          {item.priority !== null ? (
-            <>
-              <code>{item.priority}</code> · {TASK_PRIORITY_LABEL[item.priority]}
-            </>
-          ) : (
-            '未设置'
+      <div className="overview-attention-item-main">
+        <div className="overview-attention-item-head">
+          <h4 className="overview-attention-title">
+            <Link to="/tasks">{title}</Link>
+          </h4>
+          <StatusBadge tone="attention">逾期 Task</StatusBadge>
+        </div>
+        <p className="overview-attention-meta">
+          <span>
+            {item.status} · {TASK_STATUS_LABELS[item.status]}
+          </span>
+          <span>
+            截止 <time dateTime={item.dueDate}>{item.dueDate}</time>
+          </span>
+          {item.priority !== null && (
+            <span>
+              {item.priority} · {TASK_PRIORITY_LABEL[item.priority]}
+            </span>
           )}
-        </span>
-        <span>
-          截止 <time dateTime={item.dueDate}>{item.dueDate}</time>
-        </span>
-      </p>
-      <p className="overview-attention-project">
-        Project：
-        {item.projectName !== null && item.projectId !== null ? (
-          <Link to={`/projects/${item.projectId}`}>{item.projectName}</Link>
-        ) : item.projectId !== null ? (
-          <>
-            未知 Project · <code>{item.projectId}</code>
-          </>
-        ) : (
-          '未关联 Project'
-        )}
-      </p>
-      <p className="overview-attention-reason">{item.reason}</p>
+          <span className="overview-attention-project">
+            Project：
+            {item.projectName !== null && item.projectId !== null ? (
+              <Link to={`/projects/${item.projectId}`}>{item.projectName}</Link>
+            ) : item.projectId !== null ? (
+              <>
+                未知 Project · <code>{item.projectId}</code>
+              </>
+            ) : (
+              '未关联 Project'
+            )}
+          </span>
+        </p>
+        <p className="overview-attention-reason">{item.reason}</p>
+      </div>
+      <Link
+        className="quiet-link overview-attention-action"
+        to="/tasks"
+        aria-label={`打开 Tasks 看板：${title}`}
+      >
+        查看 Task
+      </Link>
     </li>
+  );
+}
+
+interface SourceStripSummary {
+  label: string;
+  tone: BadgeTone;
+}
+
+function summarizeSourceForStrip(source: Source): SourceStripSummary {
+  if (!source.enabled) return { label: '已停用', tone: 'neutral' };
+  const parts = [
+    SOURCE_HEALTH_LABEL[source.health.status],
+    SOURCE_FRESHNESS_LABEL[source.freshness],
+  ];
+  if (source.latestSync !== null && source.latestSync.result !== 'SUCCEEDED') {
+    parts.push(`同步${SOURCE_SYNC_LABEL[source.latestSync.result]}`);
+  }
+  const needsAttention =
+    source.health.status !== 'AVAILABLE' ||
+    source.freshness === 'STALE' ||
+    (source.latestSync !== null && source.latestSync.result !== 'SUCCEEDED');
+  return {
+    label: parts.join(' · '),
+    tone: needsAttention
+      ? 'attention'
+      : source.health.status === 'AVAILABLE'
+        ? 'success'
+        : 'neutral',
+  };
+}
+
+function SourceStrip({
+  github,
+  githubStatus,
+  sources,
+  onRetry,
+}: {
+  github: PanelState<GitHubConnection>;
+  githubStatus: ReturnType<typeof summarizeGitHubConnection> | null;
+  sources: PanelState<Source[]>;
+  onRetry: Reload;
+}) {
+  const githubFailed = github.error !== null;
+  const sourcesFailed = sources.error !== null;
+
+  return (
+    <section className="overview-sources" aria-labelledby="overview-sources-heading">
+      <div className="overview-sources-head">
+        <h2 id="overview-sources-heading">数据源状态</h2>
+        <Link className="quiet-link" to="/settings">
+          来源设置
+        </Link>
+      </div>
+      <div className="overview-sources-row">
+        <div className="overview-source-entry" data-source-kind="github">
+          <span className="overview-source-kind">GitHub 连接</span>
+          {githubStatus === null ? (
+            github.loading ? (
+              <span className="overview-source-state">正在读取…</span>
+            ) : (
+              <span className="overview-source-state is-error" role="alert">
+                读取失败：{github.error ?? '未知错误'}
+              </span>
+            )
+          ) : (
+            <>
+              <Link
+                className={`overview-source-link is-${githubStatus.tone}`}
+                to="/github"
+              >
+                {githubStatus.headline}
+              </Link>
+              {(githubStatus.state === 'REAUTH_REQUIRED' ||
+                githubStatus.state === 'UNKNOWN') && (
+                <span className="overview-source-detail">{githubStatus.detail}</span>
+              )}
+              {githubFailed && (
+                <span className="overview-source-stale" role="alert">
+                  本次刷新失败：{github.error}。保留上次状态。
+                </span>
+              )}
+            </>
+          )}
+          {(github.data === null && !github.loading && githubFailed) ||
+          (githubStatus !== null && githubFailed) ? (
+            <Button
+              variant="ghost"
+              aria-label="重试读取 GitHub 状态"
+              onClick={onRetry}
+            >
+              重试
+            </Button>
+          ) : null}
+        </div>
+
+        <div className="overview-sources-divider" aria-hidden="true" />
+
+        <div className="overview-source-entry overview-source-entry-sources">
+          <span className="overview-source-kind">来源</span>
+          {sources.data === null ? (
+            sources.loading ? (
+              <span className="overview-source-state">正在读取…</span>
+            ) : (
+              <span className="overview-source-state is-error" role="alert">
+                来源读取失败：{sources.error ?? '未知错误'}
+              </span>
+            )
+          ) : sources.data.length === 0 ? (
+            <span className="overview-source-state">尚无来源</span>
+          ) : (
+            <ul className="overview-source-list" aria-label="已配置来源">
+              {sources.data.map((source) => {
+                const summary = summarizeSourceForStrip(source);
+                return (
+                  <li key={source.id}>
+                    <Link
+                      className={`overview-source-pill is-${summary.tone}`}
+                      to="/settings"
+                      data-source-id={source.id}
+                    >
+                      <span className="overview-source-name">{source.displayName}</span>
+                      {' '}
+                      <span className="overview-source-state">{summary.label}</span>
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {sources.data !== null && sourcesFailed && (
+            <span className="overview-source-stale" role="alert">
+              本次刷新失败：{sources.error}。保留上次来源状态。
+            </span>
+          )}
+          {(sources.data === null && !sources.loading && sourcesFailed) ||
+          (sources.data !== null && sourcesFailed) ? (
+            <Button
+              variant="ghost"
+              aria-label="重试读取来源状态"
+              onClick={onRetry}
+            >
+              重试
+            </Button>
+          ) : null}
+        </div>
+      </div>
+    </section>
   );
 }
 
@@ -410,6 +719,7 @@ export default function OverviewPage({ api = tauriApi }: { api?: DesktopApi }) {
   };
 
   const nowMs = Date.now();
+  const projectList = projects.data ?? [];
   const projectsView =
     projects.data !== null ? buildRecentProjects(projects.data, events.data ?? []) : null;
   const tasksView = tasks.data !== null ? buildTodayTasks(tasks.data, nowMs) : null;
@@ -419,9 +729,12 @@ export default function OverviewPage({ api = tauriApi }: { api?: DesktopApi }) {
   const attentionView = buildNeedsAttention(
     sources.data ?? [],
     tasks.data ?? [],
-    projects.data ?? [],
+    projectList,
     localDateKey(nowMs),
   );
+  const attentionHasError = sources.error !== null || tasks.error !== null;
+  const attentionClear =
+    attentionComplete && !attentionHasError && attentionView.totalCount === 0;
 
   const staleFailures: string[] = [];
   if (projects.data !== null && projects.error !== null) staleFailures.push('Projects');
@@ -430,58 +743,90 @@ export default function OverviewPage({ api = tauriApi }: { api?: DesktopApi }) {
   if (github.data !== null && github.error !== null) staleFailures.push('GitHub');
   if (sources.data !== null && sources.error !== null) staleFailures.push('Sources');
 
+  const attentionBadge =
+    attentionHasError && attentionView.totalCount === 0
+      ? '部分数据不可用'
+      : attentionClear
+        ? '0 项'
+        : attentionComplete
+          ? `${attentionView.totalCount} 项`
+          : attentionHasError
+            ? '部分数据不可用'
+            : '检查中…';
+  const attentionTone: BadgeTone = attentionClear
+    ? 'neutral'
+    : attentionHasError || attentionView.totalCount > 0
+      ? 'attention'
+      : 'neutral';
+
   return (
     <div className="page-frame overview-page">
       <PageHeader
         eyebrow="WORKSPACE / OVERVIEW"
         title="Overview"
-        description="从真实的 Project、Task 与 Activity 事实源汇总本机工作状态。每块数据独立读取；未接入的来源如实说明，不显示虚构的 Session、PR 或指标。"
+        description="先看需要关注的事，再看项目、最近工作和今天的 Task。"
         actions={
-          <Button variant="ghost" onClick={reload} disabled={refreshing}>
-            刷新 Overview
-          </Button>
+          <div className="overview-header-actions">
+            <p className="overview-refresh-line" role="status" aria-live="polite">
+              {refreshing
+                ? lastLoadedAt === null
+                  ? '正在读取本地数据…'
+                  : '正在刷新 Overview…'
+                : lastLoadedAt !== null
+                  ? (
+                      <>
+                        本次读取完成于{' '}
+                        <time dateTime={isoDateTime(lastLoadedAt)}>
+                          {localTimestamp(lastLoadedAt)}
+                        </time>
+                      </>
+                    )
+                  : null}
+            </p>
+            <Button variant="ghost" onClick={reload} disabled={refreshing}>
+              <RefreshCw size={14} strokeWidth={1.9} aria-hidden="true" />
+              刷新 Overview
+            </Button>
+          </div>
         }
       />
 
-      <p className="overview-refresh-line" role="status" aria-live="polite">
-        {refreshing
-          ? lastLoadedAt === null
-            ? '正在读取本地数据…'
-            : '正在刷新 Overview…'
-          : lastLoadedAt !== null
-            ? (
-                <>
-                  本次读取完成于{' '}
-                  <time dateTime={isoDateTime(lastLoadedAt)}>{localTimestamp(lastLoadedAt)}</time>
-                </>
-              )
-            : null}
-      </p>
-
       {staleFailures.length > 0 && (
         <p className="overview-partial-alert form-message is-error" role="alert">
-          本次刷新有 {staleFailures.length} 个来源失败（{staleFailures.join('、')}）；下面保留的是上次成功读取的数据，没有用空值或 0 替代。
+          本次刷新有 {staleFailures.length} 个来源失败（{staleFailures.join('、')}）；以下保留上次成功读取的数据。
         </p>
       )}
 
-      <section className="panel overview-attention" aria-labelledby="overview-attention-heading">
-        <div className="overview-attention-head">
-          <div>
-            <p className="eyebrow">ATTENTION</p>
+      <section
+        className={`panel overview-attention${attentionClear ? ' is-clear' : ''}`}
+        aria-labelledby="overview-attention-heading"
+      >
+        <header className="overview-attention-head">
+          <div className="overview-attention-title-line">
+            {attentionClear ? (
+              <CircleCheck size={17} strokeWidth={1.9} aria-hidden="true" />
+            ) : attentionHasError || attentionView.totalCount > 0 ? (
+              <CircleAlert size={17} strokeWidth={1.9} aria-hidden="true" />
+            ) : (
+              <LoaderCircle
+                className="overview-spin"
+                size={17}
+                strokeWidth={1.9}
+                aria-hidden="true"
+              />
+            )}
             <h2 id="overview-attention-heading">Needs Attention</h2>
+            <StatusBadge tone={attentionTone}>{attentionBadge}</StatusBadge>
           </div>
-          <StatusBadge
-            tone={
-              attentionComplete && attentionView.totalCount > 0 ? 'attention' : 'neutral'
-            }
-          >
-            {attentionComplete ? `${attentionView.totalCount} 项` : '部分数据不可用'}
-          </StatusBadge>
-        </div>
-        <p className="overview-attention-copy">
-          被动规则摘要：仅列出已启用来源的健康异常、部分同步或 TTL 过期，以及本机日历日已过截止日期的未完成
-          Task。这里只显示真实数据、原因与时间，不是通知，也不执行任何动作。
-        </p>
+          {attentionClear && (
+            <>
+              <p className="overview-attention-clear">当前没有需要关注的事项。</p>
+              <Link className="quiet-link overview-attention-link" to="/settings">
+                查看来源状态
+              </Link>
+            </>
+          )}
+        </header>
 
         {sources.loading && sources.data === null && (
           <p className="overview-attention-loading" role="status">
@@ -498,8 +843,8 @@ export default function OverviewPage({ api = tauriApi }: { api?: DesktopApi }) {
           <div className="overview-attention-alert" role="alert">
             <p>
               {sources.data === null
-                ? `无法读取来源状态（${sources.error}），来源类待关注事项可能不完整。`
-                : `无法读取来源状态（本次刷新失败：${sources.error}），来源类待关注事项可能不完整。下方为上次成功读取的数据。`}
+                ? `无法读取来源状态（${sources.error}），来源提醒可能不完整。`
+                : `来源状态本次刷新失败（${sources.error}），以下仍保留上次成功读取的结果。`}
             </p>
             <Button variant="ghost" onClick={reload}>
               重试
@@ -511,7 +856,7 @@ export default function OverviewPage({ api = tauriApi }: { api?: DesktopApi }) {
             <p>
               {tasks.data === null
                 ? `无法读取 Tasks（${tasks.error}），逾期 Task 可能不完整。`
-                : `无法读取 Tasks（本次刷新失败：${tasks.error}），逾期 Task 可能不完整。下方为上次成功读取的数据。`}
+                : `Tasks 本次刷新失败（${tasks.error}），以下仍保留上次成功读取的结果。`}
             </p>
             <Button variant="ghost" onClick={reload}>
               重试
@@ -525,11 +870,7 @@ export default function OverviewPage({ api = tauriApi }: { api?: DesktopApi }) {
           </p>
         )}
 
-        {attentionComplete && attentionView.totalCount === 0 ? (
-          <p className="overview-attention-empty" role="status">
-            当前没有需要关注的事项。
-          </p>
-        ) : attentionView.totalCount > 0 ? (
+        {attentionView.totalCount > 0 && (
           <div className="overview-attention-groups">
             {attentionView.sourceItems.length > 0 && (
               <section
@@ -562,346 +903,313 @@ export default function OverviewPage({ api = tauriApi }: { api?: DesktopApi }) {
               </section>
             )}
           </div>
-        ) : null}
+        )}
       </section>
 
       <div className="overview-columns">
-        <div className="overview-column">
-          <section
-            className="panel overview-panel overview-tasks"
-            aria-labelledby="overview-tasks-heading"
-          >
-            <PanelHeading
-              id="overview-tasks-heading"
-              eyebrow="TODAY"
-              title="今日 Task"
-              link={{ to: '/tasks', label: '查看 Tasks' }}
-            />
-            <p className="overview-panel-copy">
-              今日 Task = 截止日期为今天，或创建于今天的未删除 Task（本机日历日）。
-            </p>
+        <section
+          className="panel overview-panel overview-projects"
+          aria-labelledby="overview-projects-heading"
+        >
+          <PanelHeading
+            id="overview-projects-heading"
+            eyebrow="MY PROJECTS"
+            title="我的项目"
+            link={{ to: '/projects', label: '全部项目' }}
+          />
 
-            {tasksView === null ? (
-              tasks.loading ? (
-                <StatePanel
-                  kind="loading"
-                  title="正在读取 Tasks…"
-                  description="正在从本地 Task 事实源读取未删除的 Task。"
-                />
-              ) : (
-                <PanelError
-                  title="无法读取 Tasks"
-                  error={tasks.error ?? '未知错误'}
-                  onRetry={reload}
-                />
-              )
+          {projectsView === null ? (
+            projects.loading ? (
+              <StatePanel
+                kind="loading"
+                title="正在读取 Projects…"
+                description="正在读取已确认项目与路径可用性。"
+              />
             ) : (
-              <>
-                {tasks.error !== null && <StaleNotice error={tasks.error} onRetry={reload} />}
-                <p className="overview-total-line">
-                  今日 <strong>{tasksView.todayTotal}</strong> 个 · 全部未删除 Task{' '}
-                  <strong>{tasksView.liveTotal}</strong> 个
+              <PanelError
+                title="无法读取 Projects"
+                error={projects.error ?? '未知错误'}
+                onRetry={reload}
+              />
+            )
+          ) : (
+            <>
+              {projects.error !== null && <StaleNotice error={projects.error} onRetry={reload} />}
+              {events.data === null && events.error !== null && (
+                <p className="overview-panel-note" role="note">
+                  Activity 读取失败，最近项目排序暂未计入活动证据。
                 </p>
+              )}
 
-                {!tasksView.hasLiveTasks ? (
-                  <StatePanel
-                    kind="empty"
-                    title="还没有 Task"
-                    description="当前没有未删除的 Task。创建第一个 Task 后，今日事项与状态分布会显示在这里。"
-                    action={
-                      <Link className="ui-link-button" to="/tasks">
-                        前往 Tasks 创建
-                      </Link>
-                    }
-                  />
-                ) : (
-                  <>
-                    {tasksView.hasTodayTasks ? (
-                      <>
-                        <ul className="overview-task-list" aria-label="今日 Task">
-                          {tasksView.todayItems.map((task) => (
-                            <TodayTaskRow key={task.id} task={task} todayKey={tasksView.todayKey} />
-                          ))}
-                        </ul>
-                        {tasksView.moreTodayCount > 0 && (
-                          <p className="overview-more-note">
-                            另有 {tasksView.moreTodayCount} 个今日 Task 未在此列出；前往 Tasks 查看全部。
-                          </p>
-                        )}
-                      </>
-                    ) : (
-                      <StatePanel
-                        kind="empty"
-                        title="今天没有到期或新建的 Task"
-                        description="今日 Task 只包含截止日期为今天或创建于今天的未删除 Task；下方仍显示全部未删除 Task 的状态分布。"
-                        action={
-                          <Link className="ui-link-button" to="/tasks">
-                            查看全部 Tasks
-                          </Link>
-                        }
-                      />
-                    )}
+              {projectsView.items.length === 0 ? (
+                <InlineEmpty
+                  title={
+                    projects.data !== null && projects.data.length === 0
+                      ? '还没有已确认的 Project'
+                      : '暂无可显示的最近项目'
+                  }
+                  description={
+                    projects.data !== null && projects.data.length === 0
+                      ? '在 Projects 中确认本地工作副本后，这里会显示真实项目。'
+                      : `没有同时满足“活跃、路径可访问、有活动证据”的 Project。${exclusionSummary(projectsView)}`
+                  }
+                >
+                  <Link className="ui-link-button" to="/projects">
+                    前往 Projects
+                  </Link>
+                </InlineEmpty>
+              ) : (
+                <ol className="overview-project-list" aria-label="最近项目">
+                  {projectsView.items.map((item) => (
+                    <RecentProjectRow key={item.project.id} item={item} />
+                  ))}
+                </ol>
+              )}
 
-                    <h3 className="overview-distribution-heading">状态分布 · 全部未删除 Task</h3>
-                    <ul className="overview-distribution" aria-label="全部未删除 Task 状态分布">
-                      {tasksView.distribution.map((entry) => (
-                        <li
-                          key={entry.status}
-                          data-status={entry.status}
-                          aria-label={`${entry.status} · ${entry.label}：${entry.count} 个`}
+              <p className="overview-panel-foot">
+                已确认 Project {projectsView.totalCount} 个 · 符合条件 {projectsView.eligibleCount} 个 · 显示{' '}
+                {projectsView.items.length} 个
+                {projectsView.moreCount > 0
+                  ? ` · 另有 ${projectsView.moreCount} 个未显示`
+                  : ''}
+                {exclusionSummary(projectsView) !== ''
+                  ? ` · ${exclusionSummary(projectsView)}`
+                  : ''}
+              </p>
+            </>
+          )}
+        </section>
+
+        <section
+          className="panel overview-panel overview-agent"
+          aria-labelledby="overview-agent-heading"
+        >
+          <PanelHeading
+            id="overview-agent-heading"
+            eyebrow="AGENT SESSIONS"
+            title="Agent 会话"
+            link={{ to: '/agents', label: '查看 Agents' }}
+          />
+          <div className="overview-agent-empty" role="status">
+            <span className="overview-agent-icon" aria-hidden="true">
+              <Bot size={17} strokeWidth={1.8} />
+            </span>
+            <div>
+              <h3>尚未接入 Agent 数据</h3>
+              <p>接入后在这里显示最近 2–3 条会话与状态，不生成占位会话。</p>
+            </div>
+          </div>
+        </section>
+
+        <section
+          className="panel overview-panel overview-activity"
+          aria-labelledby="overview-activity-heading"
+        >
+          <PanelHeading
+            id="overview-activity-heading"
+            eyebrow="RECENT WORK"
+            title="最近工作"
+            link={{ to: '/activity', label: '完整 Activity' }}
+          />
+
+          {activityView === null ? (
+            events.loading ? (
+              <StatePanel
+                kind="loading"
+                title="正在读取 Activity…"
+                description="正在读取可见的真实活动事件。"
+              />
+            ) : (
+              <PanelError
+                title="无法读取 Activity"
+                error={events.error ?? '未知错误'}
+                onRetry={reload}
+              />
+            )
+          ) : (
+            <>
+              {events.error !== null && <StaleNotice error={events.error} onRetry={reload} />}
+              {projects.data === null && projects.error !== null && (
+                <p className="overview-panel-note" role="note">
+                  Projects 读取失败，事件的项目名称暂不可用。
+                </p>
+              )}
+
+              {activityView.known.length === 0 && activityView.unknown.length === 0 ? (
+                <InlineEmpty
+                  title="还没有 Activity 记录"
+                  description="Git 提交、工作区变化、GitHub 活动和 Task 操作会按真实时间出现在这里。"
+                >
+                  <Link className="ui-link-button" to="/activity">
+                    打开 Activity
+                  </Link>
+                </InlineEmpty>
+              ) : (
+                <>
+                  {activityView.known.length === 0 ? (
+                    <p className="overview-more-note">当前没有带已确认发生时间的记录。</p>
+                  ) : (
+                    activityView.days.map((day) => {
+                      const heading = formatActivityDateHeading(day.dateKey, nowMs);
+                      const headingId = `overview-work-day-${day.dateKey}`;
+                      return (
+                        <section
+                          key={day.dateKey}
+                          className="overview-work-day"
+                          data-date={day.dateKey}
+                          aria-labelledby={headingId}
                         >
-                          <span className="overview-distribution-label">
-                            <code>{entry.status}</code> · {entry.label}
-                          </span>
-                          <span className="overview-distribution-count">{entry.count}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </>
-                )}
-              </>
-            )}
-          </section>
+                          <header className="overview-work-day-head">
+                            <h3 id={headingId}>{heading}</h3>
+                            <span>{day.events.length} 条</span>
+                          </header>
+                          <ol
+                            className="overview-work-list"
+                            aria-label={`${heading}的已确认活动`}
+                          >
+                            {day.events.map((event) => (
+                              <ActivityWorkRow
+                                key={event.id}
+                                event={event}
+                                projects={projectList}
+                                unknown={false}
+                              />
+                            ))}
+                          </ol>
+                        </section>
+                      );
+                    })
+                  )}
 
-          <section
-            className="panel overview-panel overview-projects"
-            aria-labelledby="overview-projects-heading"
-          >
-            <PanelHeading
-              id="overview-projects-heading"
-              eyebrow="RECENT"
-              title="最近项目"
-              link={{ to: '/projects', label: '查看 Projects' }}
-            />
-            <p className="overview-panel-copy">
-              仅显示已确认、活跃且至少有一个可访问路径的 Project；按最近提交、活动或确认证据排序，最多 5
-              个。候选、归档与失联 Project 不会出现。
-            </p>
-
-            {projectsView === null ? (
-              projects.loading ? (
-                <StatePanel
-                  kind="loading"
-                  title="正在读取 Projects…"
-                  description="正在从本地 Project 列表读取已确认项目与路径可用性。"
-                />
-              ) : (
-                <PanelError
-                  title="无法读取 Projects"
-                  error={projects.error ?? '未知错误'}
-                  onRetry={reload}
-                />
-              )
-            ) : (
-              <>
-                {projects.error !== null && <StaleNotice error={projects.error} onRetry={reload} />}
-                {events.data === null && events.error !== null && (
-                  <p className="overview-panel-note" role="note">
-                    Activity 读取失败，最近项目排序暂未计入活动证据。
-                  </p>
-                )}
-
-                {projectsView.items.length === 0 ? (
-                  <StatePanel
-                    kind="empty"
-                    title={
-                      projects.data !== null && projects.data.length === 0
-                        ? '还没有已确认的 Project'
-                        : '暂无可显示的最近项目'
-                    }
-                    description={
-                      projects.data !== null && projects.data.length === 0
-                        ? '自动发现只会产生候选。在 Projects 中确认本地工作副本后，这里才会显示真实项目与活动证据。'
-                        : `没有同时满足“已确认、活跃、有可访问路径、有真实证据”的 Project。${exclusionSummary(projectsView)}`
-                    }
-                    action={
-                      <Link className="ui-link-button" to="/projects">
-                        前往 Projects
-                      </Link>
-                    }
-                  />
-                ) : (
-                  <ol className="overview-project-list" aria-label="最近项目">
-                    {projectsView.items.map((item) => (
-                      <RecentProjectRow key={item.project.id} item={item} />
-                    ))}
-                  </ol>
-                )}
-
-                <p className="overview-panel-foot">
-                  已确认 Project {projectsView.totalCount} 个 · 符合条件 {projectsView.eligibleCount}{' '}
-                  个 · 显示 {projectsView.items.length} 个
-                  {projectsView.moreCount > 0 ? ` · 另有 ${projectsView.moreCount} 个未显示` : ''}
-                  {exclusionSummary(projectsView) !== ''
-                    ? ` · ${exclusionSummary(projectsView)}`
-                    : ''}
-                </p>
-              </>
-            )}
-          </section>
-        </div>
-
-        <div className="overview-column">
-          <section
-            className="panel overview-panel overview-activity"
-            aria-labelledby="overview-activity-heading"
-          >
-            <PanelHeading
-              id="overview-activity-heading"
-              eyebrow="RECENT"
-              title="最近活动"
-              link={{ to: '/activity', label: '查看 Activity' }}
-            />
-            <p className="overview-panel-copy">
-              来自只读时间线的摘要：已确认发生时间与“仅检测到”分开显示，历史回填不会当成刚刚发生。
-            </p>
-
-            {activityView === null ? (
-              events.loading ? (
-                <StatePanel
-                  kind="loading"
-                  title="正在读取 Activity…"
-                  description="正在从本地数据库读取默认可见的活动事件。"
-                />
-              ) : (
-                <PanelError
-                  title="无法读取 Activity"
-                  error={events.error ?? '未知错误'}
-                  onRetry={reload}
-                />
-              )
-            ) : (
-              <>
-                {events.error !== null && <StaleNotice error={events.error} onRetry={reload} />}
-                {activityView.knownTotal === 0 && activityView.unknownTotal === 0 ? (
-                  <StatePanel
-                    kind="empty"
-                    title="还没有 Activity 记录"
-                    description="Activity 只记录来源证据能证明的发生或变化；首次发现只建立基线，不伪造历史事件。"
-                    action={
-                      <Link className="ui-link-button" to="/activity">
-                        打开 Activity
-                      </Link>
-                    }
-                  />
-                ) : (
-                  <>
-                    <p className="overview-total-line">
-                      已确认发生 {activityView.knownTotal} 条
-                      {activityView.unknownTotal > 0
-                        ? ` · 发生时间未知（仅检测到）${activityView.unknownTotal} 条`
-                        : ''}
-                    </p>
-
-                    {activityView.known.length > 0 ? (
+                  {activityView.unknown.length > 0 && (
+                    <section
+                      className="overview-work-unknown"
+                      aria-labelledby="overview-work-unknown-heading"
+                    >
+                      <header className="overview-work-day-head">
+                        <h3 id="overview-work-unknown-heading">
+                          发生时间未知 · 仅检测到
+                        </h3>
+                        <span>{activityView.unknown.length} 条</span>
+                      </header>
+                      <p className="overview-unknown-note">
+                        未计入上面的日期分组，仅显示 DevDesk 检测到的时间。
+                      </p>
                       <ol
-                        className="overview-activity-list"
-                        aria-label="已确认发生时间的最近活动"
+                        className="overview-work-list"
+                        aria-label="发生时间未知的 Activity"
                       >
-                        {activityView.known.map((event) => (
-                          <ActivitySummaryRow key={event.id} event={event} unknown={false} />
+                        {activityView.unknown.map((event) => (
+                          <ActivityWorkRow
+                            key={event.id}
+                            event={event}
+                            projects={projectList}
+                            unknown
+                          />
                         ))}
                       </ol>
-                    ) : (
-                      <p className="overview-more-note">没有带已确认发生时间的记录。</p>
-                    )}
-                    {activityView.hiddenKnownCount > 0 && (
-                      <p className="overview-more-note">
-                        另有 {activityView.hiddenKnownCount} 条已确认发生的记录，前往 Activity 查看全部。
-                      </p>
-                    )}
+                    </section>
+                  )}
 
-                    {activityView.unknown.length > 0 && (
-                      <section
-                        className="overview-activity-unknown"
-                        aria-labelledby="overview-activity-unknown-heading"
-                      >
-                        <h3 id="overview-activity-unknown-heading">发生时间未知 · 仅检测到</h3>
-                        <p className="overview-unknown-note">
-                          这些记录没有可确认的发生时间，不归入已确认发生，也不代表发生在今天；只显示
-                          DevDesk 检测到的时间。
-                        </p>
-                        <ol className="overview-activity-list" aria-label="发生时间未知的 Activity">
-                          {activityView.unknown.map((event) => (
-                            <ActivitySummaryRow key={event.id} event={event} unknown />
-                          ))}
-                        </ol>
-                        {activityView.hiddenUnknownCount > 0 && (
-                          <p className="overview-more-note">
-                            另有 {activityView.hiddenUnknownCount} 条发生时间未知的记录。
-                          </p>
-                        )}
-                      </section>
-                    )}
-                  </>
-                )}
-              </>
-            )}
-          </section>
+                  {(activityView.hiddenKnownCount > 0 ||
+                    activityView.hiddenUnknownCount > 0) && (
+                    <p className="overview-more-note">
+                      另有{' '}
+                      {activityView.hiddenKnownCount + activityView.hiddenUnknownCount}{' '}
+                      条记录，前往 Activity 查看全部。
+                    </p>
+                  )}
+                </>
+              )}
+            </>
+          )}
+        </section>
 
-          <section
-            className="panel overview-panel overview-github"
-            aria-labelledby="overview-github-heading"
-          >
-            <PanelHeading
-              id="overview-github-heading"
-              eyebrow="UPSTREAM · GITHUB"
-              title="GitHub"
-              link={{ to: '/github', label: '打开 GitHub' }}
-            />
+        <section
+          className="panel overview-panel overview-tasks"
+          aria-labelledby="overview-tasks-heading"
+        >
+          <PanelHeading
+            id="overview-tasks-heading"
+            eyebrow="TODAY'S TASKS"
+            title="今日任务"
+            link={{ to: '/tasks', label: '打开 Tasks 看板' }}
+          />
 
-            {githubStatus === null ? (
-              github.loading ? (
-                <StatePanel
-                  kind="loading"
-                  title="正在读取 GitHub 状态…"
-                  description="只读取本机保存的非机密连接状态，不访问网络。"
-                />
-              ) : (
-                <PanelError
-                  title="无法读取 GitHub 状态"
-                  error={github.error ?? '未知错误'}
-                  onRetry={reload}
-                />
-              )
+          {tasksView === null ? (
+            tasks.loading ? (
+              <StatePanel
+                kind="loading"
+                title="正在读取 Tasks…"
+                description="正在从本地 Task 事实源读取任务。"
+              />
             ) : (
-              <>
-                {github.error !== null && <StaleNotice error={github.error} onRetry={reload} />}
-                <div className="overview-upstream-status">
-                  <div className="overview-upstream-head">
-                    <StatusBadge tone={githubStatus.tone}>{githubStatus.badgeLabel}</StatusBadge>
-                  </div>
-                  <h3>{githubStatus.headline}</h3>
-                  <p>{githubStatus.detail}</p>
-                  <Link className="quiet-link" to="/github">
-                    {githubStatus.actionLabel}
-                  </Link>
-                </div>
-                <p className="overview-panel-foot">
-                  只显示真实连接状态与已有的只读同步入口；此页不访问网络，不虚构 PR / Issue 数量。
-                </p>
-              </>
-            )}
-          </section>
+              <PanelError
+                title="无法读取 Tasks"
+                error={tasks.error ?? '未知错误'}
+                onRetry={reload}
+              />
+            )
+          ) : (
+            <>
+              {tasks.error !== null && <StaleNotice error={tasks.error} onRetry={reload} />}
+              <p className="overview-count-line">
+                今日 <strong>{tasksView.todayTotal}</strong> 个 · 未完成{' '}
+                <strong>{tasksView.openTodayTotal}</strong> 个
+              </p>
 
-          <section
-            className="panel overview-panel overview-agent"
-            aria-labelledby="overview-agent-heading"
-          >
-            <PanelHeading
-              id="overview-agent-heading"
-              eyebrow="UPSTREAM · AGENT"
-              title="Agent 会话"
-              link={{ to: '/agents', label: '查看 Agents' }}
-            />
-            <StatePanel
-              kind="unavailable"
-              title="尚未接入 Agent 数据"
-              description="当前版本尚未接入 Agent 会话数据源，因此没有 Session、状态、活动或指标可显示。接入真实来源后会复用这里，而不会创建假会话。"
-            />
-          </section>
-        </div>
+              {!tasksView.hasLiveTasks ? (
+                <InlineEmpty
+                  title="还没有 Task"
+                  description="创建第一个 Task，安排今天要推进的事。"
+                >
+                  <Link className="ui-link-button" to="/tasks">
+                    前往 Tasks 创建
+                  </Link>
+                </InlineEmpty>
+              ) : !tasksView.hasTodayTasks ? (
+                <InlineEmpty
+                  title="今天没有到期或新建的 Task"
+                  description="今日任务仅包含今天到期或今天创建的 Task。"
+                >
+                  <Link className="ui-link-button" to="/tasks">
+                    查看全部 Tasks
+                  </Link>
+                </InlineEmpty>
+              ) : !tasksView.hasOpenTodayTasks ? (
+                <InlineEmpty
+                  title="今天的 Task 都已完成或取消"
+                  description="没有还需要推进的今日任务。"
+                >
+                  <Link className="ui-link-button" to="/tasks">
+                    查看全部 Tasks
+                  </Link>
+                </InlineEmpty>
+              ) : (
+                <>
+                  <ul className="overview-task-list" aria-label="今日未完成的 Task">
+                    {tasksView.todayItems.map((task) => (
+                      <TodayTaskRow key={task.id} task={task} todayKey={tasksView.todayKey} />
+                    ))}
+                  </ul>
+                  {tasksView.moreTodayCount > 0 && (
+                    <p className="overview-more-note">
+                      另有 {tasksView.moreTodayCount} 个未完成 Task，前往 Tasks 看板查看。
+                    </p>
+                  )}
+                </>
+              )}
+            </>
+          )}
+        </section>
       </div>
+
+      <SourceStrip
+        github={github}
+        githubStatus={githubStatus}
+        sources={sources}
+        onRetry={reload}
+      />
     </div>
   );
 }
