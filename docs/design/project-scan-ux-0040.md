@@ -72,3 +72,10 @@ Projects 扫描结果摘要显示：检查目录数、候选数、已确认项�
 
 - Rust：默认过滤名单大小写匹配；真实临时目录中忽略嵌套仓库、保留有 `.git` 标记的被过滤名字根、显式扫描根不被跳过；深度上限进入结构化 `limitHits`；warning 上限只累计 omitted、不产生 limit hit；日志字段与脱敏断言；现有符号链接、只读指纹、linked worktree、Source 部分同步测试。
 - 前端：扫描摘要、三种 limit 文案、`warningsOmitted`、友好 warning 标签与技术详情、原有无障碍／加载／错误／确认流程。
+
+## 实现阶段验证（2026-12-20）
+
+- 专用 `CARGO_TARGET_DIR=C:\Users\asd11\AppData\Local\Temp\devdesk-targets\0040`、`CARGO_PROFILE_DEV_DEBUG=0`（避免本机已知 MSVC `cl D8050`）。`cargo check --tests` 通过；`cargo test --lib` 41 passed；`--test projects` 17 passed；`--test sources` 10 passed；直接受影响的 `--test project_path_lifecycle` 12 passed。`cargo clippy --all-targets -- -D warnings`、`cargo fmt --all -- --check`、`git diff --check` 通过。
+- 前端：`vitest run src/Projects.test.tsx --maxWorkers=2 --testTimeout=20000` 40 passed；`pnpm build`（`tsc --noEmit && vite build`）通过，只有既有 chunk size 提示。
+- 隔离实机抽查：用 `--config` 把 `appDirectoriesOverride` 指到临时根目录（不改生产配置、不触碰真实 DevDesk 数据），在独立 `0040-release` target 做 `tauri build --no-bundle` release 构建（4m21s），启动构建出的 GUI 可执行文件后用 WebView2 CDP 操作同一个真实 Tauri 页面。扫描夹具（2 个真实 repo + 3 个被过滤目录名下的 repo）显示 `检查了 6 个目录，发现 2 个候选…按名称跳过 3 个目录`，候选仅 alpha／beta；扫描深层夹具显示 `扫描范围未覆盖全部目录 / 达到递归深度上限 / 扫描到“a/b/c/d/e/f/g/h”时达到 8 层递归上限…`。扫描期间用 WinEvent `EVENT_OBJECT_SHOW` 监听可见顶层窗口 25 秒，记录 0 个新的可见窗口；同一监听器对临时显示的表单窗口记录 1 个事件，确认监听有效。
+- 全量回归在合入 main 后的最终树由 controller 执行一次。
