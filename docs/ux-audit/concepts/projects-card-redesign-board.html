@@ -1,0 +1,581 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DevDesk · Projects 卡片布局概念板</title>
+  <link rel="stylesheet" href="../../../apps/desktop/src/design-tokens.css">
+  <link rel="stylesheet" href="projects-card-redesign.css">
+  <style>
+    * { box-sizing: border-box; }
+
+    html { background: var(--ds-bg-sidebar); }
+
+    body {
+      min-width: 1180px;
+      margin: 0;
+      background: var(--ds-bg-sidebar);
+      color: var(--ds-text);
+      font-family: var(--ds-font-sans);
+      font-size: 14px;
+      line-height: 1.5;
+    }
+
+    .board {
+      width: 1600px;
+      max-width: 100%;
+      margin: 0 auto;
+      padding: 48px 80px 58px;
+    }
+
+    .board-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 48px;
+      padding-bottom: 34px;
+      border-bottom: 1px solid var(--ds-border);
+    }
+
+    .board-kicker {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      margin: 0;
+      color: var(--ds-accent);
+      font-family: var(--ds-font-mono);
+      font-size: 11px;
+      font-weight: 500;
+      letter-spacing: .055em;
+    }
+
+    .board-kicker i {
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      border-radius: 2px;
+      background: var(--ds-accent);
+    }
+
+    .board-head h1 {
+      margin: 16px 0 0;
+      font-family: var(--ds-font-display);
+      font-size: 52px;
+      font-weight: 600;
+      line-height: 1.12;
+      letter-spacing: -.036em;
+    }
+
+    .board-lede {
+      max-width: 660px;
+      margin: 14px 0 0;
+      color: var(--ds-text-muted);
+      font-size: 15px;
+      line-height: 1.7;
+    }
+
+    .board-meta {
+      display: flex;
+      flex: none;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 14px;
+      padding-top: 4px;
+    }
+
+    .board-brand {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      color: var(--ds-text-secondary);
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    .board-brand .brand-mark {
+      width: 24px;
+      height: 24px;
+      border-radius: 6px;
+      font-size: 12px;
+    }
+
+    .board-meta-note {
+      color: var(--ds-text-faint);
+      font-family: var(--ds-font-mono);
+      font-size: 11px;
+      line-height: 1.6;
+      text-align: right;
+    }
+
+    .board-section {
+      margin-top: 38px;
+    }
+
+    .board-section-label {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 24px;
+      margin-bottom: 14px;
+    }
+
+    .board-section-label h2 {
+      margin: 0;
+      font-family: var(--ds-font-display);
+      font-size: 18px;
+      font-weight: 600;
+      line-height: 1.4;
+      letter-spacing: -.01em;
+    }
+
+    .board-section-label h2 span {
+      margin-right: 10px;
+      color: var(--ds-accent);
+      font-family: var(--ds-font-mono);
+      font-size: 11px;
+      font-weight: 500;
+      letter-spacing: .04em;
+      vertical-align: 2px;
+    }
+
+    .board-section-label p {
+      margin: 0;
+      color: var(--ds-text-faint);
+      font-family: var(--ds-font-mono);
+      font-size: 11px;
+      line-height: 1.5;
+      text-align: right;
+    }
+
+    .shot-frame {
+      overflow: hidden;
+      border: 1px solid var(--ds-border-strong);
+      border-radius: 12px;
+      background: var(--ds-bg-canvas);
+    }
+
+    .shot-frame img {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+
+    .wide-shot {
+      width: 1440px;
+      max-width: 100%;
+    }
+
+    .notes-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 30px;
+      margin-top: 20px;
+    }
+
+    .board-note {
+      border-top: 1px solid var(--ds-border);
+      padding-top: 11px;
+    }
+
+    .board-note h3 {
+      margin: 0 0 5px;
+      color: var(--ds-text-secondary);
+      font-size: 13px;
+      font-weight: 600;
+      line-height: 1.5;
+    }
+
+    .board-note p {
+      margin: 0;
+      color: var(--ds-text-muted);
+      font-size: 12.5px;
+      line-height: 1.65;
+    }
+
+    .responsive {
+      display: grid;
+      grid-template-columns: minmax(0, 1.92fr) minmax(0, 1fr);
+      align-items: start;
+      gap: 36px;
+    }
+
+    .viewport-label {
+      display: flex;
+      align-items: baseline;
+      gap: 9px;
+      margin-bottom: 8px;
+    }
+
+    .viewport-label strong {
+      color: var(--ds-text-secondary);
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    .viewport-label span {
+      color: var(--ds-text-faint);
+      font-family: var(--ds-font-mono);
+      font-size: 11px;
+    }
+
+    .breakpoints {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      margin-top: 18px;
+      border-top: 1px solid var(--ds-border);
+      padding-top: 12px;
+      color: var(--ds-text-muted);
+      font-size: 12px;
+      line-height: 1.5;
+    }
+
+    .breakpoints b {
+      color: var(--ds-text-secondary);
+      font-weight: 500;
+    }
+
+    .breakpoints .bp-dot {
+      width: 3px;
+      height: 3px;
+      flex: none;
+      border-radius: 50%;
+      background: var(--ds-text-faint);
+    }
+
+    .breakpoints .spacer {
+      flex: 1;
+    }
+
+    .breakpoints .bp-note {
+      color: var(--ds-text-faint);
+      font-family: var(--ds-font-mono);
+      font-size: 11px;
+    }
+
+    .anatomy {
+      display: grid;
+      grid-template-columns: 560px minmax(0, 1fr);
+      align-items: start;
+      gap: 42px;
+    }
+
+    .anatomy-stage {
+      border: 1px solid var(--ds-border);
+      border-radius: 14px;
+      background: var(--ds-bg-canvas);
+      padding: 20px 22px 20px;
+    }
+
+    .stage-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 16px;
+      color: var(--ds-text-faint);
+      font-family: var(--ds-font-mono);
+      font-size: 10px;
+      letter-spacing: .02em;
+    }
+
+    .stage-top strong {
+      color: var(--ds-text-muted);
+      font-family: var(--ds-font-sans);
+      font-size: 12px;
+      font-weight: 500;
+      letter-spacing: 0;
+    }
+
+    .anatomy-stage .project-card {
+      min-height: 158px;
+    }
+
+    .anatomy-foot {
+      margin: 16px 0 0;
+      border-top: 1px solid var(--ds-border);
+      padding-top: 12px;
+      color: var(--ds-text-muted);
+      font-size: 12px;
+      line-height: 1.65;
+    }
+
+    .anatomy-points {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 20px 30px;
+    }
+
+    .anatomy-point {
+      border-top: 1px solid var(--ds-border);
+      padding-top: 11px;
+    }
+
+    .anatomy-point .point-index {
+      display: inline-block;
+      margin-bottom: 6px;
+      color: var(--ds-accent);
+      font-family: var(--ds-font-mono);
+      font-size: 10px;
+      line-height: 1.4;
+    }
+
+    .anatomy-point h3 {
+      margin: 0 0 4px;
+      color: var(--ds-text-secondary);
+      font-size: 13px;
+      font-weight: 600;
+      line-height: 1.5;
+    }
+
+    .anatomy-point p {
+      margin: 0;
+      color: var(--ds-text-muted);
+      font-size: 12px;
+      line-height: 1.65;
+    }
+
+    .tokens {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px 9px;
+      margin-top: 22px;
+      border-top: 1px solid var(--ds-border);
+      padding-top: 15px;
+    }
+
+    .tokens-label {
+      margin-right: 6px;
+      color: var(--ds-text-faint);
+      font-size: 11px;
+      line-height: 1.6;
+    }
+
+    .token {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      border: 1px solid var(--ds-border);
+      border-radius: 6px;
+      background: var(--ds-surface);
+      padding: 5px 9px 5px 7px;
+      color: var(--ds-text-muted);
+      font-family: var(--ds-font-mono);
+      font-size: 10.5px;
+      line-height: 1.4;
+    }
+
+    .token i {
+      display: inline-block;
+      width: 12px;
+      height: 12px;
+      flex: none;
+      border: 1px solid var(--ds-border-strong);
+      border-radius: 3px;
+      background: var(--token-color);
+    }
+
+    .board-footer {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 40px;
+      margin-top: 38px;
+      border-top: 1px solid var(--ds-border-strong);
+      padding-top: 18px;
+    }
+
+    .board-footer p {
+      max-width: 980px;
+      margin: 0;
+      color: var(--ds-text-muted);
+      font-size: 12px;
+      line-height: 1.7;
+    }
+
+    .board-footer strong {
+      color: var(--ds-text-secondary);
+      font-weight: 600;
+    }
+
+    .board-footer .footer-mark {
+      flex: none;
+      color: var(--ds-text-faint);
+      font-family: var(--ds-font-mono);
+      font-size: 10.5px;
+      line-height: 1.7;
+      text-align: right;
+      white-space: nowrap;
+    }
+  </style>
+</head>
+<body>
+  <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-folder-git" viewBox="0 0 24 24"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/><circle cx="12" cy="13" r="2"/><path d="M14 13h3M12 15v3M12 18h3"/></symbol>
+    <symbol id="i-branch" viewBox="0 0 24 24"><line x1="6" x2="6" y1="3" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></symbol>
+    <symbol id="i-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+  </svg>
+
+  <main class="board">
+    <header class="board-head">
+      <div>
+        <p class="board-kicker"><i aria-hidden="true"></i>PROJECTS · 卡片布局概念</p>
+        <h1>让项目列表轻下来。</h1>
+        <p class="board-lede">保留全部业务语义，把日常浏览放回第一层：项目名、可选描述、Git 分支、工作区状态与最近活动。扫描、确认、归档和详情仍在原来的位置完成。</p>
+      </div>
+      <div class="board-meta">
+        <div class="board-brand"><span class="brand-mark" aria-hidden="true">D</span>DevDesk</div>
+        <div class="board-meta-note">Graphite Ledger · 概念稿 01<br>2026.12 · 设计提案</div>
+      </div>
+    </header>
+
+    <section class="board-section">
+      <div class="board-section-label">
+        <h2><span>01</span>宽屏 · 3 列</h2>
+        <p>1440px 窗口 / 信息密度回到列表本身</p>
+      </div>
+      <div class="shot-frame wide-shot">
+        <img src="projects-card-redesign-wide.png" width="1440" height="620" alt="宽屏 Projects 概念稿：轻量页头、单行发现工具栏、三个项目 Tab 与三列项目卡片。">
+      </div>
+      <div class="notes-grid">
+        <article class="board-note">
+          <h3>页头只说一件事</h3>
+          <p>只保留 Projects 与“管理你的本地开发项目。”。去掉装饰性 eyebrow、大标题和重复规则说明，让视图名称先被看见。</p>
+        </article>
+        <article class="board-note">
+          <h3>发现变成一条工具栏</h3>
+          <p>目录输入、选择目录、扫描收进同一表面；安全说明缩成一句，完整扫描边界收进“扫描说明”。</p>
+        </article>
+        <article class="board-note">
+          <h3>卡片只留扫描所需</h3>
+          <p>名称优先，描述可选两行；分支与工作区状态共用一条元数据行，最近活动靠右而不压过主标题。</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="board-section">
+      <div class="board-section-label">
+        <h2><span>02</span>响应式 · 3 → 2 → 1</h2>
+        <p>网格随窗口收束，工具栏与标签不被挤走</p>
+      </div>
+      <div class="responsive">
+        <div>
+          <div class="viewport-label"><strong>中等窗口</strong><span>1024 px · 2 列</span></div>
+          <div class="shot-frame">
+            <img src="projects-card-redesign-medium.png" width="1024" height="700" alt="1024px 窗口下 Projects 以两列卡片显示。">
+          </div>
+        </div>
+        <div>
+          <div class="viewport-label"><strong>窄窗口</strong><span>760 px · 1 列</span></div>
+          <div class="shot-frame">
+            <img src="projects-card-redesign-narrow.png" width="760" height="900" alt="760px 窗口下 Projects 应用壳切换为顶部导航，项目卡片单列排列。">
+          </div>
+        </div>
+      </div>
+      <div class="breakpoints">
+        <b>≥ 1260px</b><span>3 列</span>
+        <span class="bp-dot" aria-hidden="true"></span>
+        <b>900–1259px</b><span>2 列</span>
+        <span class="bp-dot" aria-hidden="true"></span>
+        <b>≤ 899px</b><span>1 列</span>
+        <span class="spacer"></span>
+        <span class="bp-note">断点按 CSS 视口宽度；截图为外层窗口宽度 · 760px 沿用顶部换行导航</span>
+      </div>
+    </section>
+
+    <section class="board-section">
+      <div class="board-section-label">
+        <h2><span>03</span>卡片结构 · 只增加必要信息</h2>
+        <p>结构示意 / 下方示例描述仅用于展示可选行</p>
+      </div>
+      <div class="anatomy">
+        <div class="anatomy-stage">
+          <div class="stage-top">
+            <strong>结构示意</strong>
+            <span>PROJECT CARD</span>
+          </div>
+          <div class="project-item">
+            <a class="project-card" href="#">
+              <div class="card-top">
+                <span class="project-icon" aria-hidden="true">
+                  <svg class="ico"><use href="#i-folder-git"/></svg>
+                </span>
+                <div class="card-body">
+                  <div class="card-title-row">
+                    <h2 class="card-title">project-name</h2>
+                    <svg class="ico card-arrow" aria-hidden="true"><use href="#i-arrow-right"/></svg>
+                  </div>
+                  <p class="card-description">可选项目描述，最多显示两行；超出时自然省略。</p>
+                </div>
+              </div>
+              <div class="card-meta">
+                <span class="card-branch" title="分支：feature/cards">
+                  <svg class="ico" aria-hidden="true"><use href="#i-branch"/></svg>
+                  <code>feature/cards</code>
+                </span>
+                <span class="workspace-state is-changes"><i aria-hidden="true"></i>有未提交变更</span>
+                <span class="card-activity" title="最近活动">
+                  <svg class="ico" aria-hidden="true"><use href="#i-clock"/></svg>
+                  <time>今天 16:24</time>
+                </span>
+              </div>
+            </a>
+          </div>
+          <p class="anatomy-foot">当前真实项目没有描述时，这一行自动收起，不预留空白。整张卡片是一个可聚焦的链接。</p>
+        </div>
+
+        <div class="anatomy-points">
+          <article class="anatomy-point">
+            <span class="point-index">01</span>
+            <h3>项目图标</h3>
+            <p>38×38 px 的中性面板，使用单一 Muted Indigo 图标；不使用渐变、插画或大面积品牌色。</p>
+          </article>
+          <article class="anatomy-point">
+            <span class="point-index">02</span>
+            <h3>名称与可选描述</h3>
+            <p>名称 17px / 600 是第一层；描述 13px，仅 Project.description 有值时显示，最多两行。</p>
+          </article>
+          <article class="anatomy-point">
+            <span class="point-index">03</span>
+            <h3>Git 摘要</h3>
+            <p>保留真实分支名；工作区状态用“圆点 + 文字”，不用每个字段一个 Badge。冲突与失联依然明确。</p>
+          </article>
+          <article class="anatomy-point">
+            <span class="point-index">04</span>
+            <h3>最近活动</h3>
+            <p>取已知发生时间的既有 ActivityEvent 与最近提交时间中较新者；扫描、确认、updatedAt 不冒充活动。无证据则显示“暂无活动”。</p>
+          </article>
+          <article class="anatomy-point">
+            <span class="point-index">05</span>
+            <h3>交互与焦点</h3>
+            <p>整卡进入详情。Hover 只做轻微背景变亮，无抬升、发光或位移；键盘焦点保持 2px 可见描边。</p>
+          </article>
+          <article class="anatomy-point">
+            <span class="point-index">06</span>
+            <h3>保留的状态语义</h3>
+            <p>活跃 / 已归档、归档别名、路径暂不可访问、非 Git 根、尚无 Git 观察都继续有真实的文字说明。</p>
+          </article>
+        </div>
+      </div>
+
+      <div class="tokens">
+        <span class="tokens-label">Graphite / Slate / Muted Indigo · 复用 design-tokens.css</span>
+        <span class="token"><i style="--token-color:#14171c" aria-hidden="true"></i>Canvas #14171c</span>
+        <span class="token"><i style="--token-color:#1a1e24" aria-hidden="true"></i>Surface #1a1e24</span>
+        <span class="token"><i style="--token-color:#20252c" aria-hidden="true"></i>Raised #20252c</span>
+        <span class="token"><i style="--token-color:#2a3038" aria-hidden="true"></i>Border #2a3038</span>
+        <span class="token"><i style="--token-color:#8b99e4" aria-hidden="true"></i>Accent #8b99e4</span>
+        <span class="token"><i style="--token-color:#8db8a4" aria-hidden="true"></i>Sage #8db8a4</span>
+        <span class="token"><i style="--token-color:#d7b384" aria-hidden="true"></i>Amber #d7b384</span>
+      </div>
+    </section>
+
+    <footer class="board-footer">
+      <p><strong>保留不变：</strong>数据库与 Migration、API / IPC、项目扫描逻辑、显式确认、归档 / 恢复 / 归档别名、名称排序，以及详情页中的路径、时间、远端与完整 Git 证据。筛选语义仍是“全部项目 / 活跃项目 / 已归档”。<br><strong>数据说明：</strong>完整页面截图中的 3 个项目取值自本机真实只读数据（未注入模拟数据）；卡片结构区的“project-name”仅作结构示意。</p>
+      <p class="footer-mark">Projects · Layout concept<br>Graphite Ledger / Daylight Paper<br>同一套语义 tokens</p>
+    </footer>
+  </main>
+</body>
+</html>
