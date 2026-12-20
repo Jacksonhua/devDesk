@@ -1,0 +1,302 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DevDesk · Projects 卡片布局概念稿</title>
+  <link rel="stylesheet" href="../../../apps/desktop/src/design-tokens.css">
+  <link rel="stylesheet" href="projects-card-redesign.css">
+  <script>
+    // Concept-only theme query: projects-card-redesign.html?theme=light
+    (function () {
+      var requested = new URLSearchParams(window.location.search).get('theme');
+      document.documentElement.dataset.theme = requested === 'light' ? 'light' : 'dark';
+    })();
+  </script>
+</head>
+<body>
+  <!-- Inline Lucide-style symbols keep this concept self-contained and offline. -->
+  <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute">
+    <symbol id="i-overview" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="8" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="15" width="7" height="6" rx="1"/></symbol>
+    <symbol id="i-projects" viewBox="0 0 24 24"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/><path d="M9 11v5M12 11v5M15 11v5"/></symbol>
+    <symbol id="i-tasks" viewBox="0 0 24 24"><path d="m3 7 2 2 4-4"/><path d="M13 6h8M13 12h8M13 18h8"/><path d="m3 17 2 2 4-4"/></symbol>
+    <symbol id="i-activity" viewBox="0 0 24 24"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></symbol>
+    <symbol id="i-agents" viewBox="0 0 24 24"><path d="M12 8V4M8 4h8"/><rect x="4" y="8" width="16" height="12" rx="2"/><path d="M9 13v2M15 13v2"/></symbol>
+    <symbol id="i-github" viewBox="0 0 24 24"><circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="7" r="2"/><path d="M6 7v10M18 9c0 5-12 2-12 6"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></symbol>
+    <symbol id="i-folder-open" viewBox="0 0 24 24"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></symbol>
+    <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3M12 17h.01"/></symbol>
+    <symbol id="i-folder-git" viewBox="0 0 24 24"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/><circle cx="12" cy="13" r="2"/><path d="M14 13h3M12 15v3M12 18h3"/></symbol>
+    <symbol id="i-branch" viewBox="0 0 24 24"><line x1="6" x2="6" y1="3" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></symbol>
+    <symbol id="i-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+  </svg>
+
+  <a class="sr-only" href="#project-grid">跳到项目列表</a>
+
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand-lockup">
+        <span class="brand-mark" aria-hidden="true">D</span>
+        <div>
+          <div class="brand-name">DevDesk</div>
+          <div class="brand-subtitle">本地开发者工作台</div>
+        </div>
+      </div>
+
+      <nav class="primary-nav" aria-label="主导航">
+        <div class="nav-groups">
+          <div class="nav-group">
+            <span class="nav-group-label">工作台</span>
+            <div class="nav-items">
+              <a class="nav-link" href="#overview"><svg class="ico" aria-hidden="true"><use href="#i-overview"/></svg><span>Overview</span></a>
+              <a class="nav-link is-active" href="#projects" aria-current="page"><svg class="ico" aria-hidden="true"><use href="#i-projects"/></svg><span>Projects</span></a>
+              <a class="nav-link" href="#tasks"><svg class="ico" aria-hidden="true"><use href="#i-tasks"/></svg><span>Tasks</span></a>
+              <a class="nav-link" href="#activity"><svg class="ico" aria-hidden="true"><use href="#i-activity"/></svg><span>Activity</span></a>
+            </div>
+          </div>
+          <div class="nav-group">
+            <span class="nav-group-label">连接</span>
+            <div class="nav-items">
+              <a class="nav-link" href="#agents"><svg class="ico" aria-hidden="true"><use href="#i-agents"/></svg><span>Agents</span></a>
+              <a class="nav-link" href="#github"><svg class="ico" aria-hidden="true"><use href="#i-github"/></svg><span>GitHub</span></a>
+            </div>
+          </div>
+          <div class="nav-group">
+            <span class="nav-group-label">系统</span>
+            <div class="nav-items">
+              <a class="nav-link" href="#settings"><svg class="ico" aria-hidden="true"><use href="#i-settings"/></svg><span>Settings</span></a>
+            </div>
+          </div>
+        </div>
+      </nav>
+
+      <div class="sidebar-footer">
+        <span class="local-mark"><i aria-hidden="true"></i>LOCAL-FIRST</span>
+        <span>v0.1.0</span>
+      </div>
+    </aside>
+
+    <main class="workspace">
+      <div class="projects-page">
+        <header class="projects-header">
+          <div>
+            <h1>Projects</h1>
+            <p class="projects-description">管理你的本地开发项目。</p>
+          </div>
+          <div class="projects-header-actions">
+            <button type="button" class="theme-toggle" aria-label="切换到浅色主题" title="切换到浅色主题">
+              <svg class="ico theme-sun" aria-hidden="true"><use href="#i-sun"/></svg>
+              <svg class="ico theme-moon" aria-hidden="true" hidden><use href="#i-moon"/></svg>
+            </button>
+          </div>
+        </header>
+
+        <section class="discovery" aria-label="发现本地项目">
+          <form class="discovery-form" novalidate>
+            <label class="scan-label" for="scan-root">扫描目录</label>
+            <div class="scan-field">
+              <svg class="ico" aria-hidden="true"><use href="#i-folder-open"/></svg>
+              <input id="scan-root" name="scan-root" type="text" autocomplete="off" spellcheck="false"
+                     placeholder="例如：D:\Projects" aria-describedby="scan-safety">
+            </div>
+            <button class="btn btn-secondary btn-choose" type="button">
+              <svg class="ico" aria-hidden="true"><use href="#i-folder-open"/></svg>
+              选择目录
+            </button>
+            <button class="btn btn-primary btn-scan" type="submit">扫描</button>
+          </form>
+
+          <div class="discovery-footer">
+            <p class="scan-safety" id="scan-safety">
+              <svg class="ico" aria-hidden="true"><use href="#i-shield"/></svg>
+              <span>只读扫描 Git 元数据，不会修改仓库；候选需由你确认后才会加入项目。</span>
+            </p>
+            <details class="scan-help">
+              <summary>
+                <svg class="ico" aria-hidden="true"><use href="#i-help"/></svg>
+                扫描说明
+              </summary>
+              <div class="scan-help-panel" role="note">
+                <strong>关于本地扫描</strong>
+                <p>DevDesk 会递归查找包含 <code>.git</code> 的工作副本，默认跳过 <code>node_modules</code>、<code>build</code>、<code>dist</code>、<code>target</code> 等目录和符号链接。只读取 Git 元数据，不修改仓库，也不会自动确认候选。</p>
+              </div>
+            </details>
+          </div>
+        </section>
+
+        <div class="project-filter">
+          <div class="project-tabs" role="tablist" aria-label="筛选项目">
+            <button class="project-tab" type="button" role="tab" aria-selected="false" aria-controls="project-grid">全部项目 <span class="tab-count">3</span></button>
+            <button class="project-tab" type="button" role="tab" aria-selected="true" aria-controls="project-grid">活跃项目 <span class="tab-count">3</span></button>
+            <button class="project-tab" type="button" role="tab" aria-selected="false" aria-controls="project-grid">已归档 <span class="tab-count">0</span></button>
+          </div>
+        </div>
+
+        <!-- The values below are copied from the local read-only DB, not fabricated.
+             Activity = the newer of known ActivityEvent occurrence time or recent commit time. -->
+        <ul class="project-grid" id="project-grid" role="tabpanel" aria-label="活跃项目">
+          <li class="project-item">
+            <a class="project-card" href="#project-carr-demo">
+              <div class="card-top">
+                <span class="project-icon" aria-hidden="true">
+                  <svg class="ico"><use href="#i-folder-git"/></svg>
+                </span>
+                <div class="card-body">
+                  <div class="card-title-row">
+                    <h2 class="card-title">carr_demo</h2>
+                    <svg class="ico card-arrow" aria-hidden="true"><use href="#i-arrow-right"/></svg>
+                  </div>
+                </div>
+              </div>
+              <div class="card-meta">
+                <span class="card-branch" title="分支：master">
+                  <svg class="ico" aria-hidden="true"><use href="#i-branch"/></svg>
+                  <code>master</code>
+                </span>
+                <span class="workspace-state is-changes"><i aria-hidden="true"></i>有未提交变更</span>
+                <span class="card-activity" title="最近活动：2026年8月17日 00:10">
+                  <svg class="ico" aria-hidden="true"><use href="#i-clock"/></svg>
+                  <time datetime="2026-08-16T16:10:50.000Z">8月17日 00:10</time>
+                </span>
+              </div>
+              <span class="sr-only">，查看项目详情</span>
+            </a>
+          </li>
+
+          <li class="project-item">
+            <a class="project-card" href="#project-devdesk-github-test">
+              <div class="card-top">
+                <span class="project-icon" aria-hidden="true">
+                  <svg class="ico"><use href="#i-folder-git"/></svg>
+                </span>
+                <div class="card-body">
+                  <div class="card-title-row">
+                    <h2 class="card-title">devdesk-github-test</h2>
+                    <svg class="ico card-arrow" aria-hidden="true"><use href="#i-arrow-right"/></svg>
+                  </div>
+                </div>
+              </div>
+              <div class="card-meta">
+                <span class="card-branch" title="分支：test-2">
+                  <svg class="ico" aria-hidden="true"><use href="#i-branch"/></svg>
+                  <code>test-2</code>
+                </span>
+                <span class="workspace-state is-clean"><i aria-hidden="true"></i>干净</span>
+                <span class="card-activity" title="最近活动：2026年12月20日 16:24">
+                  <svg class="ico" aria-hidden="true"><use href="#i-clock"/></svg>
+                  <time datetime="2026-12-20T08:24:55.042Z">今天 16:24</time>
+                </span>
+              </div>
+              <span class="sr-only">，查看项目详情</span>
+            </a>
+          </li>
+
+          <li class="project-item">
+            <a class="project-card" href="#project-todo">
+              <div class="card-top">
+                <span class="project-icon" aria-hidden="true">
+                  <svg class="ico"><use href="#i-folder-git"/></svg>
+                </span>
+                <div class="card-body">
+                  <div class="card-title-row">
+                    <h2 class="card-title">todo</h2>
+                    <svg class="ico card-arrow" aria-hidden="true"><use href="#i-arrow-right"/></svg>
+                  </div>
+                </div>
+              </div>
+              <div class="card-meta">
+                <span class="card-branch" title="分支：main">
+                  <svg class="ico" aria-hidden="true"><use href="#i-branch"/></svg>
+                  <code>main</code>
+                </span>
+                <span class="workspace-state is-changes"><i aria-hidden="true"></i>有未提交变更</span>
+                <span class="card-activity" title="最近活动：2026年12月3日 23:46">
+                  <svg class="ico" aria-hidden="true"><use href="#i-clock"/></svg>
+                  <time datetime="2026-12-03T15:46:45.000Z">12月3日 23:46</time>
+                </span>
+              </div>
+              <span class="sr-only">，查看项目详情</span>
+            </a>
+          </li>
+        </ul>
+      </div>
+    </main>
+  </div>
+
+  <script>
+    (function () {
+      var root = document.documentElement;
+      var themeToggle = document.querySelector('.theme-toggle');
+      var themeLabel = document.querySelector('.theme-label');
+      var sun = document.querySelector('.theme-sun');
+      var moon = document.querySelector('.theme-moon');
+      var form = document.querySelector('.discovery-form');
+
+      function paintTheme() {
+        var isLight = root.dataset.theme === 'light';
+        var action = isLight ? '切换到深色主题' : '切换到浅色主题';
+        if (themeLabel) themeLabel.textContent = isLight ? '深色模式' : '浅色模式';
+        if (themeToggle) {
+          themeToggle.setAttribute('aria-label', action);
+          themeToggle.setAttribute('title', action);
+        }
+        if (sun) sun.hidden = isLight;
+        if (moon) moon.hidden = !isLight;
+      }
+
+      paintTheme();
+
+      if (themeToggle) {
+        themeToggle.addEventListener('click', function () {
+          root.dataset.theme = root.dataset.theme === 'light' ? 'dark' : 'light';
+          paintTheme();
+        });
+      }
+
+      if (form) {
+        form.addEventListener('submit', function (event) {
+          event.preventDefault();
+        });
+      }
+
+      if (new URLSearchParams(window.location.search).get('help') === '1') {
+        var help = document.querySelector('.scan-help');
+        if (help) help.open = true;
+      }
+
+      // Optional QA hook for the concept board: ?audit=1 appends measured layout facts.
+      if (new URLSearchParams(window.location.search).get('audit') === '1') {
+        window.addEventListener('load', function () {
+          window.requestAnimationFrame(function () {
+            var grid = document.querySelector('.project-grid');
+            var cards = Array.prototype.slice.call(document.querySelectorAll('.project-card'));
+            var columns = window.getComputedStyle(grid).gridTemplateColumns
+              .split(' ')
+              .filter(function (value) { return value.length > 0; }).length;
+            var widths = cards.map(function (card) {
+              return Math.round(card.getBoundingClientRect().width);
+            });
+            var audit = {
+              viewport: window.innerWidth,
+              scrollWidth: document.documentElement.scrollWidth,
+              overflowX: document.documentElement.scrollWidth > window.innerWidth,
+              columns: columns,
+              cardWidths: widths,
+              theme: root.dataset.theme
+            };
+            var pre = document.createElement('pre');
+            pre.id = 'layout-audit';
+            pre.hidden = true;
+            pre.textContent = JSON.stringify(audit);
+            document.body.appendChild(pre);
+          });
+        });
+      }
+    })();
+  </script>
+</body>
+</html>

@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { ApplicationRoutes } from './App';
 import type {
+  ActivityEvent,
   AddProjectPathResult,
   ConfirmProjectRepoResult,
   DesktopApi,
@@ -143,6 +144,30 @@ function emptyScan(overrides: Partial<ScanResult> = {}): ScanResult {
       limitHits: [],
       warningsOmitted: 0,
     },
+    ...overrides,
+  };
+}
+
+function makeActivity(
+  id: string,
+  projectId: string | null,
+  occurredAt: number | null,
+  overrides: Partial<ActivityEvent> = {},
+): ActivityEvent {
+  return {
+    id,
+    projectId,
+    sourceType: 'GIT',
+    sourceId: 'source-git',
+    eventType: 'GIT_COMMIT_CREATED',
+    title: 'commit',
+    description: null,
+    payloadJson: null,
+    occurredAt,
+    collectedAt: Date.now(),
+    timeSource: null,
+    isBackfilled: false,
+    dedupeKey: null,
     ...overrides,
   };
 }
@@ -467,8 +492,12 @@ describe('Projects list and scanning', () => {
     expect(screen.getByRole('article', { name: 'beta' })).toBeTruthy();
     const confirmedAlpha = within(confirmedSection).getByRole('link', { name: 'alpha' });
     expect(confirmedAlpha.getAttribute('href')).toBe('/projects/project-alpha');
-    expect(within(confirmedSection).getByText('已确认')).toBeTruthy();
-    expect(within(confirmedSection).getByText('C:\\work\\alpha')).toBeTruthy();
+    expect(within(confirmedSection).queryByText('已确认')).toBeNull();
+    expect(within(confirmedSection).queryByText('C:\\work\\alpha')).toBeNull();
+    expect(within(confirmedAlpha).getByText('main')).toBeTruthy();
+    expect(confirmedAlpha.querySelector('time')?.getAttribute('datetime')).toBe(
+      new Date(T0 - 60_000).toISOString(),
+    );
     expect(within(confirmedSection).queryByText('候选 · 未确认')).toBeNull();
     expect(screen.queryByText('还没有已确认的 Project')).toBeNull();
     expect(confirmProjectCandidate).toHaveBeenCalledOnce();
@@ -583,23 +612,244 @@ describe('Projects directory picker and scan form layout', () => {
     expect((screen.getByRole('button', { name: '扫描工作副本' }) as HTMLButtonElement).disabled).toBe(false);
   });
 
-  it('keeps the hint outside the controls so actions align with the input and explains both ways to choose', async () => {
+  it('keeps one safety sentence outside the controls and puts the complete scan notes in help', async () => {
     const api = makeApi();
     renderAt('/projects', api);
     await screen.findByText('还没有已确认的 Project');
     const input = screen.getByLabelText('扫描目录');
     const form = input.closest('form');
-    const field = input.closest('.ui-field');
-    const hint = screen.getByText(/输入本机目录的完整路径/);
+    const hint = document.getElementById('project-scan-hint') as HTMLElement;
+    const help = screen.getByText('扫描说明').closest('details') as HTMLDetailsElement;
 
     expect(form).not.toBeNull();
+    expect(hint).not.toBeNull();
     expect(hint.id).toBe('project-scan-hint');
     expect(form?.getAttribute('aria-describedby')).toBe('project-scan-hint');
     expect(form?.contains(hint)).toBe(false);
-    expect(field?.contains(hint)).toBe(false);
-    expect(hint.textContent).toContain('选择目录');
+    expect(hint.textContent).toContain('只读扫描 Git 元数据，不会修改仓库');
+    expect(hint.textContent).toContain('候选需由你确认后才会加入项目');
+    expect(hint.textContent).not.toContain('node_modules');
+    expect(help).not.toBeNull();
+    expect(help.querySelector('summary')).toBeTruthy();
+    expect(help.textContent).toContain('递归查找');
+    expect(help.textContent).toContain('node_modules');
+    expect(help.textContent).toContain('不会自动确认候选');
     expect(form?.contains(screen.getByRole('button', { name: '选择目录' }))).toBe(true);
     expect(form?.contains(screen.getByRole('button', { name: '扫描工作副本' }))).toBe(true);
+  });
+});
+
+describe('Projects lightweight cards and tab filtering', () => {
+  it('uses the concise page header, keeps the header theme switch and removes the long scan copy', async () => {
+    const api = makeApi();
+    renderAt('/projects', api);
+    await screen.findByText('还没有已确认的 Project');
+
+    const header = document.querySelector('.projects-index-header') as HTMLElement;
+    expect(header).toBeTruthy();
+    expect(within(header).getByRole('heading', { level: 1, name: 'Projects' })).toBeTruthy();
+    expect(within(header).getByText('管理你的本地开发项目。')).toBeTruthy();
+    expect(within(header).getByRole('button', { name: /切换到(浅色|深色)主题/ })).toBeTruthy();
+    expect(within(header).queryByText(/WORKSPACE/)).toBeNull();
+    expect(within(header).queryByText(/管理已确认的本地工作流容器/)).toBeNull();
+    expect(screen.queryByText(/递归查找实际包含/)).toBeNull();
+  });
+
+  it('switches project tabs with arrow keys, Home and End, wrapping focus with selection', async () => {
+    const active = makeProject('active-one');
+    const archived = makeProject('archived-one', { status: 'archived' });
+    const api = makeApi({ listProjects: vi.fn().mockResolvedValue([active, archived]) });
+    renderAt('/projects', api);
+
+    const activeTab = await screen.findByRole('tab', { name: /活跃项目\s*1/ });
+    const allTab = screen.getByRole('tab', { name: /全部项目\s*2/ });
+    const archivedTab = screen.getByRole('tab', { name: /已归档\s*1/ });
+    activeTab.focus();
+
+    fireEvent.keyDown(activeTab, { key: 'ArrowRight' });
+    expect(archivedTab.getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement).toBe(archivedTab);
+    expect(screen.getByRole('link', { name: 'archived-one' })).toBeTruthy();
+
+    fireEvent.keyDown(archivedTab, { key: 'ArrowRight' });
+    expect(allTab.getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement).toBe(allTab);
+
+    fireEvent.keyDown(allTab, { key: 'End' });
+    expect(archivedTab.getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement).toBe(archivedTab);
+
+    fireEvent.keyDown(archivedTab, { key: 'Home' });
+    expect(allTab.getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement).toBe(allTab);
+
+    fireEvent.keyDown(allTab, { key: 'ArrowLeft' });
+    expect(archivedTab.getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement).toBe(archivedTab);
+  });
+
+  it('keeps only the compact card fields and uses newer known activity evidence', async () => {
+    const now = Date.now();
+    const eventAt = now - 30_000;
+    const commitAt = now - 300_000;
+    const project = makeProject('alpha', {
+      description: '  本地开发工具。  ',
+      createdAt: now - 1_000_000,
+      updatedAt: now - 900_000,
+      paths: [
+        makePath('alpha', {
+          lastScannedAt: now - 5_000,
+          lastVerifiedAt: now - 6_000,
+          snapshot: snapshot({
+            head: { kind: 'branch', name: 'feature/cards', unborn: false, oid: COMMIT_HASH },
+            workingTree: { clean: false, staged: 0, modified: 1, untracked: 0, conflicted: 0 },
+            recentCommit: {
+              hash: COMMIT_HASH,
+              subject: 'work',
+              committedAt: commitAt,
+            },
+            observedAt: now - 7_000,
+          }),
+        }),
+      ],
+    });
+    const api = makeApi({
+      listProjects: vi.fn().mockResolvedValue([project]),
+      listActivityEvents: vi.fn().mockResolvedValue([makeActivity('event-alpha', project.id, eventAt)]),
+    });
+    renderAt('/projects', api);
+
+    const card = await screen.findByRole('link', { name: 'alpha' });
+    expect(card.getAttribute('href')).toBe('/projects/project-alpha');
+    expect(card.querySelector('.project-tile-icon svg')).toBeTruthy();
+    expect(within(card).getByText('本地开发工具。')).toBeTruthy();
+    expect(within(card).getByText('feature/cards')).toBeTruthy();
+    expect(within(card).getByText('有未提交变更')).toBeTruthy();
+    const time = card.querySelector('time') as HTMLTimeElement;
+    expect(time.getAttribute('datetime')).toBe(new Date(eventAt).toISOString());
+    expect(time.closest('[title]')?.getAttribute('title')).toContain('最近活动');
+    expect(card.querySelector('.ui-badge')).toBeNull();
+    expect(within(card).queryByText('C:\\work\\alpha')).toBeNull();
+    expect(within(card).queryByText('已确认')).toBeNull();
+    expect(within(card).queryByText(/最近扫描/)).toBeNull();
+    expect(api.listActivityEvents).toHaveBeenCalledOnce();
+  });
+
+  it('falls back to commit time, ignores unknown occurrence times and shows 暂无活动 without real evidence', async () => {
+    const now = Date.now();
+    const commitProject = makeProject('commit-only', {
+      updatedAt: now + 10_000,
+      paths: [
+        makePath('commit-only', {
+          lastScannedAt: now + 9_000,
+          snapshot: snapshot({
+            observedAt: now + 8_000,
+            recentCommit: {
+              hash: COMMIT_HASH,
+              subject: 'only commit',
+              committedAt: now - 2_000,
+            },
+          }),
+        }),
+      ],
+    });
+    const quietProject = makeProject('quiet', {
+      updatedAt: now + 10_000,
+      paths: [
+        makePath('quiet', {
+          lastScannedAt: now + 9_000,
+          snapshot: snapshot({ observedAt: now + 8_000, recentCommit: null }),
+        }),
+      ],
+    });
+    const api = makeApi({
+      listProjects: vi.fn().mockResolvedValue([commitProject, quietProject]),
+      listActivityEvents: vi.fn().mockResolvedValue([
+        makeActivity('unknown', commitProject.id, null, { collectedAt: now + 20_000 }),
+      ]),
+    });
+    renderAt('/projects', api);
+
+    const commitCard = await screen.findByRole('link', { name: 'commit-only' });
+    expect(commitCard.querySelector('time')?.getAttribute('datetime')).toBe(
+      new Date(now - 2_000).toISOString(),
+    );
+    const quietCard = screen.getByRole('link', { name: 'quiet' });
+    expect(within(quietCard).getByText('暂无活动')).toBeTruthy();
+    expect(quietCard.querySelector('time')).toBeNull();
+    expect(within(quietCard).queryByText(/最近扫描/)).toBeNull();
+  });
+
+  it('keeps unavailable, non-Git and conflict states honest in the card summary', async () => {
+    const conflictProject = makeProject('conflict', {
+      paths: [
+        makePath('conflict', {
+          snapshot: snapshot({
+            workingTree: { clean: false, staged: 0, modified: 0, untracked: 0, conflicted: 2 },
+          }),
+        }),
+      ],
+    });
+    const unavailable = makeProject('unavailable', {
+      paths: [
+        makePath('unavailable', {
+          availability: 'unavailable',
+          availabilityIssue: { code: 'missing', message: '路径不存在' },
+        }),
+      ],
+    });
+    const nonGit = makeProject('notes', {
+      paths: [makePath('notes', { kind: 'nonGit', snapshot: null })],
+    });
+    const api = makeApi({
+      listProjects: vi.fn().mockResolvedValue([conflictProject, unavailable, nonGit]),
+    });
+    renderAt('/projects', api);
+
+    const conflictCard = await screen.findByRole('link', { name: 'conflict' });
+    expect(within(conflictCard).getByText('有冲突')).toBeTruthy();
+    expect(conflictCard.querySelector('.project-tile-workspace.is-conflict')).toBeTruthy();
+
+    const unavailableCard = screen.getByRole('link', { name: 'unavailable' });
+    expect(within(unavailableCard).getByText('暂不可访问')).toBeTruthy();
+    expect(within(unavailableCard).getByText('main')).toBeTruthy();
+    expect(unavailableCard.querySelector('.project-tile-workspace.is-unavailable')).toBeTruthy();
+    expect(within(unavailableCard).queryByText('干净')).toBeNull();
+
+    const nonGitCard = screen.getByRole('link', { name: 'notes' });
+    expect(within(nonGitCard).getByText('非 Git 目录')).toBeTruthy();
+    expect(nonGitCard.querySelector('.project-tile-branch')).toBeNull();
+    expect(within(nonGitCard).getByText('暂无活动')).toBeTruthy();
+  });
+
+  it('keeps loaded projects visible when activity reading fails and retries only that read', async () => {
+    const now = Date.now();
+    const eventAt = now - 10_000;
+    const project = makeProject('demo');
+    const listActivityEvents = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('activity store unavailable'))
+      .mockResolvedValueOnce([makeActivity('event-demo', project.id, eventAt)]);
+    const api = makeApi({
+      listProjects: vi.fn().mockResolvedValue([project]),
+      listActivityEvents,
+    });
+    renderAt('/projects', api);
+
+    const card = await screen.findByRole('link', { name: 'demo' });
+    expect(await screen.findByText(/活动记录读取失败/)).toBeTruthy();
+    expect(card.querySelector('time')?.getAttribute('datetime')).toBe(
+      new Date(T0 - 60_000).toISOString(),
+    );
+    fireEvent.click(screen.getByRole('button', { name: '重试活动记录' }));
+
+    await waitFor(() => expect(listActivityEvents).toHaveBeenCalledTimes(2));
+    await waitFor(() =>
+      expect(card.querySelector('time')?.getAttribute('datetime')).toBe(
+        new Date(eventAt).toISOString(),
+      ),
+    );
+    expect(screen.queryByText(/活动记录读取失败/)).toBeNull();
   });
 });
 
@@ -851,27 +1101,29 @@ describe('Project lifecycle: archive, restore, paths and sharing', () => {
     expect(await screen.findByRole('link', { name: 'active-one' })).toBeTruthy();
     expect(screen.queryByRole('link', { name: 'archived-one' })).toBeNull();
     expect(screen.queryByRole('link', { name: /查看 archived-one 的详情/ })).toBeNull();
-    const filter = screen.getByLabelText('显示项目') as HTMLSelectElement;
-    expect(filter.value).toBe('active');
-    expect(within(filter).getByRole('option', { name: '活跃项目（1）' })).toBeTruthy();
-    expect(within(filter).getByRole('option', { name: '已归档（1）' })).toBeTruthy();
-    expect(within(filter).getByRole('option', { name: '全部（2）' })).toBeTruthy();
-    expect(screen.getByText(/默认仅显示活跃（ACTIVE）项目/)).toBeTruthy();
+    const allTab = screen.getByRole('tab', { name: /全部项目\s*2/ });
+    const activeTab = screen.getByRole('tab', { name: /活跃项目\s*1/ });
+    const archivedTab = screen.getByRole('tab', { name: /已归档\s*1/ });
+    expect(activeTab.getAttribute('aria-selected')).toBe('true');
+    expect(allTab.getAttribute('aria-selected')).toBe('false');
+    expect(archivedTab.getAttribute('aria-selected')).toBe('false');
+    expect(screen.queryByLabelText('显示项目')).toBeNull();
 
-    fireEvent.change(filter, { target: { value: 'archived' } });
+    fireEvent.click(archivedTab);
     const archivedLink = await screen.findByRole('link', { name: 'archived-one' });
     expect(archivedLink.getAttribute('href')).toBe('/projects/project-archived-one');
     expect(screen.queryByRole('link', { name: 'active-one' })).toBeNull();
-    const archivedCard = archivedLink.closest('.project-card') as HTMLElement;
+    const archivedCard = archivedLink.closest('.project-tile') as HTMLElement;
     expect(within(archivedCard).getByText('已归档')).toBeTruthy();
-    expect(within(archivedCard).getByText(/默认隐藏；打开详情可恢复/)).toBeTruthy();
+    expect(within(archivedCard).getByText('打开详情可恢复')).toBeTruthy();
     expect(within(archivedCard).queryByText('已确认')).toBeNull();
+    expect(within(archivedCard).queryByText('C:\\work\\archived-one')).toBeNull();
 
-    fireEvent.change(filter, { target: { value: 'all' } });
+    fireEvent.click(allTab);
     expect(screen.getByRole('link', { name: 'active-one' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'archived-one' })).toBeTruthy();
 
-    fireEvent.change(filter, { target: { value: 'active' } });
+    fireEvent.click(activeTab);
     expect(screen.queryByRole('link', { name: 'archived-one' })).toBeNull();
   });
 
@@ -882,7 +1134,7 @@ describe('Project lifecycle: archive, restore, paths and sharing', () => {
     expect(await screen.findByText('还没有活跃的 Project')).toBeTruthy();
     expect(screen.getByText(/已归档的 1 个 Project 仍完整保留/)).toBeTruthy();
     expect(screen.queryByText('还没有已确认的 Project')).toBeNull();
-    fireEvent.change(screen.getByLabelText('显示项目'), { target: { value: 'archived' } });
+    fireEvent.click(screen.getByRole('tab', { name: /已归档\s*1/ }));
     expect(await screen.findByRole('link', { name: 'archived-one' })).toBeTruthy();
   });
 
