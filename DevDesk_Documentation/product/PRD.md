@@ -187,6 +187,8 @@ Project 的首次发现、确认以及普通内部编排变更不产生 Activity
 
 **有限历史回填的例外：** 首次登记 Git 仓库时，本地 commit log 是来源提供的历史事件记录。V1 在有限最近窗口内导入 `GIT_COMMIT_CREATED` 作为明确标记的 Historical Backfill：`occurred_at` 取 commit 的 committer 时间而非 author 时间，`collected_at` 取首次导入时间；窗口与条数有界，由实测和配置上限确定，不无界导入全部历史，也不把旧提交显示成“刚刚发生”。GitHub 等其他来源只有在自身提供语义明确的事件历史时才可做同类回填，不能把当前快照一律补造成历史事件。
 
+**Git 分支与工作区变化（0015 已确认）：** V1 只从同一 Project 范围内同一 ProjectPath 的两次相邻、完整、成功的本地 Git 观察之间的净状态差异产生两类事件，见 ADR-0022。`GIT_CHECKOUT_CHANGED` 只表示当前检出身份变化：命名分支 A → 命名分支 B、命名分支 ↔ 分离 HEAD；同一分支名内 OID 变化、分离 HEAD 间的 OID 变化不产生该事件，真实新 commit 仍只由 `GIT_COMMIT_CREATED` 记录。`GIT_WORKTREE_CHANGED` 只表示粗粒度工作区类别 `CLEAN`（干净）、`CHANGES`（有未提交变更、无冲突）、`CONFLICTED`（存在冲突）之间的转换；计数抖动、staged／unstaged 分布变化与可疑或不完整快照不产生事件。V1 不生产 `GIT_BRANCH_CREATED`／`GIT_BRANCH_UPDATED`，不记录分支创建、删除、重命名、ref 更新或远端变化，也不读取 reflog、文件 mtime 或 commit 谱系来补造这些活动。两类事件均只有快照差异证据：`occurred_at = NULL`、`time_source = NULL`、`collected_at` 为第二次完整观察确认新状态的时间、`is_backfilled = 0`，只按“仅检测到”展示，不做历史回填，不放入 Today／This Week 日期桶。首次／恢复后的完整观察只建立基线；任何一次观察缺失、失败、不可用、不支持、不完整或禁用后再启用，都作废该路径的可比较基线，恢复后只重建基线，不跨缺口报告净差异或补造中间过程。事件主体是 ProjectPath、归因于观察时的 Project；同一 Project 的不同 linked worktree／共享路径各自独立，根路径被多个 Project 共享时按各 Project 分别归因。每次确认的净转换只记一次，但去重不能永久绑定状态对；事件、基线／转换序号与既有同步批次原子提交，失败回滚、重试不重复。标题不得推断用户动作或原因；不保存文件名、内容、diff 或命令历史，不新增轮询、通知或写 Git 动作。
+
 Task 当前状态表是事实源。Task Service 处理创建、状态变更、完成等写入时，与对应内部 `TASK_*` ActivityEvent 在同一数据库事务中原子提交，禁止由定时扫描 Task 表反推活动。Task 操作的发生时间由 DevDesk 当时直接确认，因此 `occurred_at` 已知，`collected_at` 记录 DevDesk 接收／确认该操作的时间。
 
 ### 5.7 Notifications（不属于 V1）
