@@ -249,11 +249,26 @@ textarea:focus { border-color: var(--primary); }
 .scan-summary { margin: 0 0 12px; color: var(--ink-subtle); font-size: 12px; line-height: 1.65; }
 .form-message.is-warning { border-color: #4c3d27; background: #201809; color: #e6b889; }
 .scan-existing { margin: 0 0 12px; color: var(--ink-subtle); font-size: 12px; line-height: 1.7; overflow-wrap: anywhere; }
+.scan-limits { margin: 0 0 16px; border: 1px solid #4c3d27; border-radius: 10px; background: #201809; padding: 13px 16px; }
+.scan-limits h2 { margin: 0 0 8px; color: #e6b889; font-size: 15px; font-weight: 500; letter-spacing: -.02em; }
+.scan-limits ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 10px; }
+.scan-limits li { color: var(--ink-subtle); font-size: 12px; line-height: 1.65; }
+.scan-limits strong { display: block; color: #e6b889; font-weight: 500; }
+.scan-limits p { margin: 2px 0 0; }
 .scan-warnings { margin: 0 0 16px; border: 1px solid var(--hairline); border-radius: 10px; background: var(--surface-1); padding: 13px 16px; }
 .scan-warnings h2 { margin: 0 0 8px; font-size: 15px; font-weight: 500; letter-spacing: -.02em; }
-.scan-warning-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-.scan-warning-list li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; color: var(--ink-subtle); font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
-.scan-warning-list code { color: var(--ink-tertiary); font-family: var(--mono); font-size: 10px; }
+.scan-warning-list { list-style: none; margin: 0; padding: 0; }
+.scan-warning-list li { border-top: 1px solid var(--hairline); padding: 8px 0; color: var(--ink-subtle); font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
+.scan-warning-list li:first-child { border-top: 0; padding-top: 0; }
+.scan-warning-list li:last-child { padding-bottom: 0; }
+.scan-warning-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.scan-warning-heading strong { color: var(--ink-subtle); font-weight: 500; }
+.scan-warning-directory { color: var(--ink-tertiary); font-family: var(--mono); font-size: 10px; }
+.scan-warning-list p { margin: 3px 0 0; }
+.scan-warning-technical { margin-top: 4px; color: var(--ink-tertiary); font-size: 11px; }
+.scan-warning-technical summary { cursor: pointer; }
+.scan-warning-technical code { display: inline-block; margin-top: 4px; font-family: var(--mono); font-size: 10px; }
+.scan-warnings-more { margin: 10px 0 0; color: var(--ink-tertiary); font-size: 11px; line-height: 1.65; }
 .project-candidates { margin-top: 4px; }
 .project-confirmed { margin-top: 28px; }
 .project-section-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 12px; }

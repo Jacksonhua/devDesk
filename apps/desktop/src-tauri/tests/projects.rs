@@ -8,7 +8,7 @@ use devdesk_lib::application::{inspect_health, list_persistence_checks};
 use devdesk_lib::database::{database_file, initialize_database, Database};
 use devdesk_lib::domain::{
     GitSnapshot, ObservedHead, PathAvailability, Project, ProjectCandidate, ProjectStatus,
-    WorkingTreeStatus,
+    ScanLimitKind, WorkingTreeStatus,
 };
 use devdesk_lib::git::{canonical_fs_path, MAX_SCAN_DEPTH, MAX_SCAN_WARNINGS};
 use devdesk_lib::logging::Logger;
@@ -280,7 +280,7 @@ async fn scan_reports_per_directory_warnings_for_broken_markers_and_depth_limits
         result.warnings
     );
     assert!(result.scanned_at == 1000);
-    assert!(!result.truncated);
+    assert!(result.coverage.limit_hits.is_empty());
 
     // A repository placed beyond the documented depth bound is not discovered;
     // the walk records a bounded warning and stops instead of descending forever.
@@ -301,15 +301,113 @@ async fn scan_reports_per_directory_warnings_for_broken_markers_and_depth_limits
             .all(|candidate| candidate.suggested_name != format!("level-{}", MAX_SCAN_DEPTH + 1)),
         "a worktree beyond the depth limit must not be returned"
     );
+    let depth_hit = bounded
+        .coverage
+        .limit_hits
+        .iter()
+        .find(|hit| hit.kind == ScanLimitKind::DepthLimit)
+        .expect("the depth limit must be reported structurally");
+    assert_eq!(depth_hit.limit, MAX_SCAN_DEPTH as u32);
+    assert_eq!(depth_hit.observed, MAX_SCAN_DEPTH as u32);
     assert!(bounded
         .warnings
         .iter()
-        .any(|warning| warning.code == "max-depth"));
-    assert!(bounded.truncated);
+        .all(|warning| warning.code != "max-depth"));
 }
 
 #[tokio::test]
-async fn symlink_or_junction_loops_are_not_followed_and_are_reported() {
+async fn scan_filters_generated_directories_but_keeps_marked_roots_and_explicit_roots() {
+    let tmp = tempdir().unwrap();
+    let scan_root = tmp.path().join("workspace");
+    init_repo(&scan_root.join("app"));
+    let ignored_names = [
+        "node_modules",
+        "build",
+        "dist",
+        "target",
+        ".next",
+        ".turbo",
+        ".hg",
+        ".svn",
+    ];
+    for name in ignored_names {
+        init_repo(&scan_root.join(name).join("hidden-repo"));
+    }
+    let database = open_db(tmp.path()).await;
+
+    let result = scan_directory(&database, scan_root.to_str().unwrap(), 1000)
+        .await
+        .unwrap();
+    let names: Vec<&str> = result
+        .candidates
+        .iter()
+        .map(|candidate| candidate.suggested_name.as_str())
+        .collect();
+    assert_eq!(names, vec!["app"]);
+    assert_eq!(
+        result.coverage.filtered_directories,
+        ignored_names.len() as u32
+    );
+    assert!(
+        result.warnings.is_empty(),
+        "warnings: {:?}",
+        result.warnings
+    );
+    assert!(result.coverage.limit_hits.is_empty());
+
+    // A real working copy whose own name is normally filtered is still discovered:
+    // the `.git` marker check takes precedence over the name filter.
+    let named_parent = tmp.path().join("named-parent");
+    init_repo(&named_parent.join("build"));
+    let named = scan_directory(&database, named_parent.to_str().unwrap(), 2000)
+        .await
+        .unwrap();
+    assert_eq!(named.candidates.len(), 1);
+    assert_eq!(named.candidates[0].suggested_name, "build");
+
+    // Choosing an ignored-looking directory explicitly as the scan root is allowed;
+    // the filter only applies below the scan root.
+    let explicit_root = tmp.path().join("explicit").join("node_modules");
+    init_repo(&explicit_root.join("inside"));
+    let explicit = scan_directory(&database, explicit_root.to_str().unwrap(), 3000)
+        .await
+        .unwrap();
+    assert_eq!(explicit.candidates.len(), 1);
+    assert_eq!(explicit.candidates[0].suggested_name, "inside");
+    assert_eq!(explicit.coverage.filtered_directories, 0);
+}
+
+#[tokio::test]
+async fn warning_cap_omits_only_warning_records_and_discovery_continues() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path().join("root");
+    for index in 0..=MAX_SCAN_WARNINGS {
+        fs::create_dir_all(root.join(format!("broken-{index:03}")).join(".git")).unwrap();
+    }
+    init_repo(&root.join("z-real"));
+    let database = open_db(tmp.path()).await;
+
+    let result = scan_directory(&database, root.to_str().unwrap(), 1000)
+        .await
+        .unwrap();
+
+    assert_eq!(result.warnings.len(), MAX_SCAN_WARNINGS);
+    assert_eq!(result.coverage.warnings_omitted, 1);
+    assert!(result
+        .warnings
+        .iter()
+        .all(|warning| warning.code == "not-a-worktree"));
+    assert_eq!(result.candidates.len(), 1);
+    assert_eq!(result.candidates[0].suggested_name, "z-real");
+    assert!(
+        result.coverage.limit_hits.is_empty(),
+        "omitting warnings must not be reported as a coverage limit: {:?}",
+        result.coverage.limit_hits
+    );
+}
+
+#[tokio::test]
+async fn symlink_or_junction_loops_are_not_followed_and_are_counted_without_warning_noise() {
     let tmp = tempdir().unwrap();
     let root = tmp.path().join("root");
     let app = root.join("app");
@@ -326,20 +424,14 @@ async fn symlink_or_junction_loops_are_not_followed_and_are_reported() {
         .unwrap();
     assert_eq!(scan.candidates.len(), 1);
     assert_eq!(scan.candidates[0].suggested_name, "app");
+    assert_eq!(scan.coverage.skipped_links, 1);
     assert!(
-        scan.warnings.iter().any(|warning| {
-            warning.directory == "loop"
-                && warning.code == "link-skipped"
-                && warning.message.contains("符号链接或重解析点未跟随")
-        }),
-        "warnings: {:?}",
+        scan.warnings.is_empty(),
+        "routine link filtering must not produce per-link warnings: {:?}",
         scan.warnings
     );
-    assert!(
-        scan.warnings.len() < MAX_SCAN_WARNINGS,
-        "a self-referencing link must not cause repeated traversal/warnings"
-    );
-    assert!(!scan.truncated);
+    assert!(scan.coverage.limit_hits.is_empty());
+    assert!(scan.warnings.len() < MAX_SCAN_WARNINGS);
     assert_eq!(
         scan.candidates[0].root_path,
         canonical_fs_path(&app).unwrap().to_string_lossy()
@@ -1273,7 +1365,11 @@ async fn scan_and_confirm_log_useful_context_through_the_redacted_logger_without
     assert_eq!(completed["context"]["candidateCount"], "1");
     assert_eq!(completed["context"]["alreadyConfirmedCount"], "0");
     assert_eq!(completed["context"]["warningCount"], "0");
-    assert_eq!(completed["context"]["truncated"], "false");
+    assert_eq!(completed["context"]["warningsOmitted"], "0");
+    assert_eq!(completed["context"]["visitedDirectoryCount"], "2");
+    assert_eq!(completed["context"]["filteredDirectoryCount"], "0");
+    assert_eq!(completed["context"]["skippedLinkCount"], "0");
+    assert_eq!(completed["context"]["limitKinds"], "");
     assert_eq!(completed["context"]["durationMs"], "5");
     let confirmed = by_event("projects.confirm_completed");
     assert_eq!(confirmed["context"]["projectId"], confirm.project.id);
@@ -1301,6 +1397,40 @@ async fn scan_and_confirm_log_useful_context_through_the_redacted_logger_without
             "project logging must not contain {forbidden}: {raw}"
         );
     }
+}
+
+#[tokio::test]
+async fn scan_log_reports_nonzero_filter_and_limit_fields_without_paths() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path().join("root");
+    init_repo(&root.join("app"));
+    fs::create_dir_all(root.join("node_modules")).unwrap();
+    let deep = root.join("a/b/c/d/e/f/g/h");
+    fs::create_dir_all(deep.join("i")).unwrap();
+    let database = open_db(tmp.path()).await;
+    let log_dir = tempdir().unwrap();
+    let logger = Logger::open(log_dir.path(), None, "0.1.0-test");
+    let root_text = root.to_string_lossy().into_owned();
+
+    let outcome = scan_directory(&database, &root_text, 1000).await;
+    assert!(outcome.is_ok());
+    let result = outcome.as_ref().unwrap();
+    log_scan(&logger, &outcome, 9);
+
+    let raw = fs::read_to_string(log_dir.path().join("devdesk.log")).unwrap();
+    let record: serde_json::Value = serde_json::from_str(raw.lines().last().unwrap()).unwrap();
+    assert_eq!(record["event"], "projects.scan_completed");
+    let context = &record["context"];
+    assert_eq!(context["filteredDirectoryCount"], "1");
+    assert_eq!(
+        context["visitedDirectoryCount"],
+        result.coverage.visited_directories.to_string()
+    );
+    assert_eq!(context["limitKinds"], "depth-limit");
+    assert_eq!(context["warningsOmitted"], "0");
+    assert!(!raw.contains(&root_text), "log leaked the scan root");
+    assert!(!raw.contains("node_modules"));
+    assert!(!raw.contains("a/b/c"));
 }
 
 #[allow(dead_code)]

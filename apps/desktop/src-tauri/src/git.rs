@@ -21,15 +21,49 @@ use tokio::process::Command;
 
 use crate::domain::{
     GitSnapshot, ObservedHead, ObservedRemote, PathIssue, ProjectCandidate, ProjectError,
-    RecentCommit, RemoteLocatorKind, ScanWarning, SharedRemoteHint, WorkingTreeStatus,
+    RecentCommit, RemoteLocatorKind, ScanLimitHit, ScanLimitKind, ScanWarning, SharedRemoteHint,
+    WorkingTreeStatus,
 };
 
 pub const MAX_SCAN_DEPTH: usize = 8;
 pub const MAX_SCAN_DIRECTORIES: usize = 5_000;
 pub const MAX_SCAN_WORKTREES: usize = 200;
 pub const MAX_SCAN_WARNINGS: usize = 100;
+/// Directory names that are not useful places to look for a working copy unless
+/// the directory itself carries a `.git` marker. Matching is ASCII-case-insensitive
+/// so Windows directory names are filtered regardless of case.
+pub const DEFAULT_SCAN_IGNORED_DIRECTORY_NAMES: &[&str] = &[
+    ".git",
+    ".hg",
+    ".svn",
+    "node_modules",
+    "build",
+    "dist",
+    "target",
+    ".next",
+    ".turbo",
+    ".nuxt",
+    ".output",
+    ".vite",
+    ".parcel-cache",
+    ".cache",
+    "__pycache__",
+    ".venv",
+    "venv",
+    ".pytest_cache",
+    ".mypy_cache",
+    ".tox",
+    ".ruff_cache",
+    "coverage",
+];
 const GIT_TIMEOUT: Duration = Duration::from_secs(15);
 const MAX_GIT_OUTPUT_BYTES: usize = 16 * 1024 * 1024;
+
+pub fn is_default_ignored_scan_directory_name(name: &str) -> bool {
+    DEFAULT_SCAN_IGNORED_DIRECTORY_NAMES
+        .iter()
+        .any(|ignored| ignored.eq_ignore_ascii_case(name))
+}
 
 pub struct GitObservation {
     pub canonical_root: PathBuf,
@@ -39,7 +73,11 @@ pub struct GitObservation {
 pub struct WorktreeWalk {
     pub directories: Vec<PathBuf>,
     pub warnings: Vec<ScanWarning>,
-    pub truncated: bool,
+    pub visited_directories: u32,
+    pub filtered_directories: u32,
+    pub skipped_links: u32,
+    pub limit_hits: Vec<ScanLimitHit>,
+    pub warnings_omitted: u32,
 }
 
 #[derive(Debug)]
@@ -110,6 +148,22 @@ pub fn issue_from_error(error: &ProjectError) -> PathIssue {
     PathIssue::new(error.code.clone(), error.message.clone())
 }
 
+/// Console programs spawned by this Windows GUI-subsystem application must opt out of
+/// getting their own console window. Grandchildren inherit the hidden console.
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+pub(crate) fn hide_console_window(command: &mut Command) {
+    #[cfg(windows)]
+    {
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = command;
+    }
+}
+
 fn build_git_command(cwd: &Path, args: &[&str]) -> Command {
     let mut command = Command::new("git");
     command
@@ -137,6 +191,7 @@ fn build_git_command(cwd: &Path, args: &[&str]) -> Command {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
+    hide_console_window(&mut command);
     command
 }
 
@@ -939,22 +994,41 @@ pub fn attach_shared_remote_hints(candidates: &mut [ProjectCandidate]) {
 struct WalkState {
     directories: Vec<PathBuf>,
     warnings: Vec<ScanWarning>,
-    truncated: bool,
-    visited: usize,
-    stop: bool,
+    visited_directories: u32,
+    filtered_directories: u32,
+    skipped_links: u32,
+    limit_hits: Vec<ScanLimitHit>,
+    warnings_omitted: u32,
 }
 
 impl WalkState {
     fn warn(&mut self, directory: &str, code: &str, message: &str) {
         if self.warnings.len() >= MAX_SCAN_WARNINGS {
-            self.truncated = true;
-            self.stop = true;
+            self.warnings_omitted = self.warnings_omitted.saturating_add(1);
             return;
         }
         self.warnings.push(ScanWarning {
             directory: directory.to_string(),
             code: code.to_string(),
             message: message.to_string(),
+        });
+    }
+
+    fn record_limit(
+        &mut self,
+        kind: ScanLimitKind,
+        limit: usize,
+        observed: usize,
+        directory: &str,
+    ) {
+        if self.limit_hits.iter().any(|hit| hit.kind == kind) {
+            return;
+        }
+        self.limit_hits.push(ScanLimitHit {
+            kind,
+            limit: limit as u32,
+            observed: observed as u32,
+            directory: directory.to_string(),
         });
     }
 }
@@ -983,44 +1057,55 @@ fn is_link_or_reparse(metadata: &fs::Metadata) -> bool {
 /// Bounded recursive discovery of directories that contain a `.git` marker (directory or
 /// file). It stops at each potential worktree so monorepo subdirectories and `.git`
 /// internals never become candidates. Symlinks/junctions/reparse points are not followed.
+/// Child directories with a known irrelevant name are not descended into unless they
+/// themselves carry a `.git` marker. The scan root itself is always eligible.
 pub fn find_worktree_directories(scan_root: &Path) -> WorktreeWalk {
     let mut state = WalkState {
         directories: Vec::new(),
         warnings: Vec::new(),
-        truncated: false,
-        visited: 0,
-        stop: false,
+        visited_directories: 0,
+        filtered_directories: 0,
+        skipped_links: 0,
+        limit_hits: Vec::new(),
+        warnings_omitted: 0,
     };
     let mut stack: Vec<(PathBuf, usize)> = vec![(scan_root.to_path_buf(), 0)];
     while let Some((directory, depth)) = stack.pop() {
-        if state.stop {
-            break;
-        }
-        if state.visited >= MAX_SCAN_DIRECTORIES {
+        if state.visited_directories as usize >= MAX_SCAN_DIRECTORIES {
             let relative = relative_directory(scan_root, &directory);
-            state.warn(
+            state.record_limit(
+                ScanLimitKind::DirectoryLimit,
+                MAX_SCAN_DIRECTORIES,
+                state.visited_directories as usize,
                 &relative,
-                "directory-limit",
-                "已达到目录访问上限，其余目录未扫描。",
             );
-            state.truncated = true;
             break;
         }
-        state.visited += 1;
+        state.visited_directories = state.visited_directories.saturating_add(1);
         let relative = relative_directory(scan_root, &directory);
 
         if fs::symlink_metadata(directory.join(".git")).is_ok() {
             if state.directories.len() >= MAX_SCAN_WORKTREES {
-                state.warn(
+                state.record_limit(
+                    ScanLimitKind::WorktreeLimit,
+                    MAX_SCAN_WORKTREES,
+                    state.directories.len(),
                     &relative,
-                    "worktree-limit",
-                    "已达到工作副本数量上限，其余目录未扫描。",
                 );
-                state.truncated = true;
                 break;
             }
             state.directories.push(directory);
             // Do not descend into a worktree: monorepo subdirectories are not roots.
+            continue;
+        }
+
+        if depth > 0
+            && directory
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(is_default_ignored_scan_directory_name)
+        {
+            state.filtered_directories = state.filtered_directories.saturating_add(1);
             continue;
         }
 
@@ -1057,12 +1142,7 @@ pub fn find_worktree_directories(scan_root: &Path) -> WorktreeWalk {
                 }
             };
             if is_link_or_reparse(&metadata) {
-                let child_relative = relative_directory(scan_root, &path);
-                state.warn(
-                    &child_relative,
-                    "link-skipped",
-                    "符号链接或重解析点未跟随，以避免路径循环或越界扫描。",
-                );
+                state.skipped_links = state.skipped_links.saturating_add(1);
                 continue;
             }
             if metadata.is_dir() {
@@ -1078,10 +1158,7 @@ pub fn find_worktree_directories(scan_root: &Path) -> WorktreeWalk {
         }
         if depth >= MAX_SCAN_DEPTH {
             if !child_directories.is_empty() {
-                let message =
-                    format!("已达到递归深度上限（{MAX_SCAN_DEPTH} 层），未继续向下扫描。");
-                state.warn(&relative, "max-depth", &message);
-                state.truncated = true;
+                state.record_limit(ScanLimitKind::DepthLimit, MAX_SCAN_DEPTH, depth, &relative);
             }
             continue;
         }
@@ -1093,7 +1170,11 @@ pub fn find_worktree_directories(scan_root: &Path) -> WorktreeWalk {
     WorktreeWalk {
         directories: state.directories,
         warnings: state.warnings,
-        truncated: state.truncated,
+        visited_directories: state.visited_directories,
+        filtered_directories: state.filtered_directories,
+        skipped_links: state.skipped_links,
+        limit_hits: state.limit_hits,
+        warnings_omitted: state.warnings_omitted,
     }
 }
 
@@ -1102,6 +1183,49 @@ mod tests {
     use super::*;
 
     const HASH: &str = "1111111111111111111111111111111111111111";
+
+    #[test]
+    fn default_scan_directory_filter_matches_known_names_case_insensitively() {
+        for name in [
+            "node_modules",
+            "build",
+            "dist",
+            "target",
+            ".next",
+            ".turbo",
+            ".hg",
+            ".svn",
+        ] {
+            assert!(
+                is_default_ignored_scan_directory_name(name),
+                "{name} should be filtered"
+            );
+        }
+        assert!(is_default_ignored_scan_directory_name("Node_Modules"));
+        assert!(is_default_ignored_scan_directory_name("TARGET"));
+        assert!(!is_default_ignored_scan_directory_name("src"));
+        assert!(!is_default_ignored_scan_directory_name("build-system"));
+        assert!(!is_default_ignored_scan_directory_name("mybuild"));
+    }
+
+    #[test]
+    fn warning_cap_omits_records_without_creating_a_coverage_limit_hit() {
+        let mut state = WalkState {
+            directories: Vec::new(),
+            warnings: Vec::new(),
+            visited_directories: 0,
+            filtered_directories: 0,
+            skipped_links: 0,
+            limit_hits: Vec::new(),
+            warnings_omitted: 0,
+        };
+        for _ in 0..(MAX_SCAN_WARNINGS + 2) {
+            state.warn("nested", "directory-unreadable", "cannot read");
+        }
+        assert_eq!(state.warnings.len(), MAX_SCAN_WARNINGS);
+        assert_eq!(state.warnings_omitted, 2);
+        assert!(state.limit_hits.is_empty());
+    }
 
     #[test]
     fn parses_porcelain_v2_branch_entries_untracked_and_conflicts() {

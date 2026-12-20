@@ -18,12 +18,12 @@ use crate::database::Database;
 use crate::domain::{
     AlreadyConfirmedPath, ObservedHead, PathAvailability, PathIssue, Project, ProjectCandidate,
     ProjectError, ProjectPath, ProjectPathKind, ProjectRepo, ProjectRepoCandidate,
-    RemoteLocatorKind, RepoEvidence, ScanResult, ScanWarning,
+    RemoteLocatorKind, RepoEvidence, ScanCoverage, ScanResult, ScanWarning,
 };
 use crate::git::{
     attach_shared_remote_hints, canonical_fs_path, canonical_path_hash, find_worktree_directories,
     issue_from_error, normalize_remote_locator, observe_worktree, probe_git_worktree,
-    sanitize_confirmed_locator, MAX_SCAN_WARNINGS,
+    sanitize_confirmed_locator, WorktreeWalk, MAX_SCAN_WARNINGS,
 };
 use crate::git_change::GitChangeObservation;
 use crate::git_change_repository::{invalidate_baseline, invalidate_baselines_for_project};
@@ -177,9 +177,9 @@ fn is_within_scan_root(root_path: &str, scan_root: &str) -> bool {
         .unwrap_or(false)
 }
 
-fn push_warning(warnings: &mut Vec<ScanWarning>, truncated: &mut bool, warning: ScanWarning) {
+fn push_warning(warnings: &mut Vec<ScanWarning>, warnings_omitted: &mut u32, warning: ScanWarning) {
     if warnings.len() >= MAX_SCAN_WARNINGS {
-        *truncated = true;
+        *warnings_omitted = warnings_omitted.saturating_add(1);
         return;
     }
     warnings.push(warning);
@@ -545,15 +545,23 @@ async fn scan_directory_inner(
             });
     }
 
-    let walk = find_worktree_directories(&canonical_root);
-    let mut warnings: Vec<ScanWarning> = walk.warnings;
-    let mut truncated = walk.truncated;
+    let WorktreeWalk {
+        directories: walk_directories,
+        warnings: walk_warnings,
+        visited_directories,
+        filtered_directories,
+        skipped_links,
+        limit_hits,
+        warnings_omitted: walk_warnings_omitted,
+    } = find_worktree_directories(&canonical_root);
+    let mut warnings: Vec<ScanWarning> = walk_warnings;
+    let mut warnings_omitted = walk_warnings_omitted;
 
     let mut already_confirmed: Vec<AlreadyConfirmedPath> = Vec::new();
     let mut already_confirmed_keys: HashSet<(String, String)> = HashSet::new();
     let mut candidate_directories: Vec<(std::path::PathBuf, String)> = Vec::new();
     let mut seen_candidate_hashes: HashSet<String> = HashSet::new();
-    for directory in &walk.directories {
+    for directory in &walk_directories {
         match canonical_fs_path(directory) {
             Ok(canonical) => {
                 let hash = canonical_path_hash(&canonical);
@@ -570,7 +578,7 @@ async fn scan_directory_inner(
             }
             Err(_) => push_warning(
                 &mut warnings,
-                &mut truncated,
+                &mut warnings_omitted,
                 ScanWarning {
                     directory: relative_directory(&canonical_root, directory),
                     code: "worktree-unavailable".to_string(),
@@ -636,7 +644,7 @@ async fn scan_directory_inner(
             }
             Err(error) => push_warning(
                 &mut warnings,
-                &mut truncated,
+                &mut warnings_omitted,
                 ScanWarning {
                     directory: relative_directory(&canonical_root, directory),
                     code: error.code.clone(),
@@ -657,7 +665,13 @@ async fn scan_directory_inner(
             candidates,
             already_confirmed,
             warnings,
-            truncated,
+            coverage: ScanCoverage {
+                visited_directories,
+                filtered_directories,
+                skipped_links,
+                limit_hits,
+                warnings_omitted,
+            },
         },
         git_validations,
     })
@@ -1202,14 +1216,28 @@ pub fn log_scan(logger: &Logger, outcome: &Result<ScanResult, ProjectError>, dur
             let candidates = result.candidates.len().to_string();
             let confirmed = result.already_confirmed.len().to_string();
             let warnings = result.warnings.len().to_string();
-            let truncated = result.truncated.to_string();
+            let visited = result.coverage.visited_directories.to_string();
+            let filtered = result.coverage.filtered_directories.to_string();
+            let skipped_links = result.coverage.skipped_links.to_string();
+            let warnings_omitted = result.coverage.warnings_omitted.to_string();
+            let limit_kinds = result
+                .coverage
+                .limit_hits
+                .iter()
+                .map(|hit| hit.kind.code())
+                .collect::<Vec<_>>()
+                .join(",");
             logger.info(
                 "projects.scan_completed",
                 &[
                     ("candidateCount", candidates.as_str()),
                     ("alreadyConfirmedCount", confirmed.as_str()),
                     ("warningCount", warnings.as_str()),
-                    ("truncated", truncated.as_str()),
+                    ("warningsOmitted", warnings_omitted.as_str()),
+                    ("visitedDirectoryCount", visited.as_str()),
+                    ("filteredDirectoryCount", filtered.as_str()),
+                    ("skippedLinkCount", skipped_links.as_str()),
+                    ("limitKinds", limit_kinds.as_str()),
                     ("durationMs", duration.as_str()),
                 ],
             );

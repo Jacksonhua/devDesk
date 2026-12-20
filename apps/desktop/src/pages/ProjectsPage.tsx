@@ -8,6 +8,8 @@ import {
   type DesktopApi,
   type Project,
   type ProjectCandidate,
+  type ScanLimitHit,
+  type ScanLimitKind,
   type ScanResult,
 } from '../api';
 import { Button, PageHeader, SelectField, StatePanel, StatusBadge, TextField } from '../ui';
@@ -33,6 +35,44 @@ function sortProjects(projects: Project[]): Project[] {
     if (left.createdAt !== right.createdAt) return left.createdAt - right.createdAt;
     return left.id.localeCompare(right.id);
   });
+}
+
+const SCAN_LIMIT_TITLES: Record<ScanLimitKind, string> = {
+  'directory-limit': '达到目录数上限',
+  'depth-limit': '达到递归深度上限',
+  'worktree-limit': '达到工作副本数量上限',
+};
+
+function scanLimitTitle(kind: ScanLimitKind): string {
+  return SCAN_LIMIT_TITLES[kind] ?? '扫描范围受限';
+}
+
+function scanLimitDetail(hit: ScanLimitHit): string {
+  const kind: string = hit.kind;
+  switch (kind) {
+    case 'directory-limit':
+      return `已检查 ${hit.observed} 个目录，达到目录数上限（${hit.limit}）。后面的目录没有继续扫描。可以把扫描目录改得更具体，或分成几个项目文件夹分别扫描。`;
+    case 'depth-limit':
+      return `扫描到“${hit.directory}”时达到 ${hit.limit} 层递归上限，更深的内容没有继续扫描。可以直接选择更深处的项目文件夹再扫。`;
+    case 'worktree-limit':
+      return `已找到 ${hit.observed} 个工作副本，达到数量上限（${hit.limit}）。其余目录没有继续扫描。可以把扫描目录拆成几个更具体的文件夹再扫。`;
+    default:
+      return `已检查 ${hit.observed}，上限为 ${hit.limit}。更具体的范围需要缩小后再扫描。`;
+  }
+}
+
+const SCAN_WARNING_LABELS: Record<string, string> = {
+  'not-a-worktree': '不是有效的 Git 工作副本',
+  'worktree-unavailable': '工作副本当前不可访问',
+  'directory-unreadable': '目录无法读取',
+  'directory-partially-unreadable': '目录中的部分条目无法读取',
+  'git-timeout': 'Git 读取超时',
+  'git-output-too-large': 'Git 输出过大',
+  'git-command-failed': 'Git 读取命令无法运行',
+};
+
+function scanWarningLabel(code: string): string {
+  return SCAN_WARNING_LABELS[code] ?? '其他扫描提示';
 }
 
 function CandidateCard({
@@ -354,8 +394,9 @@ export default function ProjectsPage({ api = tauriApi }: ProjectsPageProps) {
           </div>
         </div>
         <p className="panel-copy">
-          DevDesk 递归查找实际包含 <code>.git</code> 的工作副本，只读取 Git 元数据；扫描不会创建
-          Project，也不会修改仓库。
+          DevDesk 递归查找实际包含 <code>.git</code> 的工作副本，并跳过{' '}
+          <code>node_modules</code>、<code>build</code>、<code>dist</code>、<code>target</code>{' '}
+          等常见依赖／构建目录和符号链接。只读取 Git 元数据；扫描不会创建 Project，也不会修改仓库。
         </p>
         <form
           className="project-scan-form"
@@ -391,7 +432,7 @@ export default function ProjectsPage({ api = tauriApi }: ProjectsPageProps) {
         </form>
         <p id="project-scan-hint" className="project-scan-hint">
           输入本机目录的完整路径，或点击“选择目录”打开资源管理器。DevDesk 只读其中的 Git
-          元数据，不会修改仓库，也不会自动确认候选。
+          元数据，不会修改仓库，也不会自动确认候选；默认跳过常见依赖／构建目录和符号链接。
         </p>
         {scanError && <p className="form-message is-error" role="alert">{scanError}</p>}
         {scanning && (
@@ -405,13 +446,24 @@ export default function ProjectsPage({ api = tauriApi }: ProjectsPageProps) {
         {scanResult && !scanning && (
           <div className="scan-result">
             <p className="scan-summary">
-              扫描完成：发现 {candidates.length} 个候选，{alreadyConfirmed.length} 个已确认项目，
-              {warnings.length} 条提示。
+              扫描完成：检查了 {scanResult.coverage.visitedDirectories} 个目录，发现{' '}
+              {candidates.length} 个候选、{alreadyConfirmed.length} 个已确认项目，
+              {warnings.length + scanResult.coverage.warningsOmitted} 条提示；按名称跳过{' '}
+              {scanResult.coverage.filteredDirectories} 个目录，跳过{' '}
+              {scanResult.coverage.skippedLinks} 个符号链接／重解析点。
             </p>
-            {scanResult.truncated && (
-              <p className="form-message is-warning" role="note">
-                扫描达到安全上限，结果可能不完整。请缩小扫描目录后再试。
-              </p>
+            {scanResult.coverage.limitHits.length > 0 && (
+              <section className="scan-limits" aria-labelledby="scan-limits-title">
+                <h2 id="scan-limits-title">扫描范围未覆盖全部目录</h2>
+                <ul>
+                  {scanResult.coverage.limitHits.map((hit) => (
+                    <li key={`${hit.kind}:${hit.directory}`}>
+                      <strong>{scanLimitTitle(hit.kind)}</strong>
+                      <p>{scanLimitDetail(hit)}</p>
+                    </li>
+                  ))}
+                </ul>
+              </section>
             )}
             {alreadyConfirmed.length > 0 && (
               <p className="scan-existing">
@@ -421,18 +473,32 @@ export default function ProjectsPage({ api = tauriApi }: ProjectsPageProps) {
                   .join('、')}
               </p>
             )}
-            {warnings.length > 0 && (
+            {(warnings.length > 0 || scanResult.coverage.warningsOmitted > 0) && (
               <section className="scan-warnings" aria-labelledby="scan-warnings-title">
                 <h2 id="scan-warnings-title">扫描提示</h2>
-                <ul className="scan-warning-list">
-                  {warnings.map((warning, index) => (
-                    <li key={`${warning.directory}-${warning.code}-${index}`}>
-                      <span>{warning.directory}</span>
-                      <span>{warning.message}</span>
-                      <code>{warning.code}</code>
-                    </li>
-                  ))}
-                </ul>
+                {warnings.length > 0 && (
+                  <ul className="scan-warning-list">
+                    {warnings.map((warning, index) => (
+                      <li key={`${warning.directory}-${warning.code}-${index}`}>
+                        <div className="scan-warning-heading">
+                          <strong>{scanWarningLabel(warning.code)}</strong>
+                          <span className="scan-warning-directory">{warning.directory}</span>
+                        </div>
+                        <p>{warning.message}</p>
+                        <details className="scan-warning-technical">
+                          <summary>技术详情</summary>
+                          <code>{warning.code}</code>
+                        </details>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {scanResult.coverage.warningsOmitted > 0 && (
+                  <p className="scan-warnings-more">
+                    另有 {scanResult.coverage.warningsOmitted} 条提示未列出（已达到提示记录上限）。
+                    目录扫描仍已继续。
+                  </p>
+                )}
               </section>
             )}
 

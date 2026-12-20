@@ -136,7 +136,13 @@ function emptyScan(overrides: Partial<ScanResult> = {}): ScanResult {
     candidates: [],
     alreadyConfirmed: [],
     warnings: [],
-    truncated: false,
+    coverage: {
+      visitedDirectories: 0,
+      filteredDirectories: 0,
+      skippedLinks: 0,
+      limitHits: [],
+      warningsOmitted: 0,
+    },
     ...overrides,
   };
 }
@@ -276,7 +282,7 @@ describe('Projects list and scanning', () => {
     expect(screen.queryByRole('article')).toBeNull();
   });
 
-  it('shows scan warnings, already-confirmed paths and a truncated-scan notice honestly', async () => {
+  it('shows scan warnings, already-confirmed paths and the specific limit honestly', async () => {
     const scan = emptyScan({
       alreadyConfirmed: [{ projectId: 'project-demo', projectName: 'demo', rootPath: 'C:\\work\\demo' }],
       warnings: [
@@ -286,7 +292,20 @@ describe('Projects list and scanning', () => {
           message: '该目录不是可读取的 Git 工作副本。',
         },
       ],
-      truncated: true,
+      coverage: {
+        visitedDirectories: 5000,
+        filteredDirectories: 12,
+        skippedLinks: 2,
+        limitHits: [
+          {
+            kind: 'directory-limit',
+            limit: 5000,
+            observed: 5000,
+            directory: '.',
+          },
+        ],
+        warningsOmitted: 0,
+      },
     });
     const api = makeApi({ scanProjectDirectory: vi.fn().mockResolvedValue(scan) });
     renderAt('/projects', api);
@@ -299,10 +318,44 @@ describe('Projects list and scanning', () => {
     expect(screen.getByText(/已有 1 个已确认项目未重复列出/)).toBeTruthy();
     expect(screen.getByText('broken')).toBeTruthy();
     expect(screen.getByText('该目录不是可读取的 Git 工作副本。')).toBeTruthy();
+    expect(screen.getByText('不是有效的 Git 工作副本')).toBeTruthy();
     expect(screen.getByText('not-a-worktree')).toBeTruthy();
-    expect(screen.getByText(/结果可能不完整/)).toBeTruthy();
+    expect(screen.getByText(/检查了 5000 个目录/)).toBeTruthy();
+    expect(screen.getByText(/按名称跳过 12 个目录，跳过 2 个符号链接/)).toBeTruthy();
+    expect(screen.getByText('达到目录数上限')).toBeTruthy();
+    expect(screen.getByText(/已检查 5000 个目录，达到目录数上限（5000）/)).toBeTruthy();
+    expect(screen.getByText(/分成几个项目文件夹分别扫描/)).toBeTruthy();
+    expect(screen.queryByText(/扫描达到安全上限，结果可能不完整/)).toBeNull();
     // Scanning does not make the already-confirmed Project appear until listProjects says so.
     expect(screen.queryByRole('link', { name: 'demo' })).toBeNull();
+  });
+
+  it('explains depth and worktree limits and omitted warnings without calling them a generic safety limit', async () => {
+    const scan = emptyScan({
+      coverage: {
+        visitedDirectories: 420,
+        filteredDirectories: 0,
+        skippedLinks: 0,
+        limitHits: [
+          { kind: 'depth-limit', limit: 8, observed: 8, directory: 'packages/app' },
+          { kind: 'worktree-limit', limit: 200, observed: 200, directory: '.' },
+        ],
+        warningsOmitted: 3,
+      },
+    });
+    const api = makeApi({ scanProjectDirectory: vi.fn().mockResolvedValue(scan) });
+    renderAt('/projects', api);
+    await screen.findByText('还没有已确认的 Project');
+    fireEvent.change(screen.getByLabelText('扫描目录'), { target: { value: 'C:\\work' } });
+    fireEvent.click(screen.getByRole('button', { name: '扫描工作副本' }));
+
+    expect(await screen.findByText('达到递归深度上限')).toBeTruthy();
+    expect(screen.getByText(/“packages\/app”时达到 8 层递归上限/)).toBeTruthy();
+    expect(screen.getByText('达到工作副本数量上限')).toBeTruthy();
+    expect(screen.getByText(/已找到 200 个工作副本，达到数量上限（200）/)).toBeTruthy();
+    expect(screen.getByText(/另有 3 条提示未列出（已达到提示记录上限）/)).toBeTruthy();
+    expect(screen.getByText(/目录扫描仍已继续/)).toBeTruthy();
+    expect(screen.queryByText(/扫描达到安全上限/)).toBeNull();
   });
 
   it('shows a structured scan error without clearing already confirmed projects', async () => {
