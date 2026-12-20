@@ -18,7 +18,7 @@ started_at: 2026-12-20T06:40:48.453Z
 ## Acceptance criteria
 
 - [x] My Projects 以项目名为视觉重点，展示 Git 分支、工作区状态、最近提交摘要、最近活动时间和详情跳转，最多 5 项。
-- [ ] Recent Work 展示真实 Git、Task、GitHub、Agent 动态，按本地日期分组，组内按事件时间倒序，区分发生与检测时间，去重且不生成虚假事件。
+- [x] Recent Work 展示真实 Git、Task、GitHub、Agent 动态，按本地日期分组，组内按事件时间倒序，区分发生与检测时间，去重且不生成虚假事件。
 - [ ] Today's Tasks 展示今日数量、未完成任务、状态与截止时间，最多 3 条，保留 Tasks／Kanban 入口，移除首页完整状态分布统计。
 - [ ] Agent Sessions 无数据时使用紧凑空状态并保留 Agents 入口；Needs Attention 无事项时压缩为简洁状态，有事项时可进入对应详情。
 - [ ] 统一卡片内边距、减少边框嵌套和重复说明，保持暗色主题与桌面窗口缩放适配。
