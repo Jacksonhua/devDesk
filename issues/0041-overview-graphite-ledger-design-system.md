@@ -4,9 +4,10 @@ title: "Overview Graphite Ledger：设计系统与视觉重构"
 milestone: M1
 type: AFK
 label: ready-for-agent
-status: in_progress
+status: done
 blocked_by: []
 started_at: 2026-12-20T15:04:03.424Z
+completed_at: 2026-12-20T15:23:04.370Z
 ---
 
 # 0041 — Overview Graphite Ledger：设计系统与视觉重构
