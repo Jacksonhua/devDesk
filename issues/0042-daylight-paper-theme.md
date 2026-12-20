@@ -19,7 +19,7 @@ started_at: 2026-12-20T15:33:53.083Z
 
 - [x] 新增 Daylight 浅色主题 tokens：暖米色画布、柔白表面、深蓝灰文字、低饱和蓝主交互、暖琥珀提醒，保留可读对比度。
 - [x] 在当前 Graphite 暗色主题与 Daylight 浅色主题间提供可发现的切换入口，支持所有页面与窄屏，主题选择可持久化并在重新打开后恢复。
-- [ ] Overview 的 Header、Attention、主工作台、Recently Activity、Source Footer 在浅色下层级、对比度、真实数据与响应式与暗色一致。
+- [x] Overview 的 Header、Attention、主工作台、Recently Activity、Source Footer 在浅色下层级、对比度、真实数据与响应式与暗色一致。
 - [ ] 共享应用壳、按钮、状态提示、表单、弹窗及其他页面的硬编码状态色改为可主题化 tokens，浅色下无残留暗色块或不可读文字。
 - [ ] 不修改数据库结构、API/IPC、Rust、采集逻辑或业务数据语义；保留所有现有入口与测试语义。
 - [ ] 新增主题切换与恢复测试、浅色 token/contrast 校验，受影响旧测试和前端全量测试通过。
