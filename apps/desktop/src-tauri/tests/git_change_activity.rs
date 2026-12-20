@@ -1030,7 +1030,7 @@ async fn merge_and_split_transformations_void_baselines_and_rebaseline_without_e
         &database,
         &project_a.id,
         &project_c.id,
-        &[path_a.clone()],
+        std::slice::from_ref(&path_a),
         &[],
         &[],
         NOW + 4_000,
