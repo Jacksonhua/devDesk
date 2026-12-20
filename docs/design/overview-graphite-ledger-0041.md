@@ -1,5 +1,7 @@
 # Overview Graphite Ledger：设计系统与视觉重构（0041）
 
+> 0042 为该设计系统增加了可切换的 [Daylight Paper 浅色主题](daylight-paper-0042.md)；两套主题共用同一组语义变量名。
+
 - 日期：2026-12-20
 - 依据：已确认的 [Graphite Ledger 概念稿](../ux-audit/concepts/overview-graphite-ledger.html) 与 Design System 方案。
 - 范围：产品桌面端的 Design Tokens、Overview 展示组件与 Overview 页面布局/样式；未修改数据库、Migration、Rust、API/IPC、采集逻辑、其他页面业务逻辑或路由。

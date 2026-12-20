@@ -28,6 +28,7 @@
 | [docs/design/overview-0012.md](docs/design/overview-0012.md) | 0012 Overview 真实数据 Dashboard：最近项目排序、今日 Task 与状态分布、Activity 摘要、诚实来源状态与刷新／错误语义 |
 | [docs/design/overview-v2-0039.md](docs/design/overview-v2-0039.md) | 0039 Overview V2：项目优先的紧凑工作台、Recent Work 日期分组、今日未完成 Task 与底部数据源状态 |
 | [docs/design/overview-graphite-ledger-0041.md](docs/design/overview-graphite-ledger-0041.md) | 0041 Graphite Ledger Design System 与 Overview 视觉重构：tokens、展示组件、宽松布局、真实窗口验证 |
+| [docs/design/daylight-paper-0042.md](docs/design/daylight-paper-0042.md) | 0042 Daylight Paper 浅色主题：暖色 Token、全局主题切换与持久化、对比度及真实运行验证 |
 | [docs/design/projects-folder-picker-0038.md](docs/design/projects-folder-picker-0038.md) | 0038 Projects 原生目录选择器、最小 dialog 权限与扫描表单对齐 |
 | [docs/design/sources-0011.md](docs/design/sources-0011.md) | 0011 Source 健康、同步结果、覆盖、鲜度与内部 TTL 实现说明 |
 | [docs/design/github-device-flow-0024.md](docs/design/github-device-flow-0024.md) | 0024 GitHub App device flow、OS 凭据库、刷新／清除与错误映射 |

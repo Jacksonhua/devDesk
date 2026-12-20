@@ -1,7 +1,7 @@
 :root {
   color-scheme: dark;
 
-  /* Graphite Ledger color system (0041). */
+  /* Graphite Ledger color system (0041) — default dark theme. */
   --ds-bg-canvas: #14171c;
   --ds-bg-sidebar: #101317;
   --ds-surface: #1a1e24;
@@ -23,6 +23,26 @@
   --ds-sage: #8db8a4;
   --ds-amber: #d7b384;
   --ds-red: #d98b85;
+  --ds-on-accent: #ffffff;
+
+  /* Semantic surfaces used by shared controls and the Overview ledger. */
+  --ds-attention-bg: rgba(215, 179, 132, .045);
+  --ds-danger-bg: rgba(217, 139, 133, .06);
+  --ds-danger-bg-strong: rgba(217, 139, 133, .10);
+  --ds-sage-bg: #101c13;
+  --ds-sage-border: #27462c;
+  --ds-amber-bg: #201809;
+  --ds-amber-bg-subtle: #161209;
+  --ds-amber-border: #4c3d27;
+  --ds-amber-border-strong: #514031;
+  --ds-red-border: #5a302d;
+  --ds-border-soft: rgba(42, 48, 56, .72);
+  --ds-border-faint: rgba(42, 48, 56, .48);
+  --ds-rail: rgba(42, 48, 56, .88);
+  --ds-task-progress-border: #7f8cdb;
+  --ds-task-review-border: #b89b6f;
+  --ds-scrim: rgba(0, 0, 0, .76);
+  --ds-shadow: rgba(0, 0, 0, .6);
 
   /* Type: local-only stacks. Mono is reserved for technical metadata. */
   --ds-font-sans: "Geist", "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "PingFang SC", sans-serif;
@@ -66,4 +86,51 @@
   font-family: var(--ds-font-sans);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
+}
+
+/* Daylight Paper (0042): warm paper canvas, soft white surfaces, deep blue-grey ink
+   and muted blue interaction. The semantic variable names stay identical so components
+   and page styles switch without component-level conditionals. */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --ds-bg-canvas: #f1f0e8;
+  --ds-bg-sidebar: #eceae1;
+  --ds-surface: #faf9f4;
+  --ds-surface-raised: #ffffff;
+  --ds-surface-active: #f5f3ec;
+  --ds-surface-inset: #edebe2;
+  --ds-border: #dfddd4;
+  --ds-border-strong: #c8c7bc;
+  --ds-border-control: #7e8580;
+  --ds-text: #1c2637;
+  --ds-text-secondary: #3d4859;
+  --ds-text-muted: #596575;
+  --ds-text-faint: #5d6875;
+  --ds-accent: #2a5bb5;
+  --ds-accent-hover: #1c4693;
+  --ds-accent-solid: #2d5fc3;
+  --ds-accent-solid-hover: #234ea6;
+  --ds-accent-soft: #e6ecff;
+  --ds-sage: #46715c;
+  --ds-amber: #8f5a19;
+  --ds-red: #a34740;
+  --ds-on-accent: #ffffff;
+
+  --ds-attention-bg: #faf1df;
+  --ds-danger-bg: #fbecea;
+  --ds-danger-bg-strong: #f6ddd9;
+  --ds-sage-bg: #e8f1e9;
+  --ds-sage-border: #b7cfb9;
+  --ds-amber-bg: #faf0dd;
+  --ds-amber-bg-subtle: #fcf4e5;
+  --ds-amber-border: #dcc39c;
+  --ds-amber-border-strong: #d6b98d;
+  --ds-red-border: #dbb1ac;
+  --ds-border-soft: #e4e2d9;
+  --ds-border-faint: #eeece4;
+  --ds-rail: #d2d0c6;
+  --ds-task-progress-border: #3f65bc;
+  --ds-task-review-border: #b58a4e;
+  --ds-scrim: rgba(26, 34, 48, .32);
+  --ds-shadow: rgba(30, 41, 59, .18);
 }

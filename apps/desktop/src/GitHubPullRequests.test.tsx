@@ -309,9 +309,12 @@ describe('GitHub Pull Request list', () => {
 
     expect(screen.getByText('已同步的 Pull Request')).toBeTruthy();
     expect(screen.getByText('3 个（本地快照）')).toBeTruthy();
-    expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual([
-      '同步 Pull Requests',
-    ]);
+    expect(
+      screen
+        .getAllByRole('button')
+        .filter((button) => !button.classList.contains('theme-toggle'))
+        .map((button) => button.textContent),
+    ).toEqual(['同步 Pull Requests']);
     forbiddenMutationControl();
     expect(listGithubPullRequests).toHaveBeenCalledOnce();
     expect(listSources).toHaveBeenCalledOnce();
