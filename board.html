@@ -1475,7 +1475,7 @@ dialog{color:var(--ink);background:var(--surface-1);border:1px solid var(--hairl
         </span>
         <span class="type-badge" title="需要人工决定或验收">HITL</span>
         <span class="task-milestone">M1</span>
-        <span class="criteria-fraction" title="1 / 7 条验收项已完成">1<span>/7</span></span>
+        <span class="criteria-fraction" title="2 / 7 条验收项已完成">2<span>/7</span></span>
         <span class="status status-in_progress"><i aria-hidden="true"></i>进行中</span>
         <span class="chevron" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
       </summary>
@@ -1483,8 +1483,8 @@ dialog{color:var(--ink);background:var(--surface-1);border:1px solid var(--hairl
         <div class="task-panel-main">
           <div class="panel-label">What to build</div>
           <div class="summary-copy"><p>这是产品决定，不是功能实现。基于已落地的 Git 只读能力与 0010 的提交证据，由用户确认一张 Git 分支／工作区变化到 ActivityEvent 的映射表：哪些变化成立、用什么来源证据证明、能使用什么发生时间、何时只能记“检测到”，以及去重／对象身份规则。结论写入权威文档和必要 ADR 后才解锁 0016；不得由实现者自行猜。</p></div>
-          <div class="criteria-heading"><span class="panel-label">Acceptance criteria</span><span class="criteria-count">1 / 7</span></div>
-          <div class="criteria-progress"><span style="width:14.285714285714285%"></span></div>
+          <div class="criteria-heading"><span class="panel-label">Acceptance criteria</span><span class="criteria-count">2 / 7</span></div>
+          <div class="criteria-progress"><span style="width:28.57142857142857%"></span></div>
           <ol class="criterion-list">
     <li class="criterion">
       <label>
@@ -1496,7 +1496,7 @@ dialog{color:var(--ink);background:var(--surface-1);border:1px solid var(--hairl
     <li class="criterion">
       <label>
         <input type="checkbox" class="crit-toggle" data-task="0015" data-index="1"
-           disabled />
+          checked disabled />
         <span>对每种变化写明来源证据、事件主体身份、是否存在严格对应的发生时间来源；没有证据时 <code>occurred_at</code> 保持未知或不算变化，不用采集时间填充。</span>
       </label>
     </li>
@@ -1547,7 +1547,7 @@ dialog{color:var(--ink);background:var(--surface-1);border:1px solid var(--hairl
         <code>F:\AI_space\devdesk\.worktrees\M1\0015-git-change-evidence-policy</code>
         
       </div>
-      <ul class="reasons"><li>还有 6 条验收项未勾选</li></ul>
+      <ul class="reasons"><li>还有 5 条验收项未勾选</li></ul>
       
     </div>
       </div>
@@ -3319,7 +3319,7 @@ dialog{color:var(--ink);background:var(--surface-1);border:1px solid var(--hairl
     </section>
       <div class="empty-filter" id="empty-filter" hidden>没有符合当前筛选条件的任务。清除搜索或重置筛选再看一次。</div>
     </section>
-    <footer class="footer"><span>Source of truth <code>issues/*.md</code> on main</span><span>Snapshot <time datetime="2026-12-20T04:06:17.382Z">2026-12-20 04:06:17 UTC</time></span></footer>
+    <footer class="footer"><span>Source of truth <code>issues/*.md</code> on main</span><span>Snapshot <time datetime="2026-12-20T04:06:19.021Z">2026-12-20 04:06:19 UTC</time></span></footer>
   </main>
   
   <script>
