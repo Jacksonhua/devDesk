@@ -36,6 +36,7 @@
 | [docs/design/github-issue-sync-0029.md](docs/design/github-issue-sync-0029.md) | 0029 GitHubIssue 只读分页同步、PR 过滤、复合身份、部分覆盖与 Issue 列表／详情 |
 | [docs/design/github-semantic-activity-0030.md](docs/design/github-semantic-activity-0030.md) | 0030 GitHub PR／Issue 语义时间活动：基线、事件推导、仅检测到与原子提交 |
 | [docs/design/project-merge-split-0014.md](docs/design/project-merge-split-0014.md) | 0014 Project 非破坏性合并／拆分、归档别名、关联去重与历史归因保留 |
+| [docs/design/needs-attention-0013.md](docs/design/needs-attention-0013.md) | 0013 Needs Attention 两类确定规则、本地日期逾期、Source 异常／部分同步／STALE 与通用接入点 |
 | [adr/ADR.md](DevDesk_Documentation/adr/ADR.md) | 重要架构决策记录索引；各编号文件为正文 |
 | [GLOSSARY.md](GLOSSARY.md) | 已确认的 DevDesk 领域术语；只定义概念，不记录实现 |
 
