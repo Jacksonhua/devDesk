@@ -791,21 +791,21 @@ describe('Archived aliases and ordinary archived Projects', () => {
     expect(screen.queryByRole('link', { name: 'chained alias' })).toBeNull();
     expect(screen.queryByRole('link', { name: 'manual archived' })).toBeNull();
 
-    fireEvent.change(screen.getByLabelText('显示项目'), { target: { value: 'archived' } });
-    const aliasCard = screen.getByRole('link', { name: 'alias' }).closest('.project-card') as HTMLElement;
+    fireEvent.click(screen.getByRole('tab', { name: /已归档/ }));
+    const aliasCard = screen.getByRole('link', { name: 'alias' }).closest('.project-tile') as HTMLElement;
     expect(within(aliasCard).getByText('归档别名')).toBeTruthy();
     expect(within(aliasCard).getByText('已合并至「keeper」')).toBeTruthy();
     expect(within(aliasCard).queryByText(/打开详情可恢复/)).toBeNull();
 
     const chainedCard = screen
       .getByRole('link', { name: 'chained alias' })
-      .closest('.project-card') as HTMLElement;
+      .closest('.project-tile') as HTMLElement;
     expect(within(chainedCard).getByText('归档别名')).toBeTruthy();
     expect(within(chainedCard).getByText('已合并至「keeper」')).toBeTruthy();
 
     const manualCard = screen
       .getByRole('link', { name: 'manual archived' })
-      .closest('.project-card') as HTMLElement;
+      .closest('.project-tile') as HTMLElement;
     expect(within(manualCard).getByText('已归档')).toBeTruthy();
     expect(within(manualCard).queryByText('归档别名')).toBeNull();
     expect(within(manualCard).queryByText(/已合并至/)).toBeNull();

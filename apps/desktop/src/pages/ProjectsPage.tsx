@@ -1,10 +1,20 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { FolderOpen } from 'lucide-react';
+import {
+  ArrowRight,
+  CircleHelp,
+  Clock3,
+  Folder,
+  FolderGit2,
+  FolderOpen,
+  GitBranch,
+  ShieldCheck,
+} from 'lucide-react';
 
 import {
   errorMessage,
   tauriApi,
+  type ActivityEvent,
   type DesktopApi,
   type Project,
   type ProjectCandidate,
@@ -12,21 +22,42 @@ import {
   type ScanLimitKind,
   type ScanResult,
 } from '../api';
-import { Button, PageHeader, SelectField, StatePanel, StatusBadge, TextField } from '../ui';
+import { compactTimestamp } from '../overview/overviewFormat';
+import { ThemeToggleButton } from '../ThemeToggleButton';
+import { Button, StatePanel, StatusBadge } from '../ui';
 import { CommitValue, HeadValue, RemotesValue } from './ProjectEvidence';
 import {
-  describeHead,
   describeWorkingTree,
   isoDateTime,
   localTimestamp,
 } from './projectFormat';
-import { resolveProjectAlias } from './projectAlias';
+import {
+  buildProjectCardModel,
+  type ProjectCardModel,
+  type ProjectCardWorkspaceState,
+} from './projectCardModel';
 
 interface ProjectsPageProps {
   api?: DesktopApi;
 }
 
 type ProjectListFilter = 'active' | 'archived' | 'all';
+
+const PROJECT_FILTERS: ReadonlyArray<{ value: ProjectListFilter; label: string }> = [
+  { value: 'all', label: '全部项目' },
+  { value: 'active', label: '活跃项目' },
+  { value: 'archived', label: '已归档' },
+];
+
+const WORKSPACE_STATE_CLASS: Record<ProjectCardWorkspaceState, string> = {
+  clean: 'is-clean',
+  changes: 'is-changes',
+  conflict: 'is-conflict',
+  unavailable: 'is-unavailable',
+  'non-git': 'is-muted',
+  'no-snapshot': 'is-muted',
+  unknown: 'is-muted',
+};
 
 function sortProjects(projects: Project[]): Project[] {
   return [...projects].sort((left, right) => {
@@ -152,85 +183,101 @@ function CandidateCard({
 function ConfirmedProjectCard({
   project,
   projects,
+  activityEvents,
+  nowMs,
 }: {
   project: Project;
   projects: readonly Project[];
+  activityEvents: readonly ActivityEvent[];
+  nowMs: number;
 }) {
-  const archived = project.status === 'archived';
-  const alias = project.mergedIntoProjectId !== null;
-  const aliasResolution = alias ? resolveProjectAlias(projects, project.id) : null;
-  const aliasRootName =
-    aliasResolution?.state === 'resolved' ? aliasResolution.root.name : null;
+  const summary: ProjectCardModel = buildProjectCardModel(project, projects, activityEvents);
+  const branchTitle =
+    summary.workspaceState === 'unavailable'
+      ? `上次观察的分支：${summary.branchLabel ?? ''}`
+      : `分支：${summary.branchLabel ?? ''}`;
+
   return (
-    <div className="project-card project-confirmed-card">
-      <header className="project-card-head">
-        <div>
-          <p className="eyebrow">CONFIRMED PROJECT</p>
-          <h3>
-            <Link className="project-name-link" to={`/projects/${project.id}`}>
-              {project.name}
-            </Link>
-          </h3>
-        </div>
-        <StatusBadge tone={alias ? 'attention' : archived ? 'neutral' : 'success'}>
-          {alias ? '归档别名' : archived ? '已归档' : '已确认'}
-        </StatusBadge>
-      </header>
-      {alias && (
-        <p className="project-alias-summary">
-          {aliasRootName !== null
-            ? `已合并至「${aliasRootName}」`
-            : '已合并的归档别名'}
-        </p>
-      )}
-      {project.paths.map((path) => (
-        <div className="project-path-summary" key={path.id}>
-          <code className="project-root">{path.rootPath}</code>
-          <div className="project-path-meta">
-            <StatusBadge tone={path.kind === 'git' ? 'info' : 'neutral'}>
-              {path.kind === 'git' ? 'Git 工作树' : '非 Git 根'}
-            </StatusBadge>
-            <StatusBadge tone={path.availability === 'available' ? 'success' : 'attention'}>
-              {path.availability === 'available' ? '可访问' : '暂不可访问'}
-            </StatusBadge>
-            {path.kind === 'nonGit' ? (
-              <span>非 Git 根目录 · 无 Git 观察</span>
-            ) : path.snapshot ? (
-              <span>
-                {describeHead(path.snapshot.head)}
-                {path.snapshot.workingTree.clean ? ' · 干净' : ' · 有未提交变更'}
-              </span>
+    <li className="project-tile-item">
+      <Link
+        className="project-tile"
+        to={`/projects/${project.id}`}
+        aria-label={project.name}
+        title={`查看 ${project.name} 的详情`}
+      >
+        <div className="project-tile-top">
+          <span className="project-tile-icon" aria-hidden="true">
+            {summary.workspaceState === 'non-git' ? (
+              <Folder size={19} strokeWidth={1.75} />
             ) : (
-              <span>尚无 Git 观察</span>
+              <FolderGit2 size={19} strokeWidth={1.75} />
             )}
-            {path.lastScannedAt !== null && (
-              <span>
-                最近扫描{' '}
-                <time dateTime={isoDateTime(path.lastScannedAt)}>
-                  {localTimestamp(path.lastScannedAt)}
-                </time>
-              </span>
+          </span>
+          <div className="project-tile-body">
+            <div className="project-tile-title-row">
+              <h2 className="project-tile-title">{project.name}</h2>
+              <ArrowRight
+                className="project-tile-arrow"
+                size={15}
+                strokeWidth={1.7}
+                aria-hidden="true"
+              />
+            </div>
+            {summary.description !== null && (
+              <p className="project-tile-description">{summary.description}</p>
             )}
+            {summary.alias ? (
+              <p className="project-tile-note">
+                <span>归档别名</span>
+                <span aria-hidden="true"> · </span>
+                {summary.aliasRootName !== null ? (
+                  <span>已合并至「{summary.aliasRootName}」</span>
+                ) : (
+                  <span>已合并的归档别名</span>
+                )}
+              </p>
+            ) : summary.archived ? (
+              <p className="project-tile-note">
+                <span>已归档</span>
+                <span aria-hidden="true"> · </span>
+                <span>打开详情可恢复</span>
+              </p>
+            ) : null}
           </div>
         </div>
-      ))}
-      <footer className="project-card-footer">
-        <span className="project-card-note">
-          {alias
-            ? '此 Project 作为归档别名保留；原始历史归因仍保留。 '
-            : archived && '已归档项目默认隐藏；打开详情可恢复。 '}
-          已确认于{' '}
-          <time dateTime={isoDateTime(project.createdAt)}>{localTimestamp(project.createdAt)}</time>
-        </span>
-        <Link
-          className="quiet-link"
-          to={`/projects/${project.id}`}
-          aria-label={`查看 ${project.name} 的详情`}
-        >
-          查看详情 →
-        </Link>
-      </footer>
-    </div>
+
+        <div className="project-tile-meta">
+          {summary.branchLabel !== null && (
+            <span className="project-tile-branch" title={branchTitle}>
+              <GitBranch size={13} strokeWidth={1.7} aria-hidden="true" />
+              <code>{summary.branchLabel}</code>
+            </span>
+          )}
+          <span
+            className={`project-tile-workspace ${WORKSPACE_STATE_CLASS[summary.workspaceState]}`}
+          >
+            <i aria-hidden="true" />
+            {summary.workspaceLabel}
+          </span>
+          {summary.activityAt !== null ? (
+            <span
+              className="project-tile-activity"
+              title={`最近活动：${localTimestamp(summary.activityAt)}`}
+            >
+              <Clock3 size={12} strokeWidth={1.7} aria-hidden="true" />
+              <time
+                dateTime={isoDateTime(summary.activityAt)}
+                aria-label={`最近活动：${localTimestamp(summary.activityAt)}`}
+              >
+                {compactTimestamp(summary.activityAt, nowMs)}
+              </time>
+            </span>
+          ) : (
+            <span className="project-tile-activity is-empty">暂无活动</span>
+          )}
+        </div>
+      </Link>
+    </li>
   );
 }
 
@@ -238,6 +285,8 @@ export default function ProjectsPage({ api = tauriApi }: ProjectsPageProps) {
   const [projects, setProjects] = useState<Project[]>([]);
   const [projectsLoading, setProjectsLoading] = useState(true);
   const [projectsError, setProjectsError] = useState<string | null>(null);
+  const [activityEvents, setActivityEvents] = useState<ActivityEvent[]>([]);
+  const [activityError, setActivityError] = useState<string | null>(null);
   const [root, setRoot] = useState('');
   const [scanning, setScanning] = useState(false);
   const [pickingDirectory, setPickingDirectory] = useState(false);
@@ -253,6 +302,17 @@ export default function ProjectsPage({ api = tauriApi }: ProjectsPageProps) {
     const request = ++projectsRequest.current;
     setProjectsLoading(true);
     setProjectsError(null);
+    setActivityError(null);
+    void Promise.resolve()
+      .then(() => api.listActivityEvents())
+      .then(
+        (loaded) => {
+          if (request === projectsRequest.current) setActivityEvents(loaded);
+        },
+        (error) => {
+          if (request === projectsRequest.current) setActivityError(errorMessage(error));
+        },
+      );
     try {
       const loaded = await api.listProjects();
       if (request === projectsRequest.current) setProjects(sortProjects(loaded));
@@ -260,6 +320,17 @@ export default function ProjectsPage({ api = tauriApi }: ProjectsPageProps) {
       if (request === projectsRequest.current) setProjectsError(errorMessage(error));
     } finally {
       if (request === projectsRequest.current) setProjectsLoading(false);
+    }
+  }
+
+  async function retryActivityRead() {
+    const request = projectsRequest.current;
+    setActivityError(null);
+    try {
+      const loaded = await api.listActivityEvents();
+      if (request === projectsRequest.current) setActivityEvents(loaded);
+    } catch (error) {
+      if (request === projectsRequest.current) setActivityError(errorMessage(error));
     }
   }
 
@@ -365,6 +436,29 @@ export default function ProjectsPage({ api = tauriApi }: ProjectsPageProps) {
     }
   }
 
+  function handleFilterKeyDown(
+    event: KeyboardEvent<HTMLButtonElement>,
+    currentIndex: number,
+  ) {
+    let targetIndex: number | null = null;
+    if (event.key === 'ArrowRight') {
+      targetIndex = (currentIndex + 1) % PROJECT_FILTERS.length;
+    } else if (event.key === 'ArrowLeft') {
+      targetIndex = (currentIndex - 1 + PROJECT_FILTERS.length) % PROJECT_FILTERS.length;
+    } else if (event.key === 'Home') {
+      targetIndex = 0;
+    } else if (event.key === 'End') {
+      targetIndex = PROJECT_FILTERS.length - 1;
+    }
+    if (targetIndex === null) return;
+    event.preventDefault();
+    const next = PROJECT_FILTERS[targetIndex];
+    if (next === undefined) return;
+    setFilter(next.value);
+    const tabs = event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+    tabs?.[targetIndex]?.focus();
+  }
+
   const candidates = scanResult?.candidates ?? [];
   const alreadyConfirmed = scanResult?.alreadyConfirmed ?? [];
   const warnings = scanResult?.warnings ?? [];
@@ -377,45 +471,44 @@ export default function ProjectsPage({ api = tauriApi }: ProjectsPageProps) {
       : filter === 'archived'
         ? archivedProjects
         : projects;
+  const nowMs = Date.now();
 
   return (
-    <div className="page-frame projects-page">
-      <PageHeader
-        eyebrow="WORKSPACE / PROJECTS"
-        title="Projects"
-        description="管理已确认的本地工作流容器。先扫描目录查看候选，再由你明确确认要添加的 Git 工作副本。"
-      />
-
-      <section className="panel project-scan-panel" aria-labelledby="project-scan-title">
-        <div className="panel-heading">
-          <div>
-            <p className="eyebrow">LOCAL DISCOVERY</p>
-            <h2 id="project-scan-title">扫描本地工作副本</h2>
-          </div>
+    <div className="page-frame projects-page projects-index-page">
+      <header className="projects-index-header">
+        <div>
+          <h1>Projects</h1>
+          <p className="projects-index-description">管理你的本地开发项目。</p>
         </div>
-        <p className="panel-copy">
-          DevDesk 递归查找实际包含 <code>.git</code> 的工作副本，并跳过{' '}
-          <code>node_modules</code>、<code>build</code>、<code>dist</code>、<code>target</code>{' '}
-          等常见依赖／构建目录和符号链接。只读取 Git 元数据；扫描不会创建 Project，也不会修改仓库。
-        </p>
+        <div className="projects-index-actions">
+          <ThemeToggleButton />
+        </div>
+      </header>
+
+      <section className="project-discovery" aria-label="发现本地项目">
         <form
-          className="project-scan-form"
+          className="project-discovery-form"
           onSubmit={(event) => { void handleScan(event); }}
           aria-describedby="project-scan-hint"
           noValidate
         >
-          <TextField
-            label="扫描目录"
-            id="project-scan-root"
-            placeholder="例如：D:\\Projects"
-            value={root}
-            onChange={(event) => { setRoot(event.target.value); }}
-            disabled={scanning || pickingDirectory}
-            autoComplete="off"
-            spellCheck={false}
-            aria-describedby="project-scan-hint"
-          />
-          <div className="project-scan-actions">
+          <label className="project-scan-label" htmlFor="project-scan-root">扫描目录</label>
+          <div className="project-scan-field">
+            <FolderOpen size={15} strokeWidth={1.75} aria-hidden="true" />
+            <input
+              id="project-scan-root"
+              className="project-scan-input"
+              type="text"
+              placeholder="例如：D:\\Projects"
+              value={root}
+              onChange={(event) => { setRoot(event.target.value); }}
+              disabled={scanning || pickingDirectory}
+              autoComplete="off"
+              spellCheck={false}
+              aria-describedby="project-scan-hint"
+            />
+          </div>
+          <div className="project-discovery-actions">
             <Button
               variant="ghost"
               className="project-picker-button"
@@ -425,25 +518,48 @@ export default function ProjectsPage({ api = tauriApi }: ProjectsPageProps) {
               <FolderOpen size={15} strokeWidth={1.8} aria-hidden="true" />
               {pickingDirectory ? '正在打开目录…' : '选择目录'}
             </Button>
-            <Button type="submit" disabled={scanning || pickingDirectory}>
-              {scanning ? '正在扫描…' : '扫描工作副本'}
+            <Button
+              type="submit"
+              className="project-scan-submit"
+              disabled={scanning || pickingDirectory}
+              aria-label={scanning ? '正在扫描…' : '扫描工作副本'}
+            >
+              {scanning ? '正在扫描…' : '扫描'}
             </Button>
           </div>
         </form>
-        <p id="project-scan-hint" className="project-scan-hint">
-          输入本机目录的完整路径，或点击“选择目录”打开资源管理器。DevDesk 只读其中的 Git
-          元数据，不会修改仓库，也不会自动确认候选；默认跳过常见依赖／构建目录和符号链接。
-        </p>
+        <div className="project-discovery-footer">
+          <p id="project-scan-hint" className="project-scan-hint">
+            <ShieldCheck size={14} strokeWidth={1.7} aria-hidden="true" />
+            <span>只读扫描 Git 元数据，不会修改仓库；候选需由你确认后才会加入项目。</span>
+          </p>
+          <details className="project-scan-help">
+            <summary>
+              <CircleHelp size={14} strokeWidth={1.7} aria-hidden="true" />
+              扫描说明
+            </summary>
+            <div className="project-scan-help-panel">
+              <strong>关于本地扫描</strong>
+              <p>
+                DevDesk 会递归查找包含 <code>.git</code> 的工作副本，默认跳过{' '}
+                <code>node_modules</code>、<code>build</code>、<code>dist</code>、<code>target</code>{' '}
+                等目录和符号链接。只读取 Git 元数据，不修改仓库，也不会自动确认候选。
+              </p>
+            </div>
+          </details>
+        </div>
         {scanError && <p className="form-message is-error" role="alert">{scanError}</p>}
-        {scanning && (
-          <StatePanel
-            kind="loading"
-            title="正在扫描本地工作副本…"
-            description="正在只读检查 Git 工作树、分支、工作区状态、最近提交与 remote。"
-          />
-        )}
+      </section>
 
-        {scanResult && !scanning && (
+      {scanning && (
+        <StatePanel
+          kind="loading"
+          title="正在扫描本地工作副本…"
+          description="正在只读检查 Git 工作树、分支、工作区状态、最近提交与 remote。"
+        />
+      )}
+
+      {scanResult && !scanning && (
           <div className="scan-result">
             <p className="scan-summary">
               扫描完成：检查了 {scanResult.coverage.visitedDirectories} 个目录，发现{' '}
@@ -537,71 +653,101 @@ export default function ProjectsPage({ api = tauriApi }: ProjectsPageProps) {
               )}
             </section>
           </div>
-        )}
-      </section>
+      )}
 
-      <section className="project-confirmed" aria-labelledby="confirmed-projects-title">
-        <div className="project-section-heading project-list-heading">
-          <div>
-            <p className="eyebrow">CONFIRMED</p>
-            <h2 id="confirmed-projects-title">已确认项目</h2>
-          </div>
-          <SelectField
-            label="显示项目"
-            id="project-list-filter"
-            className="project-list-filter"
-            value={filter}
-            onChange={(event) => setFilter(event.target.value as ProjectListFilter)}
-          >
-            <option value="active">活跃项目（{activeProjects.length}）</option>
-            <option value="archived">已归档（{archivedProjects.length}）</option>
-            <option value="all">全部（{projects.length}）</option>
-          </SelectField>
+      <section className="project-list-section" aria-labelledby="confirmed-projects-title">
+        <h2 id="confirmed-projects-title" className="projects-sr-only">已确认项目</h2>
+
+        <div className="project-tablist" role="tablist" aria-label="筛选项目">
+          {PROJECT_FILTERS.map((entry, index) => {
+            const count =
+              entry.value === 'all'
+                ? projects.length
+                : entry.value === 'active'
+                  ? activeProjects.length
+                  : archivedProjects.length;
+            const selected = filter === entry.value;
+            return (
+              <button
+                key={entry.value}
+                id={`project-filter-${entry.value}`}
+                type="button"
+                role="tab"
+                className="project-filter-tab"
+                aria-selected={selected}
+                aria-controls="project-filter-panel"
+                tabIndex={selected ? 0 : -1}
+                onClick={() => setFilter(entry.value)}
+                onKeyDown={(event) => handleFilterKeyDown(event, index)}
+              >
+                {entry.label}{' '}
+                <span className="project-filter-count">{count}</span>
+              </button>
+            );
+          })}
         </div>
-        <p className="project-list-hint">
-          默认仅显示活跃（ACTIVE）项目。已归档项目保留全部数据，可在“显示项目”中查看并恢复。
-        </p>
+
+        {activityError && (
+          <div className="project-activity-error" role="alert">
+            <p>活动记录读取失败，最近活动暂按最近提交显示：{activityError}</p>
+            <Button variant="ghost" onClick={() => { void retryActivityRead(); }}>
+              重试活动记录
+            </Button>
+          </div>
+        )}
         {projectsError && projects.length > 0 && (
           <p className="form-message is-error" role="alert">{projectsError}</p>
         )}
-        {projectsLoading && projects.length === 0 ? (
-          <StatePanel
-            kind="loading"
-            title="正在读取已确认项目…"
-            description="从本地数据库读取已确认的 Project。"
-          />
-        ) : projectsError && projects.length === 0 ? (
-          <StatePanel
-            kind="error"
-            title="无法读取已确认项目"
-            description={projectsError}
-            action={<Button variant="quiet" onClick={() => { void loadProjects(); }}>重试</Button>}
-          />
-        ) : projects.length === 0 ? (
-          <StatePanel
-            kind="empty"
-            title="还没有已确认的 Project"
-            description="扫描一个目录查看候选，然后明确确认要添加的工作副本。候选不会自动成为 Project。"
-          />
-        ) : visibleProjects.length === 0 ? (
-          <StatePanel
-            kind="empty"
-            title={filter === 'archived' ? '没有已归档的 Project' : '还没有活跃的 Project'}
-            description={
-              filter === 'archived'
-                ? '归档只改变默认列表可见性，不会删除 Project 或任何数据。可在“显示项目”中切换回活跃项目。'
-                : `已归档的 ${archivedProjects.length} 个 Project 仍完整保留；在“显示项目”中选择“已归档”即可查看并恢复。`
-            }
-          />
-        ) : (
-          <ul className="project-list">
-            {visibleProjects.map((project) => (
-              <li key={project.id} className="project-list-item">
-                <ConfirmedProjectCard project={project} projects={projects} />
-              </li>
-            ))}
-          </ul>
-        )}
+
+        <div
+          id="project-filter-panel"
+          className="project-filter-panel"
+          role="tabpanel"
+          aria-labelledby={`project-filter-${filter}`}
+        >
+          {projectsLoading && projects.length === 0 ? (
+            <StatePanel
+              kind="loading"
+              title="正在读取已确认项目…"
+              description="从本地数据库读取已确认的 Project。"
+            />
+          ) : projectsError && projects.length === 0 ? (
+            <StatePanel
+              kind="error"
+              title="无法读取已确认项目"
+              description={projectsError}
+              action={<Button variant="quiet" onClick={() => { void loadProjects(); }}>重试</Button>}
+            />
+          ) : projects.length === 0 ? (
+            <StatePanel
+              kind="empty"
+              title="还没有已确认的 Project"
+              description="扫描一个目录查看候选，然后明确确认要添加的工作副本。候选不会自动成为 Project。"
+            />
+          ) : visibleProjects.length === 0 ? (
+            <StatePanel
+              kind="empty"
+              title={filter === 'archived' ? '没有已归档的 Project' : '还没有活跃的 Project'}
+              description={
+                filter === 'archived'
+                  ? '归档只改变默认列表可见性，不会删除 Project 或任何数据。可切换到“活跃项目”查看现有项目。'
+                  : `已归档的 ${archivedProjects.length} 个 Project 仍完整保留；选择“已归档”即可查看并恢复。`
+              }
+            />
+          ) : (
+            <ul className="project-tile-grid">
+              {visibleProjects.map((project) => (
+                <ConfirmedProjectCard
+                  key={project.id}
+                  project={project}
+                  projects={projects}
+                  activityEvents={activityEvents}
+                  nowMs={nowMs}
+                />
+              ))}
+            </ul>
+          )}
+        </div>
       </section>
     </div>
   );
