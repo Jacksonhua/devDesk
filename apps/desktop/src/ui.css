@@ -21,11 +21,11 @@
 .ui-state-loading .ui-state-icon svg { animation: devdesk-spin 1.1s linear infinite; }
 .ui-state-unavailable { border-style: dashed; }
 .ui-state-unavailable .ui-state-icon { color: var(--ink-subtle); }
-.ui-state-error { border-color: var(--ds-red); background: rgba(217, 139, 133, .05); }
-.ui-state-error .ui-state-icon { border-color: var(--ds-red); background: rgba(217, 139, 133, .08); color: var(--ds-red); }
+.ui-state-error { border-color: var(--ds-red); background: var(--ds-danger-bg); }
+.ui-state-error .ui-state-icon { border-color: var(--ds-red); background: var(--ds-danger-bg-strong); color: var(--ds-red); }
 .ui-state-error h2 { color: var(--ds-red); }
 .ui-state-permission-denied { border-color: var(--ds-amber); }
-.ui-state-permission-denied .ui-state-icon { border-color: var(--ds-amber); background: rgba(215, 179, 132, .08); color: var(--ds-amber); }
+.ui-state-permission-denied .ui-state-icon { border-color: var(--ds-amber); background: var(--ds-attention-bg); color: var(--ds-amber); }
 .ui-state-empty .ui-state-icon { color: var(--ink-subtle); }
 .ui-state-action { display: flex; align-items: center; flex-wrap: wrap; gap: 13px; margin-top: 16px; }
 .ui-state-action .quiet-button, .ui-state-action .primary-button { margin-top: 0; }
@@ -47,8 +47,8 @@
 .ui-search-input > svg { position: absolute; left: 11px; color: var(--ink-subtle); pointer-events: none; }
 .ui-search-input .ui-input { padding-left: 34px; }
 
-.ui-modal-layer { position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center; padding: 24px; background: rgba(0, 0, 0, .76); }
-.ui-modal { width: min(600px, 100%); max-height: calc(100vh - 48px); overflow: auto; border: 1px solid var(--hairline-strong); border-radius: 14px; background: var(--surface-1); box-shadow: 0 24px 90px rgba(0, 0, 0, .6); }
+.ui-modal-layer { position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center; padding: 24px; background: var(--ds-scrim); }
+.ui-modal { width: min(600px, 100%); max-height: calc(100vh - 48px); overflow: auto; border: 1px solid var(--hairline-strong); border-radius: 14px; background: var(--surface-1); box-shadow: 0 24px 90px var(--ds-shadow); }
 .ui-modal-wide { width: min(760px, 100%); }
 .ui-modal-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; border-bottom: 1px solid var(--hairline); padding: 18px 20px; }
 .ui-modal-head h2 { margin: 0; font-size: 19px; font-weight: 500; letter-spacing: -.025em; }

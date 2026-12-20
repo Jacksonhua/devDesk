@@ -354,9 +354,12 @@ describe('GitHub Issue list', () => {
 
     expect(screen.getByText('已同步的 Issue')).toBeTruthy();
     expect(screen.getByText('3 个（本地快照）')).toBeTruthy();
-    expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual([
-      '同步 Issues',
-    ]);
+    expect(
+      screen
+        .getAllByRole('button')
+        .filter((button) => !button.classList.contains('theme-toggle'))
+        .map((button) => button.textContent),
+    ).toEqual(['同步 Issues']);
     forbiddenMutationControl();
     expect(listGithubIssues).toHaveBeenCalledOnce();
     expect(listSources).toHaveBeenCalledOnce();
