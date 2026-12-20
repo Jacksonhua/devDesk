@@ -25,6 +25,8 @@ use crate::git::{
     issue_from_error, normalize_remote_locator, observe_worktree, probe_git_worktree,
     sanitize_confirmed_locator, MAX_SCAN_WARNINGS,
 };
+use crate::git_change::GitChangeObservation;
+use crate::git_change_repository::{invalidate_baseline, invalidate_baselines_for_project};
 use crate::logging::Logger;
 use crate::project_repository::{
     AddProjectPathInput, NewProjectInput, ProjectRepository, RemoveRepoResult,
@@ -206,13 +208,20 @@ pub(crate) struct PathValidationOutcome {
     /// HEAD commit captured by the successful Git observation; `None` for an unborn HEAD
     /// or a failed/non-Git validation. Commit history collection uses this exact revision.
     pub observed_head_oid: Option<String>,
+    /// Coarse checkout/worktree evidence from the same validated snapshot. `None` on a
+    /// failed/non-Git validation or when the working-tree fields contradict each other.
+    pub change_observation: Option<GitChangeObservation>,
 }
 
-fn validation_success(observed_head_oid: Option<String>) -> PathValidationOutcome {
+fn validation_success(
+    observed_head_oid: Option<String>,
+    change_observation: Option<GitChangeObservation>,
+) -> PathValidationOutcome {
     PathValidationOutcome {
         success: true,
         issue: None,
         observed_head_oid,
+        change_observation,
     }
 }
 
@@ -221,6 +230,7 @@ fn validation_failure(issue: PathIssue) -> PathValidationOutcome {
         success: false,
         issue: Some(issue),
         observed_head_oid: None,
+        change_observation: None,
     }
 }
 
@@ -362,7 +372,9 @@ pub(crate) async fn validate_confirmed_path(
                     repository
                         .record_observation_success(&path.id, now, &observation.snapshot)
                         .await?;
-                    Ok(validation_success(observed_head_oid))
+                    let change_observation =
+                        GitChangeObservation::from_snapshot(&observation.snapshot);
+                    Ok(validation_success(observed_head_oid, change_observation))
                 }
             }
             Err(error) => {
@@ -389,7 +401,7 @@ pub(crate) async fn validate_confirmed_path(
                             repository
                                 .record_path_validation_success(&path.id, now)
                                 .await?;
-                            Ok(validation_success(None))
+                            Ok(validation_success(None, None))
                         }
                         Ok(_) => {
                             let issue = non_git_not_directory_issue();
@@ -439,8 +451,21 @@ pub async fn scan_directory(
 ) -> Result<ScanResult, ProjectError> {
     match scan_directory_inner(database, root, now).await {
         Ok(execution) => {
-            crate::sources::record_project_scanner_success(database, &execution.result, now)
-                .await?;
+            if let Err(error) =
+                crate::sources::record_project_scanner_success(database, &execution.result, now)
+                    .await
+            {
+                for record in &execution.git_validations {
+                    let _ = invalidate_baseline(
+                        database.pool(),
+                        &record.project_id,
+                        &record.path_id,
+                        now,
+                    )
+                    .await;
+                }
+                return Err(error);
+            }
             if !execution.git_validations.is_empty() {
                 crate::sources::record_git_path_refresh(database, &execution.git_validations, now)
                     .await?;
@@ -448,6 +473,27 @@ pub async fn scan_directory(
             Ok(execution.result)
         }
         Err(error) => {
+            // The scan did not complete observation for the confirmed Git paths in its
+            // declared scope: void their comparable baselines so a later scan only
+            // re-establishes them. Paths outside the scan scope are unaffected.
+            if let Ok(projects) = ProjectRepository::new(database.pool())
+                .list_projects()
+                .await
+            {
+                let scan_scope = root.trim();
+                for project in &projects {
+                    for path in &project.paths {
+                        if path.kind == ProjectPathKind::Git
+                            && !scan_scope.is_empty()
+                            && is_within_scan_root(&path.root_path, scan_scope)
+                        {
+                            let _ =
+                                invalidate_baseline(database.pool(), &project.id, &path.id, now)
+                                    .await;
+                        }
+                    }
+                }
+            }
             // Best effort: a failed attempt is useful history, but recording it
             // must not replace the real scan error returned to the caller.
             let _ =
@@ -559,6 +605,7 @@ async fn scan_directory_inner(
                     success: outcome.success,
                     issue: outcome.issue,
                     observed_head_oid: outcome.observed_head_oid,
+                    change_observation: outcome.change_observation,
                 });
             }
         }
@@ -705,7 +752,15 @@ pub async fn refresh_project(
         .ok_or_else(not_found)?;
     let mut git_validations = Vec::new();
     for path in &project.paths {
-        let outcome = validate_confirmed_path(&repository, path, now).await?;
+        let outcome = match validate_confirmed_path(&repository, path, now).await {
+            Ok(outcome) => outcome,
+            Err(error) => {
+                // The project refresh aborted before recording its Git batch; no path of
+                // this Project may keep a comparable baseline across that gap.
+                let _ = invalidate_baselines_for_project(database.pool(), &project.id, now).await;
+                return Err(error);
+            }
+        };
         if path.kind == ProjectPathKind::Git {
             git_validations.push(crate::sources::GitPathRefreshRecord {
                 project_id: project.id.clone(),
@@ -715,6 +770,7 @@ pub async fn refresh_project(
                 success: outcome.success,
                 issue: outcome.issue,
                 observed_head_oid: outcome.observed_head_oid,
+                change_observation: outcome.change_observation,
             });
         }
     }

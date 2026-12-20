@@ -28,6 +28,31 @@ function shortCommitOid(sourceId: string): string | null {
   return sourceId.slice(0, COMMIT_SHORT_OID_CHARS).toLowerCase();
 }
 
+const GIT_WORKTREE_LABELS: Record<string, string> = {
+  CLEAN: '干净',
+  CHANGES: '有未提交变更',
+  CONFLICTED: '有冲突',
+};
+
+/** Reads only the controlled coarse checkout identity from the stored payload. */
+function describeGitCheckoutState(value: unknown): string | null {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return null;
+  const state = value as Record<string, unknown>;
+  if (state.kind === 'detached') return '分离 HEAD';
+  if (state.kind === 'branch' && typeof state.name === 'string' && state.name.trim() !== '') {
+    return state.name;
+  }
+  return null;
+}
+
+/** Reads only the three controlled coarse worktree classes. */
+function describeGitWorktreeClass(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  return Object.prototype.hasOwnProperty.call(GIT_WORKTREE_LABELS, value)
+    ? GIT_WORKTREE_LABELS[value]
+    : null;
+}
+
 /**
  * Describes one controlled Task status (`RAW · 中文`), or null when the value is not one of
  * the six known statuses. Unknown payload values are never displayed as a status.
@@ -87,6 +112,34 @@ export function describeActivityEvent(event: ActivityEvent): ActivityEventDescri
       headline: `提交${quoted}`,
       detail: shortOid !== null ? `提交哈希 ${shortOid}` : null,
       payloadIncomplete: false,
+    };
+  }
+
+  if (event.sourceType === 'GIT' && event.eventType === 'GIT_CHECKOUT_CHANGED') {
+    const payload = parsePayload(event.payloadJson);
+    const from = describeGitCheckoutState(payload?.from);
+    const to = describeGitCheckoutState(payload?.to);
+    if (payload?.kind === 'checkout' && from !== null && to !== null) {
+      return { headline: title, detail: `${from} → ${to}`, payloadIncomplete: false };
+    }
+    return {
+      headline: title,
+      detail: '转换前后的检出状态未知（事件数据不完整）。',
+      payloadIncomplete: true,
+    };
+  }
+
+  if (event.sourceType === 'GIT' && event.eventType === 'GIT_WORKTREE_CHANGED') {
+    const payload = parsePayload(event.payloadJson);
+    const from = describeGitWorktreeClass(payload?.from);
+    const to = describeGitWorktreeClass(payload?.to);
+    if (payload?.kind === 'worktree' && from !== null && to !== null) {
+      return { headline: title, detail: `${from} → ${to}`, payloadIncomplete: false };
+    }
+    return {
+      headline: title,
+      detail: '转换前后的工作区类别未知（事件数据不完整）。',
+      payloadIncomplete: true,
     };
   }
 

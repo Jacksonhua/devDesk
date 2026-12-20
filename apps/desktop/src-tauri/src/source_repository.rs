@@ -279,13 +279,29 @@ impl<'a> SourceRepository<'a> {
         enabled: bool,
         now: i64,
     ) -> Result<bool, sqlx::Error> {
-        let result = sqlx::query("UPDATE sources SET enabled = ?, updated_at = ? WHERE id = ?")
+        let mut transaction = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let source_type: Option<String> =
+            sqlx::query_scalar("SELECT source_type FROM sources WHERE id = ?")
+                .bind(source_id)
+                .fetch_optional(&mut *transaction)
+                .await?;
+        let Some(source_type) = source_type else {
+            transaction.rollback().await?;
+            return Ok(false);
+        };
+        sqlx::query("UPDATE sources SET enabled = ?, updated_at = ? WHERE id = ?")
             .bind(if enabled { 1_i64 } else { 0_i64 })
             .bind(now)
             .bind(source_id)
-            .execute(self.pool)
+            .execute(&mut *transaction)
             .await?;
-        Ok(result.rows_affected() > 0)
+        if source_type == "GIT" {
+            // Any Git Source enable/disable is an observation-chain boundary for every
+            // ProjectPath's comparable checkout/worktree baseline.
+            crate::git_change_repository::invalidate_all_in(&mut transaction, now).await?;
+        }
+        transaction.commit().await?;
+        Ok(true)
     }
 
     pub async fn record_health(

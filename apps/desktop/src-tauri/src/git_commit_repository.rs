@@ -66,6 +66,25 @@ impl<'a> GitCommitRepository<'a> {
         }))
     }
 
+    /// Current cursor generation on the caller's write transaction. A stale plan is
+    /// detected before `apply_plan_in` inserts any commit event, so no event from a plan
+    /// based on an outdated cursor is left in the transaction.
+    pub(crate) async fn current_generation_in(
+        connection: &mut SqliteConnection,
+        project_path_id: &str,
+    ) -> Result<Option<i64>, sqlx::Error> {
+        let row = sqlx::query(
+            "SELECT generation FROM project_path_git_commit_cursors WHERE project_path_id = ?",
+        )
+        .bind(project_path_id)
+        .fetch_optional(&mut *connection)
+        .await?;
+        match row {
+            Some(row) => Ok(Some(row.try_get("generation")?)),
+            None => Ok(None),
+        }
+    }
+
     /// Applies one collected path plan inside the caller's `BEGIN IMMEDIATE` transaction.
     /// A generation mismatch is an optimistic-concurrency conflict, not an error: the caller
     /// leaves this path unrefreshed and records the conflict reason in Source coverage.

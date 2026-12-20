@@ -6,6 +6,8 @@ pub mod credential_store;
 pub mod database;
 pub mod domain;
 pub mod git;
+pub mod git_change;
+mod git_change_repository;
 pub mod git_commit_history;
 pub mod git_commit_repository;
 pub mod github_activity;

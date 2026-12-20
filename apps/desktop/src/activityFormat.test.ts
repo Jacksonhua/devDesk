@@ -42,6 +42,88 @@ describe('describeTaskStatus', () => {
   });
 });
 
+describe('describeActivityEvent — observed Git checkout / worktree changes', () => {
+  it('maps coarse checkout payloads (branch and detached) to a neutral transition detail', () => {
+    const branchToBranch = describeActivityEvent(
+      makeEvent({
+        sourceType: 'GIT',
+        eventType: 'GIT_CHECKOUT_CHANGED',
+        sourceId: 'path-1',
+        title: '当前检出变化',
+        payloadJson:
+          '{"kind":"checkout","from":{"kind":"branch","name":"main"},"to":{"kind":"branch","name":"feature/x"}}',
+        occurredAt: null,
+        timeSource: null,
+      }),
+    );
+    expect(branchToBranch).toEqual({
+      headline: '当前检出变化',
+      detail: 'main → feature/x',
+      payloadIncomplete: false,
+    });
+    const toDetached = describeActivityEvent(
+      makeEvent({
+        sourceType: 'GIT',
+        eventType: 'GIT_CHECKOUT_CHANGED',
+        title: '当前检出变化',
+        payloadJson: '{"kind":"checkout","from":{"kind":"branch","name":"main"},"to":{"kind":"detached"}}',
+      }),
+    );
+    expect(toDetached.detail).toBe('main → 分离 HEAD');
+    expect(toDetached.payloadIncomplete).toBe(false);
+  });
+
+  it('maps only the three coarse worktree classes and degrades malformed payloads honestly', () => {
+    const changed = describeActivityEvent(
+      makeEvent({
+        sourceType: 'GIT',
+        eventType: 'GIT_WORKTREE_CHANGED',
+        title: '工作区变化',
+        payloadJson: '{"kind":"worktree","from":"CLEAN","to":"CHANGES"}',
+      }),
+    );
+    expect(changed).toEqual({
+      headline: '工作区变化',
+      detail: '干净 → 有未提交变更',
+      payloadIncomplete: false,
+    });
+    const conflicted = describeActivityEvent(
+      makeEvent({
+        sourceType: 'GIT',
+        eventType: 'GIT_WORKTREE_CHANGED',
+        title: '工作区变化',
+        payloadJson: '{"kind":"worktree","from":"CHANGES","to":"CONFLICTED"}',
+      }),
+    );
+    expect(conflicted.detail).toBe('有未提交变更 → 有冲突');
+    for (const payloadJson of [
+      null,
+      'not json',
+      '{"kind":"worktree","from":"CLEAN","to":"DIRTY_FUTURE"}',
+      '{"kind":"checkout","from":{"kind":"branch","name":"main"},"to":{"kind":"detached"}}',
+      '{"kind":"worktree","from":"CLEAN","to":"CHANGES","files":["secret.txt"]}',
+    ]) {
+      const result = describeActivityEvent(
+        makeEvent({
+          sourceType: 'GIT',
+          eventType: 'GIT_WORKTREE_CHANGED',
+          title: '工作区变化',
+          payloadJson,
+        }),
+      );
+      expect(result.headline).toBe('工作区变化');
+      if (payloadJson !== '{"kind":"worktree","from":"CLEAN","to":"CHANGES","files":["secret.txt"]}') {
+        expect(result.payloadIncomplete).toBe(true);
+        expect(result.detail).toContain('未知');
+      } else {
+        // Extra payload fields are ignored; only the controlled coarse pair is displayed.
+        expect(result.detail).toBe('干净 → 有未提交变更');
+        expect(result.detail).not.toContain('secret');
+      }
+    }
+  });
+});
+
 describe('describeActivityEvent — controlled Task event mapping', () => {
   it('maps TASK_CREATED to a created-task action with the validated initial status', () => {
     const result = describeActivityEvent(makeEvent({ payloadJson: '{"status":"BACKLOG"}' }));

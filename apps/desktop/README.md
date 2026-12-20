@@ -292,3 +292,12 @@ React App（StartupGate → AppShell → 页面；只调用 typed invoke 包装�
 - **诚实上游状态：** GitHub 只按真实 `getGitHubConnection()` 显示已连接／需要重新授权（含真实 `lastError.message`）／尚未连接，链接到 `/github`，不虚构 PR／Issue 数量、不联网。Agent 用共享 `StatePanel kind="unavailable"` 显示“尚未接入 Agent 数据”。Needs Attention 是 0013 的明确预留容器，不计算或显示任何条目／数量。
 - **刷新与错误：** 挂载即用 `Promise.allSettled` 并行读取四个来源；各面板独立 loading／error＋“重试”（共享 `StatePanel`）；刷新期间保留已有真实数据，失败时保留上次成功数据并同时显示页级与面板级 `role="alert"` 过期提示，不替换成 0／空状态；GitHub 失败只影响 GitHub 面板。页头“刷新 Overview”手动重读，完成后显示本次 UI 读取时间（非数据鲜度）。没有定时器、轮询或事件订阅；其他页面手动同步后重新进入或刷新 Overview 即可看到变化。
 - **测试：** `src/pages/overviewModel.test.ts` 20 个纯函数测试；`src/Overview.test.tsx` 8 个页面测试（加载／错误／重试／空状态／部分失败保留旧数据／手动刷新反映变化／可访问性）；`src/App.navigation.test.tsx` 更新为 Overview 真实页面、占位仅剩 Agents（9 个测试）。聚焦命令 `pnpm --dir apps/desktop exec vitest run src/pages/overviewModel.test.ts src/Overview.test.tsx src/App.navigation.test.tsx` → 37 passed；`pnpm --dir apps/desktop build` 通过。未新增依赖、颜色、迁移或需更新的 `DesktopApi` 方法。未运行全量前端／Rust 套件（controller 最终闸门）；真实 1280px／约 500px 窗口走查由 controller 合并后执行。
+
+## Git 当前检出／工作区粗类别变化（0016）
+
+完整状态模型、失效钩子、去重键、原子性与限制见 [docs/design/git-change-activity-0016.md](../../docs/design/git-change-activity-0016.md)。要点：
+
+- 只新增 `GIT_CHECKOUT_CHANGED`（命名分支身份变化，或命名分支↔分离 HEAD）与 `GIT_WORKTREE_CHANGED`（`CLEAN`↔`CHANGES`↔`CONFLICTED`）；不生产分支创建／更新／tag／remote 事件，不改变 `GIT_COMMIT_CREATED`。
+- migration 顺序当前到 **14**：`0013_github_activity_baselines.sql`（0030）之后新增 `0014_git_change_baselines.sql`，按 `(project_id, project_path_id)` 持久保存粗基线、单调转换序号与乐观并发 generation。
+- 首次完整观察、停用后恢复、路径移除后恢复、Project 归档／恢复与 merge/split 后的首次观察都只建立基线；矛盾和失败证据先作废该路径基线。两条事件 `occurred_at`／`time_source` 为空，只在 Activity 的“发生时间未知 · 仅检测到”区段显示检测时间。
+- 新事件、新基线、0010 commit 批次与 SyncRecord／coverage 在同一 `BEGIN IMMEDIATE` 事务；去重键由转换序号组成（`git_change:{projectId}:{projectPathId}:{sequence}:{eventType}`），不是永久状态对。Activity UI 增加这两种类型的受控粗转换映射，沿用既有通用兜底；无新 IPC、Source、通知或后台任务。
