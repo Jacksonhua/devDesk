@@ -4,8 +4,9 @@ title: Needs Attention 两类确定规则
 milestone: M1
 type: AFK
 label: ready-for-agent
-status: open
+status: in_progress
 blocked_by: [7, 11, 12]
+started_at: 2026-12-20T03:50:06.594Z
 ---
 
 # 0013 — Needs Attention 两类确定规则
