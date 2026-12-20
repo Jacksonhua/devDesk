@@ -4,8 +4,9 @@ title: "扫描体验：隐藏 Git 控制台并优化目录过滤与上限提示"
 milestone: M1
 type: AFK
 label: ready-for-agent
-status: open
+status: in_progress
 blocked_by: []
+started_at: 2026-12-20T12:50:23.586Z
 ---
 
 # 0040 — 扫描体验：隐藏 Git 控制台并优化目录过滤与上限提示
