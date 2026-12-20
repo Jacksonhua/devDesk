@@ -8,7 +8,9 @@ import {
   type DesktopApi,
   type GitHubConnection,
   type Project,
+  type Source,
   type Task,
+  type TaskPriority,
 } from '../api';
 import { Button, PageHeader, StatePanel, StatusBadge } from '../ui';
 import { TASK_STATUS_LABELS, describeActivityEvent } from './activityFormat';
@@ -22,13 +24,24 @@ import {
   type RecentProjectsView,
 } from './overviewModel';
 import { isoDateTime, localTimestamp, shortHash } from './projectFormat';
+import {
+  SOURCE_FRESHNESS_LABEL,
+  SOURCE_HEALTH_LABEL,
+} from './sourceFormat';
+import {
+  buildNeedsAttention,
+  type NeedsAttentionSourceCondition,
+  type NeedsAttentionSourceItem,
+  type NeedsAttentionTaskItem,
+} from './needsAttention';
 
 /**
  * 0012 Overview (Dashboard): a read-only composition of already-existing typed desktop reads.
  *
- * Every number and row comes from `listProjects`, `listTasks`, `listActivityEvents` or
- * `getGitHubConnection`. There is no new backend command, no SQLite access from React, no
- * write/mutation call, no outbound request and no fabricated Session/PR/AI metric.
+ * Every number and row comes from `listProjects`, `listTasks`, `listActivityEvents`,
+ * `getGitHubConnection` or `listSources` (0013 Needs Attention). There is no new backend
+ * command, no SQLite access from React, no write/mutation call, no outbound request and no
+ * fabricated Session/PR/AI metric.
  *
  * Refresh semantics: each source is an independent panel. A failed initial read shows the
  * shared error StatePanel with a real message and retry. A failed refresh keeps the last
@@ -224,11 +237,131 @@ function ActivitySummaryRow({ event, unknown }: { event: ActivityEvent; unknown:
   );
 }
 
+const ATTENTION_CONDITION_LABEL: Record<NeedsAttentionSourceCondition, string> = {
+  health: '来源异常',
+  'partial-sync': '同步部分完成',
+  stale: '数据已过期',
+};
+
+const TASK_PRIORITY_LABEL: Record<TaskPriority, string> = {
+  LOW: '低',
+  MEDIUM: '中',
+  HIGH: '高',
+  URGENT: '紧急',
+};
+
+function SourceAttentionRow({ item }: { item: NeedsAttentionSourceItem }) {
+  const timeLabel =
+    item.condition === 'health'
+      ? { prefix: '健康检查于', missing: '尚无健康检查时间' }
+      : item.condition === 'partial-sync'
+        ? { prefix: '同步结束于', missing: '尚无同步结束时间' }
+        : { prefix: '最近成功确认于', missing: '尚无成功确认时间' };
+  return (
+    <li
+      className="overview-attention-item"
+      data-entity="source"
+      data-condition={item.condition}
+      data-source-id={item.sourceId}
+    >
+      <div className="overview-attention-item-head">
+        <h4 className="overview-attention-title">{ATTENTION_CONDITION_LABEL[item.condition]}</h4>
+        <StatusBadge tone="attention">
+          {item.condition === 'health'
+            ? `${item.healthStatus} · ${SOURCE_HEALTH_LABEL[item.healthStatus]}`
+            : item.condition === 'partial-sync'
+              ? 'PARTIAL'
+              : 'STALE'}
+        </StatusBadge>
+      </div>
+      <p className="overview-attention-meta">
+        <span className="overview-attention-entity">{item.sourceName}</span>
+        <code>{item.sourceType}</code>
+        <code>{item.sourceId}</code>
+        {item.reasonCode !== null && (
+          <span>
+            原因代码 <code>{item.reasonCode}</code>
+          </span>
+        )}
+      </p>
+      <p className="overview-attention-meta">
+        <span>
+          健康 <code>{item.healthStatus}</code> · {SOURCE_HEALTH_LABEL[item.healthStatus]}
+        </span>
+        <span>
+          鲜度 <code>{item.freshness}</code> · {SOURCE_FRESHNESS_LABEL[item.freshness]}
+        </span>
+      </p>
+      <p className="overview-attention-reason">{item.reason}</p>
+      <p className="overview-attention-time">
+        {item.at !== null ? (
+          <>
+            {timeLabel.prefix}{' '}
+            <time dateTime={isoDateTime(item.at)}>{localTimestamp(item.at)}</time>
+          </>
+        ) : (
+          timeLabel.missing
+        )}
+      </p>
+    </li>
+  );
+}
+
+function TaskAttentionRow({ item }: { item: NeedsAttentionTaskItem }) {
+  return (
+    <li
+      className="overview-attention-item"
+      data-entity="task"
+      data-condition="overdue"
+      data-task-id={item.taskId}
+    >
+      <div className="overview-attention-item-head">
+        <h4 className="overview-attention-title">
+          <Link to="/tasks">{item.title.trim() === '' ? '（无标题）' : item.title}</Link>
+        </h4>
+        <StatusBadge tone="attention">逾期 Task</StatusBadge>
+      </div>
+      <p className="overview-attention-meta">
+        <span>
+          状态 <code>{item.status}</code> · {TASK_STATUS_LABELS[item.status]}
+        </span>
+        <span>
+          优先级{' '}
+          {item.priority !== null ? (
+            <>
+              <code>{item.priority}</code> · {TASK_PRIORITY_LABEL[item.priority]}
+            </>
+          ) : (
+            '未设置'
+          )}
+        </span>
+        <span>
+          截止 <time dateTime={item.dueDate}>{item.dueDate}</time>
+        </span>
+      </p>
+      <p className="overview-attention-project">
+        Project：
+        {item.projectName !== null && item.projectId !== null ? (
+          <Link to={`/projects/${item.projectId}`}>{item.projectName}</Link>
+        ) : item.projectId !== null ? (
+          <>
+            未知 Project · <code>{item.projectId}</code>
+          </>
+        ) : (
+          '未关联 Project'
+        )}
+      </p>
+      <p className="overview-attention-reason">{item.reason}</p>
+    </li>
+  );
+}
+
 export default function OverviewPage({ api = tauriApi }: { api?: DesktopApi }) {
   const [projects, setProjects] = useState<PanelState<Project[]>>(initialPanel);
   const [tasks, setTasks] = useState<PanelState<Task[]>>(initialPanel);
   const [events, setEvents] = useState<PanelState<ActivityEvent[]>>(initialPanel);
   const [github, setGithub] = useState<PanelState<GitHubConnection>>(initialPanel);
+  const [sources, setSources] = useState<PanelState<Source[]>>(initialPanel);
   const [refreshing, setRefreshing] = useState(true);
   const [lastLoadedAt, setLastLoadedAt] = useState<number | null>(null);
   const requestRef = useRef(0);
@@ -240,20 +373,24 @@ export default function OverviewPage({ api = tauriApi }: { api?: DesktopApi }) {
     setTasks((prev) => ({ ...prev, loading: true, error: null }));
     setEvents((prev) => ({ ...prev, loading: true, error: null }));
     setGithub((prev) => ({ ...prev, loading: true, error: null }));
+    setSources((prev) => ({ ...prev, loading: true, error: null }));
 
     // Independent allSettled reads: one failing source never blanks another panel.
-    const [projectsResult, tasksResult, eventsResult, githubResult] = await Promise.allSettled([
-      api.listProjects(),
-      api.listTasks(),
-      api.listActivityEvents(),
-      api.getGitHubConnection(),
-    ]);
+    const [projectsResult, tasksResult, eventsResult, githubResult, sourcesResult] =
+      await Promise.allSettled([
+        api.listProjects(),
+        api.listTasks(),
+        api.listActivityEvents(),
+        api.getGitHubConnection(),
+        api.listSources(),
+      ]);
     if (requestId !== requestRef.current) return;
 
     setProjects((prev) => settle(prev, projectsResult));
     setTasks((prev) => settle(prev, tasksResult));
     setEvents((prev) => settle(prev, eventsResult));
     setGithub((prev) => settle(prev, githubResult));
+    setSources((prev) => settle(prev, sourcesResult));
     setRefreshing(false);
     setLastLoadedAt(Date.now());
   }
@@ -278,12 +415,20 @@ export default function OverviewPage({ api = tauriApi }: { api?: DesktopApi }) {
   const tasksView = tasks.data !== null ? buildTodayTasks(tasks.data, nowMs) : null;
   const activityView = events.data !== null ? buildRecentActivity(events.data) : null;
   const githubStatus = github.data !== null ? summarizeGitHubConnection(github.data) : null;
+  const attentionComplete = sources.data !== null && tasks.data !== null;
+  const attentionView = buildNeedsAttention(
+    sources.data ?? [],
+    tasks.data ?? [],
+    projects.data ?? [],
+    localDateKey(nowMs),
+  );
 
   const staleFailures: string[] = [];
   if (projects.data !== null && projects.error !== null) staleFailures.push('Projects');
   if (tasks.data !== null && tasks.error !== null) staleFailures.push('Tasks');
   if (events.data !== null && events.error !== null) staleFailures.push('Activity');
   if (github.data !== null && github.error !== null) staleFailures.push('GitHub');
+  if (sources.data !== null && sources.error !== null) staleFailures.push('Sources');
 
   return (
     <div className="page-frame overview-page">
@@ -322,15 +467,102 @@ export default function OverviewPage({ api = tauriApi }: { api?: DesktopApi }) {
       <section className="panel overview-attention" aria-labelledby="overview-attention-heading">
         <div className="overview-attention-head">
           <div>
-            <p className="eyebrow">RESERVED · 0013</p>
+            <p className="eyebrow">ATTENTION</p>
             <h2 id="overview-attention-heading">Needs Attention</h2>
           </div>
-          <StatusBadge tone="neutral">预留位 · 尚未启用</StatusBadge>
+          <StatusBadge
+            tone={
+              attentionComplete && attentionView.totalCount > 0 ? 'attention' : 'neutral'
+            }
+          >
+            {attentionComplete ? `${attentionView.totalCount} 项` : '部分数据不可用'}
+          </StatusBadge>
         </div>
         <p className="overview-attention-copy">
-          Needs Attention 的可解释规则（已启用来源的异常、部分同步、TTL 过期与逾期 Task）将在
-          0013 接入。这里目前是预留容器：不计算、不显示任何待关注项目或数量，也不做推测或提醒。
+          被动规则摘要：仅列出已启用来源的健康异常、部分同步或 TTL 过期，以及本机日历日已过截止日期的未完成
+          Task。这里只显示真实数据、原因与时间，不是通知，也不执行任何动作。
         </p>
+
+        {sources.loading && sources.data === null && (
+          <p className="overview-attention-loading" role="status">
+            正在读取来源状态…
+          </p>
+        )}
+        {tasks.loading && tasks.data === null && (
+          <p className="overview-attention-loading" role="status">
+            正在读取 Tasks…
+          </p>
+        )}
+
+        {sources.error !== null && (
+          <div className="overview-attention-alert" role="alert">
+            <p>
+              {sources.data === null
+                ? `无法读取来源状态（${sources.error}），来源类待关注事项可能不完整。`
+                : `无法读取来源状态（本次刷新失败：${sources.error}），来源类待关注事项可能不完整。下方为上次成功读取的数据。`}
+            </p>
+            <Button variant="ghost" onClick={reload}>
+              重试
+            </Button>
+          </div>
+        )}
+        {tasks.error !== null && (
+          <div className="overview-attention-alert" role="alert">
+            <p>
+              {tasks.data === null
+                ? `无法读取 Tasks（${tasks.error}），逾期 Task 可能不完整。`
+                : `无法读取 Tasks（本次刷新失败：${tasks.error}），逾期 Task 可能不完整。下方为上次成功读取的数据。`}
+            </p>
+            <Button variant="ghost" onClick={reload}>
+              重试
+            </Button>
+          </div>
+        )}
+
+        {projects.data === null && projects.error !== null && attentionView.taskItems.length > 0 && (
+          <p className="overview-attention-note" role="note">
+            Projects 读取失败，涉及 Project 的名称暂不可用。
+          </p>
+        )}
+
+        {attentionComplete && attentionView.totalCount === 0 ? (
+          <p className="overview-attention-empty" role="status">
+            当前没有需要关注的事项。
+          </p>
+        ) : attentionView.totalCount > 0 ? (
+          <div className="overview-attention-groups">
+            {attentionView.sourceItems.length > 0 && (
+              <section
+                className="overview-attention-group"
+                aria-labelledby="overview-attention-sources-heading"
+              >
+                <h3 id="overview-attention-sources-heading">
+                  来源 · {attentionView.sourceItems.length}
+                </h3>
+                <ul className="overview-attention-list" aria-label="需要关注的来源">
+                  {attentionView.sourceItems.map((item) => (
+                    <SourceAttentionRow key={item.id} item={item} />
+                  ))}
+                </ul>
+              </section>
+            )}
+            {attentionView.taskItems.length > 0 && (
+              <section
+                className="overview-attention-group"
+                aria-labelledby="overview-attention-tasks-heading"
+              >
+                <h3 id="overview-attention-tasks-heading">
+                  Task · {attentionView.taskItems.length}
+                </h3>
+                <ul className="overview-attention-list" aria-label="需要关注的 Task">
+                  {attentionView.taskItems.map((item) => (
+                    <TaskAttentionRow key={item.id} item={item} />
+                  ))}
+                </ul>
+              </section>
+            )}
+          </div>
+        ) : null}
       </section>
 
       <div className="overview-columns">
