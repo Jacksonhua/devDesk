@@ -2210,6 +2210,7 @@ async fn migration_0009_adds_only_github_repos_with_stable_identity_schema() {
             "github_repos",
             "github_sync_repositories",
             "persistence_checks",
+            "project_path_git_change_baselines",
             "project_path_git_commit_baseline_anchors",
             "project_path_git_commit_cursors",
             "project_path_git_snapshots",

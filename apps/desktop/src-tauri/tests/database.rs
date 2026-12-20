@@ -57,6 +57,7 @@ async fn fresh_app_data_creates_migrated_wal_database_with_enabled_foreign_keys(
     assert_eq!(health.migrations[12].version, 13);
     assert_eq!(health.migrations[13].version, 14);
     assert!(health.migrations[12].success);
+    assert!(health.migrations[13].success);
     assert!(health.checked_at > 0);
 }
 

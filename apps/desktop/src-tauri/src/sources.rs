@@ -694,7 +694,7 @@ async fn refresh_git_source(database: &Database, now: i64) -> Result<(), Project
         Err(error) => {
             // No path completed a comparable observation in this batch. Persist the
             // invalidation first (fail closed); a later retry only re-establishes baselines.
-            let _ = invalidate_all_baselines(database.pool(), now).await;
+            invalidate_all_baselines(database.pool(), now).await?;
             return Err(error.into());
         }
     };
@@ -710,7 +710,7 @@ async fn refresh_git_source(database: &Database, now: i64) -> Result<(), Project
                 Err(error) => {
                     // Validation aborted before the batch could record this refresh. No
                     // path's comparable baseline may survive an incomplete refresh.
-                    let _ = invalidate_all_baselines(database.pool(), now).await;
+                    invalidate_all_baselines(database.pool(), now).await?;
                     return Err(error);
                 }
             };
@@ -739,6 +739,12 @@ async fn record_unavailable_sync(
     now: i64,
 ) -> Result<(), ProjectError> {
     let repository = SourceRepository::new(database.pool());
+    if matches!(row.source_type, SourceType::Git) {
+        // Persist the invalidation before any fallible coverage query: a failed Git health
+        // check already proves no path completed observation. The main transaction below
+        // repeats the idempotent invalidation atomically with the failed SyncRecord.
+        invalidate_all_baselines(database.pool(), now).await?;
+    }
     let synthetic_reason = reason
         .cloned()
         .unwrap_or_else(|| SourceReason::new("source-unavailable", "本次刷新未能确认来源可用。"));
@@ -788,6 +794,29 @@ async fn record_unavailable_sync(
     Ok(())
 }
 
+/// Commits the invalidation of every flagged record's comparable baseline in its own
+/// short transaction. Errors are propagated so a caller never continues comparing a
+/// baseline it failed to void.
+async fn persist_chain_break_invalidations(
+    database: &Database,
+    records: &[GitPathRefreshRecord],
+    broken: &[bool],
+    now: i64,
+) -> Result<(), ProjectError> {
+    if !broken.iter().any(|value| *value) {
+        return Ok(());
+    }
+    let mut invalidated = database.pool().begin_with("BEGIN IMMEDIATE").await?;
+    for (index, record) in records.iter().enumerate() {
+        if broken[index] {
+            invalidate_baseline_in(&mut invalidated, &record.project_id, &record.path_id, now)
+                .await?;
+        }
+    }
+    invalidated.commit().await?;
+    Ok(())
+}
+
 /// Record the outcome of validating a set of Git ProjectPaths as one Git Source sync.
 ///
 /// After the existing read-only snapshot validation, each successful path's validated HEAD
@@ -819,12 +848,12 @@ pub async fn record_git_path_refresh(
     let mut collection_failures: Vec<Option<SourceReason>> =
         (0..records.len()).map(|_| None).collect();
     let mut chain_break: Vec<bool> = vec![false; records.len()];
+
+    // First classify everything already known to be broken from the validated records.
     for (index, record) in records.iter().enumerate() {
         if !record.success {
             chain_break[index] = true;
-            continue;
-        }
-        let Some(observation) = record.change_observation.as_ref() else {
+        } else if record.change_observation.is_none() {
             // Inconsistent/incomplete working-tree evidence is not a transition. It is a
             // broken observation chain for this path, so the comparable baseline is void.
             chain_break[index] = true;
@@ -832,11 +861,32 @@ pub async fn record_git_path_refresh(
                 "git-change-evidence-incomplete",
                 "本次 Git 工作区观察证据不完整或不一致，已作废该路径的可比较基线。",
             ));
+        }
+    }
+    // Persist all already-known chain-break invalidations BEFORE any fallible planning read
+    // (baseline/cursor queries). A read error on another path must never skip them.
+    persist_chain_break_invalidations(database, records, &chain_break, now).await?;
+
+    for (index, record) in records.iter().enumerate() {
+        if chain_break[index] {
+            continue;
+        }
+        let Some(observation) = record.change_observation.as_ref() else {
             continue;
         };
-        let baseline = change_repository
+        let baseline = match change_repository
             .get_baseline(&record.project_id, &record.path_id)
-            .await?;
+            .await
+        {
+            Ok(baseline) => baseline,
+            Err(error) => {
+                // Planning aborted: this refresh did not complete observation for any path
+                // in the batch. Void every batch baseline before returning the read error.
+                let all_broken = vec![true; records.len()];
+                persist_chain_break_invalidations(database, records, &all_broken, now).await?;
+                return Err(error.into());
+            }
+        };
         let expected_change_generation = baseline.as_ref().map(|row| row.generation);
         let change_plan = plan_change(
             baseline.as_ref(),
@@ -844,7 +894,14 @@ pub async fn record_git_path_refresh(
             &record.project_id,
             &record.path_id,
         );
-        let cursor = commit_repository.get_cursor(&record.path_id).await?;
+        let cursor = match commit_repository.get_cursor(&record.path_id).await {
+            Ok(cursor) => cursor,
+            Err(error) => {
+                let all_broken = vec![true; records.len()];
+                persist_chain_break_invalidations(database, records, &all_broken, now).await?;
+                return Err(error.into());
+            }
+        };
         let expected_generation = cursor.as_ref().map(|state| state.generation);
         match collect_commit_history(
             Path::new(&record.root_path),
@@ -883,16 +940,9 @@ pub async fn record_git_path_refresh(
     // baselines must stay invalid; a retry then only re-establishes them instead of
     // comparing across the broken observation. Success paths are untouched here: after a
     // main-batch rollback their old baseline must still produce the same net transition once.
-    if chain_break.iter().any(|broken| *broken) {
-        let mut invalidated = database.pool().begin_with("BEGIN IMMEDIATE").await?;
-        for (index, record) in records.iter().enumerate() {
-            if chain_break[index] {
-                invalidate_baseline_in(&mut invalidated, &record.project_id, &record.path_id, now)
-                    .await?;
-            }
-        }
-        invalidated.commit().await?;
-    }
+    // Collection failures discovered during planning are persisted the same way before the
+    // main sync batch. Already-persisted invalidations are idempotent no-ops here.
+    persist_chain_break_invalidations(database, records, &chain_break, now).await?;
 
     let mut transaction = database.pool().begin_with("BEGIN IMMEDIATE").await?;
     let mut coverage = Vec::with_capacity(records.len());

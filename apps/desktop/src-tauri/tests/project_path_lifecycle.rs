@@ -1534,6 +1534,7 @@ async fn schema_contains_no_out_of_scope_future_entities() {
             "github_repos",
             "github_sync_repositories",
             "persistence_checks",
+            "project_path_git_change_baselines",
             "project_path_git_commit_baseline_anchors",
             "project_path_git_commit_cursors",
             "project_path_git_snapshots",

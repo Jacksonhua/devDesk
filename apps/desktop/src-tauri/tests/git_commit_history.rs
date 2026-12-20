@@ -1495,6 +1495,7 @@ async fn schema_adds_only_two_history_tables_with_oid_checks_and_restrict_foreig
             "github_repos",
             "github_sync_repositories",
             "persistence_checks",
+            "project_path_git_change_baselines",
             "project_path_git_commit_baseline_anchors",
             "project_path_git_commit_cursors",
             "project_path_git_snapshots",

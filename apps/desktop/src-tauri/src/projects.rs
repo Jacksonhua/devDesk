@@ -456,13 +456,8 @@ pub async fn scan_directory(
                     .await
             {
                 for record in &execution.git_validations {
-                    let _ = invalidate_baseline(
-                        database.pool(),
-                        &record.project_id,
-                        &record.path_id,
-                        now,
-                    )
-                    .await;
+                    invalidate_baseline(database.pool(), &record.project_id, &record.path_id, now)
+                        .await?;
                 }
                 return Err(error);
             }
@@ -476,21 +471,17 @@ pub async fn scan_directory(
             // The scan did not complete observation for the confirmed Git paths in its
             // declared scope: void their comparable baselines so a later scan only
             // re-establishes them. Paths outside the scan scope are unaffected.
-            if let Ok(projects) = ProjectRepository::new(database.pool())
+            let projects = ProjectRepository::new(database.pool())
                 .list_projects()
-                .await
-            {
-                let scan_scope = root.trim();
-                for project in &projects {
-                    for path in &project.paths {
-                        if path.kind == ProjectPathKind::Git
-                            && !scan_scope.is_empty()
-                            && is_within_scan_root(&path.root_path, scan_scope)
-                        {
-                            let _ =
-                                invalidate_baseline(database.pool(), &project.id, &path.id, now)
-                                    .await;
-                        }
+                .await?;
+            let scan_scope = root.trim();
+            for project in &projects {
+                for path in &project.paths {
+                    if path.kind == ProjectPathKind::Git
+                        && !scan_scope.is_empty()
+                        && is_within_scan_root(&path.root_path, scan_scope)
+                    {
+                        invalidate_baseline(database.pool(), &project.id, &path.id, now).await?;
                     }
                 }
             }
@@ -746,10 +737,14 @@ pub async fn refresh_project(
     now: i64,
 ) -> Result<Project, ProjectError> {
     let repository = ProjectRepository::new(database.pool());
-    let project = repository
-        .get_project(project_id)
-        .await?
-        .ok_or_else(not_found)?;
+    let project = match repository.get_project(project_id).await {
+        Ok(Some(project)) => project,
+        Ok(None) => return Err(not_found()),
+        Err(error) => {
+            invalidate_baselines_for_project(database.pool(), project_id, now).await?;
+            return Err(error.into());
+        }
+    };
     let mut git_validations = Vec::new();
     for path in &project.paths {
         let outcome = match validate_confirmed_path(&repository, path, now).await {
@@ -757,7 +752,7 @@ pub async fn refresh_project(
             Err(error) => {
                 // The project refresh aborted before recording its Git batch; no path of
                 // this Project may keep a comparable baseline across that gap.
-                let _ = invalidate_baselines_for_project(database.pool(), &project.id, now).await;
+                invalidate_baselines_for_project(database.pool(), &project.id, now).await?;
                 return Err(error);
             }
         };
@@ -813,7 +808,15 @@ pub async fn add_git_root(
     }
     let repository = ProjectRepository::new(database.pool());
     require_project(&repository, project_id).await?;
-    let observation = observe_worktree(Path::new(trimmed), now).await?;
+    let observation = match observe_worktree(Path::new(trimmed), now).await {
+        Ok(observation) => observation,
+        Err(error) => {
+            // The explicit add attempt failed to observe. Conservatively void this
+            // Project's comparable baselines before returning the observation error.
+            invalidate_baselines_for_project(database.pool(), project_id, now).await?;
+            return Err(error);
+        }
+    };
     let canonical_root = observation.canonical_root;
     let canonical_hash = canonical_path_hash(&canonical_root);
     let root_text = canonical_root.to_string_lossy().into_owned();
@@ -925,6 +928,13 @@ pub async fn share_registered_path(
             "invalid-input",
             "该路径已属于这个 Project，无需再共享。",
         ));
+    }
+
+    if source_path.kind == ProjectPathKind::Git {
+        // Sharing re-observes (or fails to observe) the source root without recording a
+        // Git Source refresh. That is an observation-chain boundary for the source path:
+        // void its comparable baseline before any fallible target write.
+        invalidate_baseline(database.pool(), &source_project.id, &source_path.id, now).await?;
     }
 
     // Re-validate the registered root's real identity without ever rewriting the source.

@@ -10,7 +10,8 @@ use std::process::{Command, Output};
 
 use devdesk_lib::activity::list_visible_activity_events;
 use devdesk_lib::database::{initialize_database, Database};
-use devdesk_lib::domain::ActivityEvent;
+use devdesk_lib::domain::{ActivityEvent, PathIssue};
+use devdesk_lib::git_change::{CheckoutIdentity, GitChangeObservation, WorktreeClass};
 use devdesk_lib::project_grouping::{merge_projects, split_project};
 use devdesk_lib::projects::{
     add_git_root, confirm_candidate, refresh_project, remove_project_path, set_project_archived,
@@ -1073,6 +1074,151 @@ async fn merge_and_split_transformations_void_baselines_and_rebaseline_without_e
         .await
         .iter()
         .all(|event| event.project_id.as_deref() != Some(project_d.id.as_str())));
+}
+
+#[tokio::test]
+async fn service_level_invalidation_failure_and_known_bad_before_planning_reads_are_fail_closed() {
+    // Part 1: service-level invalidation persistence failure must fail the refresh, never
+    // report success or emit anything based on the stale baseline.
+    let app_data = tempdir().unwrap();
+    let database = open_db(app_data.path()).await;
+    let repo = tempdir().unwrap();
+    init_repo(repo.path());
+    let project = confirm_candidate(&database, repo.path().to_str().unwrap(), NOW - 10_000)
+        .await
+        .unwrap()
+        .project;
+    let path_id = project.paths[0].id.clone();
+    refresh_git(&database, NOW).await;
+    assert_eq!(baseline(&database, &project.id, &path_id).await.valid, 1);
+    let syncs_before = sync_record_count(&database).await;
+
+    fs::rename(repo.path().join(".git"), repo.path().join(".git-aside")).unwrap();
+    sqlx::query(
+        "CREATE TRIGGER fail_change_invalidation \
+         BEFORE UPDATE ON project_path_git_change_baselines \
+         WHEN NEW.baseline_valid = 0 \
+         BEGIN SELECT RAISE(ABORT, 'injected invalidation failure'); END",
+    )
+    .execute(database.pool())
+    .await
+    .unwrap();
+    let error = refresh_source(&database, GIT_SOURCE_ID, NOW + 1_000)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        error.code, "database-error",
+        "invalidation failure is reported as an error"
+    );
+    assert!(change_events(&database).await.is_empty());
+    assert_eq!(
+        baseline(&database, &project.id, &path_id).await.valid,
+        1,
+        "the old baseline is untouched because persisting the invalidation failed"
+    );
+    assert_eq!(
+        sync_record_count(&database).await,
+        syncs_before,
+        "no successful sync batch was reported"
+    );
+    sqlx::query("DROP TRIGGER fail_change_invalidation")
+        .execute(database.pool())
+        .await
+        .unwrap();
+    fs::rename(repo.path().join(".git-aside"), repo.path().join(".git")).unwrap();
+
+    // Part 2: a known-bad path A is invalidated before any fallible planning read for B.
+    // A planning read failure (here: missing commit-cursor table) voids every baseline in
+    // the aborted batch and returns an error; recovery only re-establishes baselines.
+    let app_data2 = tempdir().unwrap();
+    let database = open_db(app_data2.path()).await;
+    let repo_a = tempdir().unwrap();
+    let repo_b = tempdir().unwrap();
+    init_repo(repo_a.path());
+    init_repo(repo_b.path());
+    let project_a = confirm_candidate(&database, repo_a.path().to_str().unwrap(), NOW - 10_000)
+        .await
+        .unwrap()
+        .project;
+    let project_b = confirm_candidate(&database, repo_b.path().to_str().unwrap(), NOW - 10_000)
+        .await
+        .unwrap()
+        .project;
+    let path_a = project_a.paths[0].id.clone();
+    let path_b = project_b.paths[0].id.clone();
+    refresh_git(&database, NOW).await;
+    assert_eq!(baseline(&database, &project_a.id, &path_a).await.valid, 1);
+    assert_eq!(baseline(&database, &project_b.id, &path_b).await.valid, 1);
+
+    sqlx::query("ALTER TABLE project_path_git_commit_cursors RENAME TO project_path_git_commit_cursors_aside")
+        .execute(database.pool())
+        .await
+        .unwrap();
+    let records = vec![
+        GitPathRefreshRecord {
+            project_id: project_a.id.clone(),
+            project_name: project_a.name.clone(),
+            path_id: path_a.clone(),
+            root_path: repo_a.path().to_string_lossy().into_owned(),
+            success: false,
+            issue: Some(PathIssue::new(
+                "worktree-unavailable",
+                "注入的路径 A 观察失败。",
+            )),
+            observed_head_oid: None,
+            change_observation: None,
+        },
+        GitPathRefreshRecord {
+            project_id: project_b.id.clone(),
+            project_name: project_b.name.clone(),
+            path_id: path_b.clone(),
+            root_path: repo_b.path().to_string_lossy().into_owned(),
+            success: true,
+            issue: None,
+            observed_head_oid: Some(git_ok(repo_b.path(), &["rev-parse", "HEAD"])),
+            change_observation: Some(GitChangeObservation {
+                checkout: CheckoutIdentity::branch("main"),
+                worktree: WorktreeClass::Clean,
+            }),
+        },
+    ];
+    let error = record_git_path_refresh(&database, &records, NOW + 1_000)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, "database-error");
+    assert_eq!(
+        baseline(&database, &project_a.id, &path_a).await.valid,
+        0,
+        "known-bad path A was invalidated before path B's failing baseline/cursor read"
+    );
+    assert_eq!(
+        baseline(&database, &project_b.id, &path_b).await.valid,
+        0,
+        "the aborted planning batch voids every baseline in that batch"
+    );
+    assert!(change_events(&database).await.is_empty());
+    sqlx::query("ALTER TABLE project_path_git_commit_cursors_aside RENAME TO project_path_git_commit_cursors")
+        .execute(database.pool())
+        .await
+        .unwrap();
+
+    git_ok(repo_a.path(), &["checkout", "-b", "feature/gap-a"]);
+    git_ok(repo_b.path(), &["checkout", "-b", "feature/gap-b"]);
+    refresh_git(&database, NOW + 2_000).await;
+    assert!(
+        change_events(&database).await.is_empty(),
+        "no cross-gap events after the aborted planning refresh"
+    );
+    assert_eq!(
+        baseline(&database, &project_a.id, &path_a)
+            .await
+            .checkout_name
+            .as_deref(),
+        Some("feature/gap-a")
+    );
+    git_ok(repo_a.path(), &["checkout", "main"]);
+    refresh_git(&database, NOW + 3_000).await;
+    assert_eq!(change_events(&database).await.len(), 1);
 }
 
 fn worktree_or(path: &Path) -> &str {
