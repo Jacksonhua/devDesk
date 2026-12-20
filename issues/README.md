@@ -1,6 +1,6 @@
 # DevDesk V1 本地工单
 
-本文件由任务看板从 issues/*.md 生成。共 5 个里程碑、42 个任务；已完成 30／进行中 1／待开始 11。初始 V1 范围为 35 项，0036 是本地任务看板工作流。状态由 pnpm board／pnpm board:build 维护，不要手工改这张表。
+本文件由任务看板从 issues/*.md 生成。共 5 个里程碑、42 个任务；已完成 31／进行中 0／待开始 11。初始 V1 范围为 35 项，0036 是本地任务看板工作流。状态由 pnpm board／pnpm board:build 维护，不要手工改这张表。
 
 范围以 [V1 基线决定](../README.md) 为准，术语以 [GLOSSARY](../GLOSSARY.md) 为准，阶段目标以 [开发计划](../DevDesk_Documentation/development/DEVELOPMENT_PLAN.md) 为准。
 
@@ -67,7 +67,7 @@
 | 0039 | [Overview V2：优化为简洁实用的开发者工作台](0039-overview-v2-workbench.md) | M1 | AFK | done | 无 |
 | 0040 | [扫描体验：隐藏 Git 控制台并优化目录过滤与上限提示](0040-scan-ux-console-and-filters.md) | M1 | AFK | done | 无 |
 | 0041 | [Overview Graphite Ledger：设计系统与视觉重构](0041-overview-graphite-ledger-design-system.md) | M1 | AFK | done | 无 |
-| 0042 | [Daylight Paper：可切换的暖色浅色主题](0042-daylight-paper-theme.md) | M1 | AFK | in_progress | 无 |
+| 0042 | [Daylight Paper：可切换的暖色浅色主题](0042-daylight-paper-theme.md) | M1 | AFK | done | 无 |
 
 ## 不在工单中
 
