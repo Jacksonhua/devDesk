@@ -733,6 +733,13 @@ describe('Overview page — Graphite Ledger workbench', () => {
     const refresh = screen.getByRole('button', { name: '刷新 Overview' });
     refresh.focus();
     expect(document.activeElement).toBe(refresh);
+    const overviewHeader = document.querySelector('.ov-header') as HTMLElement;
+    const themeToggle = within(overviewHeader).getByRole('button', {
+      name: /切换到(浅色|深色)主题/,
+    });
+    expect(themeToggle.textContent).toBe('');
+    expect(themeToggle.classList.contains('theme-toggle')).toBe(true);
+    expect(within(overviewHeader).getByRole('button', { name: '刷新 Overview' })).toBeTruthy();
     for (const link of screen.getAllByRole('link')) {
       expect(link.getAttribute('href')).toBeTruthy();
     }

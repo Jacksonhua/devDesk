@@ -771,7 +771,9 @@ describe('GitHub repository detail', () => {
     const detailPage = document.querySelector<HTMLElement>('.github-detail-page');
     expect(detailPage).not.toBeNull();
     const detail = within(detailPage as HTMLElement);
-    expect(detail.queryAllByRole('button')).toHaveLength(0);
+    expect(
+      detail.queryAllByRole('button').filter((button) => !button.classList.contains('theme-toggle')),
+    ).toHaveLength(0);
     expect(detail.getAllByRole('link').map((link) => link.textContent)).toEqual([
       '← 返回 GitHub 仓库列表',
       '在 GitHub 查看仓库',

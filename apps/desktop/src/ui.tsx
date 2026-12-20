@@ -17,6 +17,7 @@ import {
   Unplug,
   X,
 } from 'lucide-react';
+import { ThemeToggleButton } from './ThemeToggleButton';
 import './ui.css';
 
 const FOCUSABLE_SELECTOR = [
@@ -64,7 +65,10 @@ export function PageHeader({ eyebrow, title, description, actions }: {
           <h1>{title}</h1>
           {description && <p className="ui-page-description">{description}</p>}
         </div>
-        {actions && <div className="ui-page-actions">{actions}</div>}
+        <div className="ui-page-actions">
+          <ThemeToggleButton />
+          {actions}
+        </div>
       </div>
     </header>
   );

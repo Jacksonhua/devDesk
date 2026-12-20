@@ -19,10 +19,10 @@
 ## 双主题：Graphite Ledger / Daylight Paper
 
 - **Graphite Ledger** 是默认暗色主题。**Daylight Paper** 是 0042 新增的浅色主题：暖米色画布、柔白表面、深蓝灰文字、低饱和蓝主交互和暖琥珀提醒，参考用户提供的暖色工作台色系，但不照搬其布局或组件。
-- 主题切换入口在所有页面的侧栏 / 窄屏顶部导航「系统」分组内（`浅色模式` / `深色模式`，按钮带无障碍名称）；点击即切换整个文档，无需刷新。选择写入 `localStorage` 的 `devdesk.theme`，重启和刷新后恢复。默认仍为 Graphite 暗色主题；存储不可用时回退到暗色且不阻止本次切换。
+- 主题切换入口是页面 Header 右上角操作区的紧凑图标按钮（34×34，太阳/月亮，仅图标，`aria-label` 说明目标主题）：Overview 的 `.ov-header-actions`、共享 `PageHeader` 的 `.ui-page-actions` 及 Settings 顶部状态卡的操作组渲染同一个 `ThemeToggleButton`；侧栏不再放主题切换行。点击即切换整个文档，无需刷新。选择写入 `localStorage` 的 `devdesk.theme`，重启和刷新后恢复。默认仍为 Graphite 暗色主题；存储不可用时回退到暗色且不阻止本次切换。
 - 所有主题色由 `apps/desktop/src/design-tokens.css` 的语义 Token 管理；`document.documentElement.dataset.theme` 在 `dark` / `light` 间切换，`color-scheme` 同步切换。旧页面与新 Overview 都使用同一套语义 Token，不允许在组件中写死颜色。
 - Daylight 关键色：画布 `#f1f0e8`、侧栏 `#eceae1`、主表面 `#faf9f4`、抬起表面 `#ffffff`、账本表面 `#edebe2`、发丝线 `#dfddd4` / `#c8c7bc`；主文字 `#1c2637`、次级 `#3d4859`、弱化 `#596575`、时间 `#5d6875`；主交互 `#2a5bb5`（hover `#1c4693`，实心 `#2d5fc3`，soft `#e6ecff`）；正常 Sage `#46715c`、提醒 Amber `#8f5a19`、错误 Red `#a34740`。关键文字在表面上的对比度均 ≥4.5:1，详细校验见 0042 文档与 `designTokens.test.ts`。
-- 主题相关文件：`theme.ts`（读取/应用/持久化与切换）、`AppShell.tsx`（全局切换按钮）、`main.tsx`（首屏前应用已保存主题）。完整规范见 [docs/design/daylight-paper-0042.md](docs/design/daylight-paper-0042.md)。
+- 主题相关文件：`theme.ts`（读取/应用/持久化与切换）、`ThemeToggleButton.tsx`（紧凑按钮）、`ui.tsx`（PageHeader 自动加入按钮）、`OverviewPage.tsx` / `DiagnosticsPage.tsx`（各自 Header 操作区）、`main.tsx`（首屏前应用已保存主题）。完整规范见 [docs/design/daylight-paper-0042.md](docs/design/daylight-paper-0042.md)。
 
 ## 看板布局
 
