@@ -1,6 +1,6 @@
 # DevDesk V1 本地工单
 
-本文件由任务看板从 issues/*.md 生成。共 5 个里程碑、40 个任务；已完成 28／进行中 1／待开始 11。初始 V1 范围为 35 项，0036 是本地任务看板工作流。状态由 pnpm board／pnpm board:build 维护，不要手工改这张表。
+本文件由任务看板从 issues/*.md 生成。共 5 个里程碑、40 个任务；已完成 29／进行中 0／待开始 11。初始 V1 范围为 35 项，0036 是本地任务看板工作流。状态由 pnpm board／pnpm board:build 维护，不要手工改这张表。
 
 范围以 [V1 基线决定](../README.md) 为准，术语以 [GLOSSARY](../GLOSSARY.md) 为准，阶段目标以 [开发计划](../DevDesk_Documentation/development/DEVELOPMENT_PLAN.md) 为准。
 
@@ -65,7 +65,7 @@
 | 0037 | [DevDesk 应用导航壳与共用 UI 基座](0037-app-navigation-ui-foundation.md) | M0 | AFK | done | 0001 |
 | 0038 | [Projects 扫描目录选择器与表单对齐](0038-projects-folder-picker.md) | M1 | AFK | done | 0003 |
 | 0039 | [Overview V2：优化为简洁实用的开发者工作台](0039-overview-v2-workbench.md) | M1 | AFK | done | 无 |
-| 0040 | [扫描体验：隐藏 Git 控制台并优化目录过滤与上限提示](0040-scan-ux-console-and-filters.md) | M1 | AFK | in_progress | 无 |
+| 0040 | [扫描体验：隐藏 Git 控制台并优化目录过滤与上限提示](0040-scan-ux-console-and-filters.md) | M1 | AFK | done | 无 |
 
 ## 不在工单中
 
