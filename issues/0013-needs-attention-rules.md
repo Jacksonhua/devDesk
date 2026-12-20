@@ -23,7 +23,7 @@ Dashboard 上一个被动的 Needs Attention 列表，精确实现两类可证�
 - [x] 逾期判定纯用本机日历日期，不用 UTC 时间戳换算；测试今天边界、跨日、时区变化、删除／恢复、取消／完成与清空日期。
 - [x] 每项呈现来源／涉及 Project 或 Task、可理解原因及时间；同一事实不重复刷多条，原始来源可追溯。
 - [x] 此工单不做 AI 推断、PR 优先级评分、待处理积压预测、临近截止提醒、任意逾期通知、系统通知或后台推送。
-- [ ] 预留通用接入点让后续 Agent／GitHub Source 自动遵守同一规则；不写 Provider 特判。
+- [x] 预留通用接入点让后续 Agent／GitHub Source 自动遵守同一规则；不写 Provider 特判。
 
 ## Blocked by
 
