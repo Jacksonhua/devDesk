@@ -4,8 +4,9 @@ title: "Daylight Paper：可切换的暖色浅色主题"
 milestone: M1
 type: AFK
 label: ready-for-agent
-status: open
+status: in_progress
 blocked_by: []
+started_at: 2026-12-20T15:33:53.083Z
 ---
 
 # 0042 — Daylight Paper：可切换的暖色浅色主题
