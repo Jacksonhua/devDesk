@@ -73,7 +73,7 @@ export const ATTENTION_HEALTH_STATUSES: readonly SourceHealthStatus[] = [
   'UNAVAILABLE',
 ];
 
-const HEALTH_FALLBACK_REASON: Record<(typeof ATTENTION_HEALTH_STATUSES)[number], string> = {
+const HEALTH_FALLBACK_REASON: Partial<Record<SourceHealthStatus, string>> = {
   PERMISSION_DENIED: '权限被拒绝',
   UNSUPPORTED: '来源不受支持',
   ERROR: '来源健康检查失败',
@@ -112,10 +112,7 @@ function compareText(a: string, b: string): number {
 
 function healthReason(status: SourceHealthStatus, reason: Source['health']['reason']): string {
   if (reason !== null) return reason.message;
-  return (
-    HEALTH_FALLBACK_REASON[status as keyof typeof HEALTH_FALLBACK_REASON] ??
-    '来源健康检查失败'
-  );
+  return HEALTH_FALLBACK_REASON[status] ?? '来源健康检查失败';
 }
 
 function partialSyncReason(latestSync: NonNullable<Source['latestSync']>): string {

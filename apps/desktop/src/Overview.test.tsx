@@ -9,6 +9,8 @@ import type {
   GitSnapshot,
   Project,
   ProjectPath,
+  Source,
+  SourceSyncRecord,
   Task,
 } from './api';
 import { localDateKey } from './pages/activityModel';
@@ -22,7 +24,7 @@ const MINUTE = 60_000;
 
 type OverviewReads = Pick<
   DesktopApi,
-  'listProjects' | 'listTasks' | 'listActivityEvents' | 'getGitHubConnection'
+  'listProjects' | 'listTasks' | 'listActivityEvents' | 'getGitHubConnection' | 'listSources'
 >;
 
 const disconnected: GitHubConnection = {
@@ -47,6 +49,7 @@ function makeApi(overrides: Partial<OverviewReads> = {}): DesktopApi {
     listTasks: vi.fn().mockResolvedValue([]),
     listActivityEvents: vi.fn().mockResolvedValue([]),
     getGitHubConnection: vi.fn().mockResolvedValue(disconnected),
+    listSources: vi.fn().mockResolvedValue([]),
     ...overrides,
   } as unknown as DesktopApi;
 }
@@ -140,6 +143,37 @@ function makeEvent(overrides: Partial<ActivityEvent> = {}): ActivityEvent {
     timeSource: 'user_operation',
     isBackfilled: false,
     dedupeKey: null,
+    ...overrides,
+  };
+}
+
+function makeSync(overrides: Partial<SourceSyncRecord> = {}): SourceSyncRecord {
+  return {
+    id: 'sync-1',
+    sourceId: 'git',
+    startedAt: NOW_MS - 2 * MINUTE,
+    finishedAt: NOW_MS - MINUTE,
+    result: 'PARTIAL',
+    error: null,
+    coverage: [],
+    ...overrides,
+  };
+}
+
+function makeSource(overrides: Partial<Source> = {}): Source {
+  return {
+    id: 'git',
+    sourceType: 'GIT',
+    providerKey: null,
+    displayName: 'Git',
+    enabled: true,
+    health: { status: 'AVAILABLE', reason: null, checkedAt: NOW_MS - 5 * MINUTE },
+    ttlMs: 300_000,
+    freshness: 'FRESH',
+    lastSuccessAt: NOW_MS - 5 * MINUTE,
+    latestSync: null,
+    history: [],
+    scopes: [],
     ...overrides,
   };
 }
@@ -306,26 +340,31 @@ afterEach(() => {
 });
 
 describe('Overview page — populated real-data dashboard', () => {
-  it('loads from the four typed reads, shows loading states first, then real Tasks, Projects, Activity and GitHub', async () => {
+  it('loads from the five typed reads, shows loading states first, then real Tasks, Projects, Activity, GitHub and Needs Attention', async () => {
     const api = makePopulatedApi();
     renderOverview(api);
 
     expect(screen.getByRole('heading', { level: 1, name: 'Overview' })).toBeTruthy();
     const refresh = screen.getByRole('button', { name: '刷新 Overview' }) as HTMLButtonElement;
     expect(refresh.disabled).toBe(true);
-    for (const title of [
-      '正在读取 Tasks…',
-      '正在读取 Projects…',
-      '正在读取 Activity…',
-      '正在读取 GitHub 状态…',
-    ]) {
+    for (const title of ['正在读取 Projects…', '正在读取 Activity…', '正在读取 GitHub 状态…']) {
       expect(screen.getByText(title)).toBeTruthy();
     }
+    const attentionWhileLoading = screen.getByRole('region', { name: 'Needs Attention' });
+    expect(within(attentionWhileLoading).getByText('正在读取来源状态…')).toBeTruthy();
+    expect(within(attentionWhileLoading).getByText('正在读取 Tasks…')).toBeTruthy();
+    expect(within(attentionWhileLoading).getByText('部分数据不可用')).toBeTruthy();
+    expect(within(attentionWhileLoading).queryByText('0 项')).toBeNull();
+    expect(within(attentionWhileLoading).queryByText('当前没有需要关注的事项。')).toBeNull();
+    expect(
+      within(screen.getByRole('region', { name: '今日 Task' })).getByText('正在读取 Tasks…'),
+    ).toBeTruthy();
     expect(screen.getByText('正在读取本地数据…')).toBeTruthy();
 
     await screen.findByRole('link', { name: 'Alpha' });
 
-    expect(screen.queryByText('正在读取 Tasks…')).toBeNull();
+    expect(screen.queryAllByText('正在读取 Tasks…')).toHaveLength(0);
+    expect(screen.queryByText('正在读取来源状态…')).toBeNull();
     expect(screen.queryByText('正在读取 Projects…')).toBeNull();
     expect(screen.queryByText('正在读取 Activity…')).toBeNull();
     expect(screen.queryByText('正在读取 GitHub 状态…')).toBeNull();
@@ -339,6 +378,7 @@ describe('Overview page — populated real-data dashboard', () => {
     expect(api.listTasks).toHaveBeenCalledOnce();
     expect(api.listActivityEvents).toHaveBeenCalledOnce();
     expect(api.getGitHubConnection).toHaveBeenCalledOnce();
+    expect(api.listSources).toHaveBeenCalledOnce();
 
     // --- Today Task + real six-status distribution ---
     const tasksRegion = screen.getByRole('region', { name: '今日 Task' });
@@ -454,11 +494,15 @@ describe('Overview page — populated real-data dashboard', () => {
       '/agents',
     );
 
-    // --- Needs Attention is a clearly labeled reserved container only ---
+    // --- Needs Attention is real: complete empty data shows a truthful empty state ---
     const attention = screen.getByRole('region', { name: 'Needs Attention' });
     expect(within(attention).getByRole('heading', { level: 2, name: 'Needs Attention' })).toBeTruthy();
-    expect(flat(attention)).toContain('预留位 · 尚未启用');
-    expect(flat(attention)).toContain('不计算、不显示任何待关注项目或数量');
+    expect(within(attention).getByText('ATTENTION')).toBeTruthy();
+    expect(within(attention).getByText('0 项')).toBeTruthy();
+    expect(within(attention).getByText('当前没有需要关注的事项。')).toBeTruthy();
+    expect(flat(attention)).not.toContain('预留位');
+    expect(flat(attention)).not.toContain('0013');
+    expect(flat(attention)).not.toContain('尚未启用');
     expect(within(attention).queryAllByRole('listitem')).toHaveLength(0);
     expect(within(attention).queryAllByRole('button')).toHaveLength(0);
   });
@@ -501,7 +545,9 @@ describe('Overview page — populated real-data dashboard', () => {
     expect(within(agentRegion).getByText('尚未接入 Agent 数据')).toBeTruthy();
 
     const attention = screen.getByRole('region', { name: 'Needs Attention' });
-    expect(flat(attention)).toContain('不计算、不显示任何待关注项目或数量');
+    expect(within(attention).getByText('0 项')).toBeTruthy();
+    expect(within(attention).getByText('当前没有需要关注的事项。')).toBeTruthy();
+    expect(flat(attention)).not.toContain('预留位');
     expect(within(attention).queryAllByRole('listitem')).toHaveLength(0);
   });
 
@@ -556,7 +602,9 @@ describe('Overview page — populated real-data dashboard', () => {
     expect(within(screen.getByRole('region', { name: 'GitHub' })).getByText('已连接')).toBeTruthy();
     expect(screen.getAllByText('历史回填').length).toBeGreaterThan(0);
     expect(screen.getAllByText('发生时间未知 · 仅检测到').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('预留位 · 尚未启用').length).toBe(1);
+    expect(
+      within(screen.getByRole('region', { name: 'Needs Attention' })).getByText('0 项'),
+    ).toBeTruthy();
   });
 });
 
@@ -779,5 +827,397 @@ describe('Overview page — errors, retry, freshness', () => {
         name: '已确认发生时间的最近活动',
       }),
     ).toBeTruthy();
+  });
+});
+
+describe('Overview page — Needs Attention rules', () => {
+  const HEALTH_AT = NOW_MS - 20 * MINUTE;
+  const PARTIAL_AT = NOW_MS - 10 * MINUTE;
+  const STALE_AT = NOW_MS - 2 * HOUR;
+  const OVERDUE_DUE = '2026-12-18';
+
+  function attentionSources(): Source[] {
+    return [
+      makeSource({
+        id: 'git-error',
+        sourceType: 'GIT',
+        displayName: 'Work Git',
+        health: {
+          status: 'ERROR',
+          reason: { code: 'git-failed', message: '凭据已失效' },
+          checkedAt: HEALTH_AT,
+        },
+      }),
+      makeSource({
+        id: 'agent-partial',
+        sourceType: 'AGENT',
+        providerKey: 'codex',
+        displayName: 'Agent Sync',
+        health: { status: 'AVAILABLE', reason: null, checkedAt: NOW_MS - 4 * MINUTE },
+        latestSync: makeSync({
+          id: 'sync-agent',
+          sourceId: 'agent-partial',
+          finishedAt: PARTIAL_AT,
+          coverage: [
+            { scopeKey: 'a', scopeLabel: 'Alpha', refreshed: true, confirmedAt: PARTIAL_AT, reason: null },
+            {
+              scopeKey: 'b',
+              scopeLabel: 'Beta',
+              refreshed: false,
+              confirmedAt: null,
+              reason: { code: 'scope-missing', message: '仓库未访问' },
+            },
+          ],
+        }),
+      }),
+      makeSource({
+        id: 'github-stale',
+        sourceType: 'GITHUB',
+        displayName: 'GitHub Sync',
+        freshness: 'STALE',
+        lastSuccessAt: STALE_AT,
+      }),
+      // None of these may produce an item.
+      makeSource({ id: 'healthy-scanner', sourceType: 'PROJECT_SCANNER', displayName: 'Healthy Scanner' }),
+      makeSource({
+        id: 'unknown-source',
+        sourceType: 'AGENT',
+        displayName: 'Unknown Agent',
+        health: { status: 'UNKNOWN', reason: null, checkedAt: null },
+        freshness: 'UNVERIFIED',
+      }),
+      makeSource({
+        id: 'failed-once',
+        sourceType: 'GITHUB',
+        displayName: 'Failed Once',
+        latestSync: makeSync({
+          result: 'FAILED',
+          error: { code: 'rate-limit', message: '限流' },
+        }),
+      }),
+      makeSource({
+        id: 'disabled-bad',
+        sourceType: 'GIT',
+        displayName: 'Disabled Bad',
+        enabled: false,
+        health: {
+          status: 'PERMISSION_DENIED',
+          reason: { code: 'disabled-code', message: '停用来源的权限原因' },
+          checkedAt: HEALTH_AT,
+        },
+        latestSync: makeSync({ result: 'PARTIAL' }),
+        freshness: 'STALE',
+      }),
+    ];
+  }
+
+  function attentionTasks(): Task[] {
+    return [
+      makeTask({
+        id: 'overdue-main',
+        title: 'Fix overdue docs',
+        status: 'IN_PROGRESS',
+        priority: 'HIGH',
+        dueDate: '2026-12-18',
+        projectId: 'p1',
+        createdAt: NOW_MS - 10 * HOUR,
+      }),
+      makeTask({
+        id: 'overdue-orphan',
+        title: 'Orphan overdue',
+        status: 'BACKLOG',
+        priority: 'LOW',
+        dueDate: '2026-12-17',
+        projectId: 'p-missing',
+        createdAt: NOW_MS - 11 * HOUR,
+      }),
+      // None of these may produce an item.
+      makeTask({ id: 'due-today', title: 'Due today task', dueDate: TODAY_KEY }),
+      makeTask({ id: 'due-future', title: 'Future task', dueDate: '2026-12-20' }),
+      makeTask({
+        id: 'overdue-done',
+        title: 'Done overdue',
+        status: 'DONE',
+        dueDate: '2026-12-18',
+        completedAt: NOW_MS - HOUR,
+      }),
+      makeTask({ id: 'overdue-cancelled', title: 'Cancelled overdue', status: 'CANCELLED', dueDate: '2026-12-18' }),
+      makeTask({ id: 'overdue-deleted', title: 'Deleted overdue', dueDate: '2026-12-18', deletedAt: NOW_MS - HOUR }),
+      makeTask({ id: 'no-due', title: 'No due task', dueDate: null }),
+    ];
+  }
+
+  it('renders real enabled Source problems and overdue Tasks with traceable facts, excluding everything else', async () => {
+    const api = makeApi({
+      listSources: vi.fn().mockResolvedValue(attentionSources()),
+      listTasks: vi.fn().mockResolvedValue(attentionTasks()),
+      listProjects: vi.fn().mockResolvedValue(populatedProjects()),
+    });
+    renderOverview(api);
+
+    const attention = screen.getByRole('region', { name: 'Needs Attention' });
+    const sourceList = await within(attention).findByRole('list', { name: '需要关注的来源' });
+    const sourceItems = within(sourceList).getAllByRole('listitem');
+    expect(sourceItems.map((item) => item.getAttribute('data-source-id'))).toEqual([
+      'git-error',
+      'agent-partial',
+      'github-stale',
+    ]);
+    for (const item of sourceItems) {
+      expect(item.getAttribute('data-entity')).toBe('source');
+    }
+    expect(sourceItems[0].getAttribute('data-condition')).toBe('health');
+    const healthText = flat(sourceItems[0]);
+    expect(healthText).toContain('来源异常');
+    expect(healthText).toContain('ERROR');
+    expect(healthText).toContain('错误');
+    expect(healthText).toContain('Work Git');
+    expect(healthText).toContain('GIT');
+    expect(healthText).toContain('git-error');
+    expect(healthText).toContain('git-failed');
+    expect(healthText).toContain('凭据已失效');
+    expect(healthText).toContain('健康检查于');
+    expect(healthText).toContain(localTimestamp(HEALTH_AT));
+    expect(sourceItems[0].querySelector(`time[datetime="${isoDateTime(HEALTH_AT)}"]`)).toBeTruthy();
+
+    expect(sourceItems[1].getAttribute('data-condition')).toBe('partial-sync');
+    const partialText = flat(sourceItems[1]);
+    expect(partialText).toContain('同步部分完成');
+    expect(partialText).toContain('Agent Sync');
+    expect(partialText).toContain('AGENT');
+    expect(partialText).toContain('agent-partial');
+    expect(partialText).toContain('1 个范围未覆盖');
+    expect(partialText).toContain('仓库未访问');
+    expect(partialText).toContain('scope-missing');
+    expect(partialText).toContain('同步结束于');
+    expect(sourceItems[1].querySelector(`time[datetime="${isoDateTime(PARTIAL_AT)}"]`)).toBeTruthy();
+
+    expect(sourceItems[2].getAttribute('data-condition')).toBe('stale');
+    const staleText = flat(sourceItems[2]);
+    expect(staleText).toContain('数据已过期');
+    expect(staleText).toContain('GitHub Sync');
+    expect(staleText).toContain('GITHUB');
+    expect(staleText).toContain('github-stale');
+    expect(staleText).toContain('数据已过期（STALE）：最近成功确认已超过内部 TTL。');
+    expect(staleText).toContain('最近成功确认于');
+    expect(sourceItems[2].querySelector(`time[datetime="${isoDateTime(STALE_AT)}"]`)).toBeTruthy();
+
+    const taskList = within(attention).getByRole('list', { name: '需要关注的 Task' });
+    const taskItems = within(taskList).getAllByRole('listitem');
+    expect(taskItems.map((item) => item.getAttribute('data-task-id'))).toEqual([
+      'overdue-orphan',
+      'overdue-main',
+    ]);
+    expect(taskItems[0].getAttribute('data-entity')).toBe('task');
+    expect(taskItems[0].getAttribute('data-condition')).toBe('overdue');
+    const orphanText = flat(taskItems[0]);
+    expect(orphanText).toContain('Orphan overdue');
+    expect(orphanText).toContain('BACKLOG');
+    expect(orphanText).toContain('待整理');
+    expect(orphanText).toContain('LOW');
+    expect(orphanText).toContain('未知 Project');
+    expect(orphanText).toContain('p-missing');
+    expect(orphanText).toContain('2026-12-17');
+    expect(orphanText).toContain('已逾期：本机今天 2026-12-19，截止日期 2026-12-17（早于今天）。');
+    expect(taskItems[0].querySelector('time[datetime="2026-12-17"]')).toBeTruthy();
+
+    const mainText = flat(taskItems[1]);
+    expect(mainText).toContain('Fix overdue docs');
+    expect(mainText).toContain('IN_PROGRESS');
+    expect(mainText).toContain('进行中');
+    expect(mainText).toContain('HIGH');
+    expect(mainText).toContain('Alpha');
+    expect(mainText).toContain('2026-12-18');
+    expect(mainText).toContain('已逾期：本机今天 2026-12-19，截止日期 2026-12-18（早于今天）。');
+    expect(within(taskItems[1]).getByRole('link', { name: 'Fix overdue docs' }).getAttribute('href')).toBe(
+      '/tasks',
+    );
+    expect(within(taskItems[1]).getByRole('link', { name: 'Alpha' }).getAttribute('href')).toBe(
+      '/projects/p1',
+    );
+    expect(taskItems[1].querySelector('time[datetime="2026-12-18"]')).toBeTruthy();
+
+    expect(within(attention).getByText('5 项')).toBeTruthy();
+    expect(within(attention).queryByText('当前没有需要关注的事项。')).toBeNull();
+    const attentionText = flat(attention);
+    for (const hidden of [
+      'Healthy Scanner',
+      'Unknown Agent',
+      'Failed Once',
+      'Disabled Bad',
+      'Due today task',
+      'Future task',
+      'Done overdue',
+      'Cancelled overdue',
+      'Deleted overdue',
+      'No due task',
+    ]) {
+      expect(attentionText).not.toContain(hidden);
+    }
+    for (const hiddenId of [
+      'healthy-scanner',
+      'unknown-source',
+      'failed-once',
+      'disabled-bad',
+      'due-today',
+      'due-future',
+      'overdue-done',
+      'overdue-cancelled',
+      'overdue-deleted',
+      'no-due',
+    ]) {
+      expect(
+        attention.querySelector(`[data-source-id="${hiddenId}"], [data-task-id="${hiddenId}"]`),
+      ).toBeNull();
+    }
+  });
+
+  it('shows an honest no-confirmation-time note for stale data without lastSuccessAt', async () => {
+    const api = makeApi({
+      listSources: vi.fn().mockResolvedValue([
+        makeSource({
+          id: 'stale-unknown',
+          sourceType: 'AGENT',
+          displayName: 'Offline Cache',
+          freshness: 'STALE',
+          lastSuccessAt: null,
+          health: { status: 'UNKNOWN', reason: null, checkedAt: null },
+        }),
+      ]),
+    });
+    renderOverview(api);
+
+    const attention = screen.getByRole('region', { name: 'Needs Attention' });
+    const sourceList = await within(attention).findByRole('list', { name: '需要关注的来源' });
+    const item = within(sourceList).getByRole('listitem');
+    expect(item.getAttribute('data-condition')).toBe('stale');
+    const text = flat(item);
+    expect(text).toContain('Offline Cache');
+    expect(text).toContain('UNKNOWN');
+    expect(text).toContain('尚无成功确认时间');
+    expect(text).toContain('最近成功确认已超过内部 TTL');
+    expect(item.querySelector('time')).toBeNull();
+    expect(within(attention).getByText('1 项')).toBeTruthy();
+  });
+
+  it('keeps old items on a Sources refresh failure with local/top alerts, then clears after recovery', async () => {
+    const errorSource = makeSource({
+      id: 'git-error',
+      sourceType: 'GIT',
+      displayName: 'Work Git',
+      health: {
+        status: 'ERROR',
+        reason: { code: 'git-failed', message: '凭据已失效' },
+        checkedAt: HEALTH_AT,
+      },
+    });
+    const listSources = vi.fn().mockResolvedValueOnce([errorSource]);
+    const listTasks = vi
+      .fn()
+      .mockResolvedValueOnce([makeTask({ id: 't-overdue', title: 'Fix overdue docs', dueDate: OVERDUE_DUE })]);
+    renderOverview(makeApi({ listSources, listTasks }));
+
+    const attention = screen.getByRole('region', { name: 'Needs Attention' });
+    await within(attention).findByRole('list', { name: '需要关注的来源' });
+    expect(within(attention).getByText('2 项')).toBeTruthy();
+    expect(flat(attention)).toContain('Work Git');
+    expect(flat(attention)).toContain('Fix overdue docs');
+
+    // Refresh: Sources fails (old data must survive), Tasks succeeds and the overdue Task is done.
+    listSources.mockRejectedValueOnce(new Error('sources refresh failed'));
+    listTasks.mockResolvedValueOnce([
+      makeTask({
+        id: 't-overdue',
+        title: 'Fix overdue docs',
+        status: 'DONE',
+        dueDate: OVERDUE_DUE,
+        completedAt: NOW_MS - MINUTE,
+      }),
+    ]);
+    fireEvent.click(screen.getByRole('button', { name: '刷新 Overview' }));
+
+    const partialAlert = await screen.findByText(/本次刷新有 1 个来源失败/);
+    expect(partialAlert.getAttribute('role')).toBe('alert');
+    expect(flat(partialAlert)).toContain('Sources');
+    const localAlert = await within(attention).findByText(/无法读取来源状态/);
+    expect(localAlert.closest('[role="alert"]')).toBeTruthy();
+    const staleText = flat(attention);
+    expect(staleText).toContain('sources refresh failed');
+    expect(staleText).toContain('来源类待关注事项可能不完整');
+    expect(staleText).toContain('下方为上次成功读取的数据');
+    expect(staleText).toContain('Work Git');
+    expect(staleText).not.toContain('Fix overdue docs');
+    expect(within(attention).getByText('1 项')).toBeTruthy();
+    expect(within(attention).queryByText('当前没有需要关注的事项。')).toBeNull();
+
+    // Later refresh fixes the Source and no overdue Task remains: items disappear truthfully.
+    listSources.mockResolvedValueOnce([makeSource({ id: 'git-ok', displayName: 'Healthy Git' })]);
+    listTasks.mockResolvedValueOnce([]);
+    fireEvent.click(screen.getByRole('button', { name: '刷新 Overview' }));
+
+    await waitFor(() =>
+      expect(within(attention).getByText('当前没有需要关注的事项。')).toBeTruthy(),
+    );
+    expect(within(attention).getByText('0 项')).toBeTruthy();
+    expect(flat(attention)).not.toContain('Work Git');
+    expect(within(attention).queryByText(/无法读取来源状态/)).toBeNull();
+    expect(screen.queryByText(/本次刷新有/)).toBeNull();
+    expect(within(attention).queryAllByRole('listitem')).toHaveLength(0);
+  });
+
+  it('never shows a false all-clear when Sources fail initially, and still shows overdue Tasks', async () => {
+    const api = makeApi({
+      listSources: vi.fn().mockRejectedValue(new Error('sources read failed')),
+      listTasks: vi
+        .fn()
+        .mockResolvedValue([
+          makeTask({ id: 't-overdue', title: 'Fix overdue docs', dueDate: OVERDUE_DUE, projectId: 'p1' }),
+        ]),
+      listProjects: vi.fn().mockResolvedValue([makeProject({ id: 'p1', name: 'Alpha' })]),
+    });
+    renderOverview(api);
+
+    const attention = screen.getByRole('region', { name: 'Needs Attention' });
+    const alert = await within(attention).findByText(/无法读取来源状态/);
+    expect(alert.closest('[role="alert"]')).toBeTruthy();
+    const text = flat(attention);
+    expect(text).toContain('sources read failed');
+    expect(text).toContain('来源类待关注事项可能不完整');
+    expect(within(attention).getByText('部分数据不可用')).toBeTruthy();
+    expect(within(attention).queryByText('0 项')).toBeNull();
+    expect(within(attention).queryByText('当前没有需要关注的事项。')).toBeNull();
+    expect(attention.querySelector('[data-entity="source"]')).toBeNull();
+
+    const taskList = await within(attention).findByRole('list', { name: '需要关注的 Task' });
+    expect(flat(taskList)).toContain('Fix overdue docs');
+    expect(flat(taskList)).toContain('Alpha');
+  });
+
+  it('shows loaded Source items and an error without an empty state when Tasks fail initially', async () => {
+    const api = makeApi({
+      listTasks: vi.fn().mockRejectedValue(new Error('tasks read failed')),
+      listSources: vi.fn().mockResolvedValue([
+        makeSource({
+          id: 'git-error',
+          sourceType: 'GIT',
+          displayName: 'Work Git',
+          health: { status: 'ERROR', reason: null, checkedAt: HEALTH_AT },
+        }),
+      ]),
+    });
+    renderOverview(api);
+
+    const attention = screen.getByRole('region', { name: 'Needs Attention' });
+    const sourceList = await within(attention).findByRole('list', { name: '需要关注的来源' });
+    expect(flat(sourceList)).toContain('Work Git');
+    expect(flat(sourceList)).toContain('来源健康检查失败');
+    const alert = await within(attention).findByText(/无法读取 Tasks/);
+    expect(alert.closest('[role="alert"]')).toBeTruthy();
+    const text = flat(attention);
+    expect(text).toContain('tasks read failed');
+    expect(text).toContain('逾期 Task 可能不完整');
+    expect(within(attention).getByText('部分数据不可用')).toBeTruthy();
+    expect(within(attention).queryByText('0 项')).toBeNull();
+    expect(within(attention).queryByText('当前没有需要关注的事项。')).toBeNull();
   });
 });
