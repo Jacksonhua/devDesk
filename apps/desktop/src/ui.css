@@ -6,12 +6,12 @@
 
 .ui-badge { display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px; border-radius: 99px; background: var(--surface-2); color: var(--ink-muted); font-family: var(--mono); font-size: 10px; letter-spacing: .05em; white-space: nowrap; }
 .ui-badge i { width: 6px; height: 6px; border-radius: 50%; display: inline-block; background: var(--ink-subtle); }
-.ui-badge-success { color: #9ce0a6; }
-.ui-badge-success i { background: var(--success); }
-.ui-badge-attention { color: #e6b889; }
-.ui-badge-attention i { background: #d5a36f; }
-.ui-badge-info { color: #b5bbff; }
-.ui-badge-info i { background: var(--primary-hover); }
+.ui-badge-success { color: var(--ds-sage); }
+.ui-badge-success i { background: var(--ds-sage); }
+.ui-badge-attention { color: var(--ds-amber); }
+.ui-badge-attention i { background: var(--ds-amber); }
+.ui-badge-info { color: var(--ds-accent); }
+.ui-badge-info i { background: var(--ds-accent); }
 
 .ui-state-panel { display: flex; align-items: flex-start; gap: 13px; max-width: 880px; border: 1px solid var(--hairline); border-radius: 12px; background: var(--surface-1); padding: 22px 23px; }
 .ui-state-icon { display: grid; width: 30px; height: 30px; flex: none; place-items: center; border-radius: 8px; border: 1px solid var(--hairline); background: var(--surface-2); color: var(--ink-subtle); }
@@ -21,11 +21,11 @@
 .ui-state-loading .ui-state-icon svg { animation: devdesk-spin 1.1s linear infinite; }
 .ui-state-unavailable { border-style: dashed; }
 .ui-state-unavailable .ui-state-icon { color: var(--ink-subtle); }
-.ui-state-error { border-color: #5a302d; background: #171011; }
-.ui-state-error .ui-state-icon { border-color: #5a302d; background: #241414; color: #f1b1aa; }
-.ui-state-error h2 { color: #f1b1aa; }
-.ui-state-permission-denied { border-color: #4c3d27; }
-.ui-state-permission-denied .ui-state-icon { border-color: #4c3d27; background: #201809; color: #e6b889; }
+.ui-state-error { border-color: var(--ds-red); background: rgba(217, 139, 133, .05); }
+.ui-state-error .ui-state-icon { border-color: var(--ds-red); background: rgba(217, 139, 133, .08); color: var(--ds-red); }
+.ui-state-error h2 { color: var(--ds-red); }
+.ui-state-permission-denied { border-color: var(--ds-amber); }
+.ui-state-permission-denied .ui-state-icon { border-color: var(--ds-amber); background: rgba(215, 179, 132, .08); color: var(--ds-amber); }
 .ui-state-empty .ui-state-icon { color: var(--ink-subtle); }
 .ui-state-action { display: flex; align-items: center; flex-wrap: wrap; gap: 13px; margin-top: 16px; }
 .ui-state-action .quiet-button, .ui-state-action .primary-button { margin-top: 0; }

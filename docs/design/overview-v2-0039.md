@@ -1,5 +1,7 @@
 # Overview V2：简洁、项目优先的个人开发者工作台（0039）
 
+> 0041 已按 [Graphite Ledger](overview-graphite-ledger-0041.md) 重新设计 Overview 的展示层；数据资格、排序、刷新/失败与去重语义继续沿用本文和 0012。
+
 - 日期：2026-12-20
 - 范围：仅 `apps/desktop/src/pages/OverviewPage.tsx`、`overviewModel.ts`、`styles.css` 的 Overview 区域及其测试/文档；未修改数据库、Migration、Rust、API/IPC、采集逻辑、其他页面或导航。
 - 数据源：继续只调用既有五条只读 IPC —— `listProjects`、`listTasks`、`listActivityEvents`、`getGitHubConnection`、`listSources`；不新增请求，不做写入。
