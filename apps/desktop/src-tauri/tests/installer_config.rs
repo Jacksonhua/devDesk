@@ -69,6 +69,23 @@ fn installer_never_offers_a_silent_data_delete_option_or_downgrade() {
 }
 
 #[test]
+fn main_window_disables_tauri_native_drag_drop_for_frontend_html5_drag() {
+    let config = config();
+    let windows = config["app"]["windows"]
+        .as_array()
+        .expect("app.windows must be an array");
+    assert_eq!(
+        windows.len(),
+        1,
+        "only the main application window is configured"
+    );
+    assert_eq!(windows[0]["label"], "main");
+    // Tauri replaces WebView2's drag/drop handler by default on Windows. HTML5 drag events
+    // (used by the Tasks board) only reach the frontend after this native handler is disabled.
+    assert_eq!(windows[0]["dragDropEnabled"], false);
+}
+
+#[test]
 fn app_versions_are_in_sync_and_no_update_cloud_or_analytics_plugin_was_added() {
     let config = config();
     let version = config["version"].as_str().expect("version is a string");
