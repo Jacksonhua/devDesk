@@ -1,4 +1,4 @@
-import type { Task, TaskPriority } from '../api';
+import type { Task, TaskPriority, TaskStatus } from '../api';
 
 export type TaskSortKey = 'default' | 'dueDate' | 'createdAt';
 
@@ -15,6 +15,34 @@ export interface TaskCountSummary {
   unfinished: number;
   completed: number;
   cancelled: number;
+}
+
+export interface TaskColumnSpan {
+  status: TaskStatus;
+  left: number;
+  right: number;
+}
+
+/**
+ * Resolve a board-level drag event to a status column by pointer X. A column under the
+ * pointer wins; in a gap or blank board area the horizontally nearest column wins (ties
+ * keep the earlier board column). Returns null only when the board has no columns.
+ */
+export function resolveDropStatus(
+  columns: readonly TaskColumnSpan[],
+  pointerX: number,
+): TaskStatus | null {
+  let nearest: TaskStatus | null = null;
+  let nearestDistance = Number.POSITIVE_INFINITY;
+  for (const column of columns) {
+    if (pointerX >= column.left && pointerX <= column.right) return column.status;
+    const distance = Math.abs(pointerX - (column.left + column.right) / 2);
+    if (distance < nearestDistance) {
+      nearestDistance = distance;
+      nearest = column.status;
+    }
+  }
+  return nearest;
 }
 
 /** Mirrors the server's documented weights; `null` (unset) is rank 0, below LOW. */

@@ -41,6 +41,7 @@ import { localDateKey } from './activityModel';
 import { isoDateTime, localTimestamp } from './projectFormat';
 import {
   filterTasks,
+  resolveDropStatus,
   sortTasks as sortTaskList,
   taskCounts,
   type TaskSortKey,
@@ -375,6 +376,7 @@ function TaskCard({
         type="button"
         className="task-card-open"
         aria-label={`打开 Task 详情：${task.title}`}
+        title="打开任务详情；拖到其他列可修改状态"
         disabled={controlsDisabled}
         draggable={canDrag}
         onClick={onOpen}
@@ -843,33 +845,57 @@ export default function TasksPage({ api = tauriApi }: { api?: DesktopApi }) {
     clearDragState();
   }
 
-  function handleColumnDragOver(event: DragEvent<HTMLElement>, status: TaskStatus) {
+  function dropStatusFor(event: DragEvent<HTMLDivElement>): TaskStatus | null {
+    const target = event.target instanceof Element ? event.target : null;
+    const column = target?.closest<HTMLElement>('.task-column[data-status]');
+    const targetStatus = column?.dataset.status;
+    if (
+      targetStatus !== undefined &&
+      (TASK_STATUSES as string[]).includes(targetStatus)
+    ) {
+      return targetStatus as TaskStatus;
+    }
+    const spans = Array.from(
+      event.currentTarget.querySelectorAll<HTMLElement>('.task-column[data-status]'),
+    ).flatMap((item) => {
+      const status = item.dataset.status as TaskStatus | undefined;
+      if (status === undefined || !(TASK_STATUSES as string[]).includes(status)) return [];
+      const rect = item.getBoundingClientRect();
+      return [{ status, left: rect.left, right: rect.right }];
+    });
+    return resolveDropStatus(spans, event.clientX);
+  }
+
+  function handleBoardDragOver(event: DragEvent<HTMLDivElement>) {
     const taskId = draggingTaskRef.current;
     if (taskId === null || busyTaskId !== null || lifecycleBusy || formPending) return;
     const task = tasks?.find((item) => item.id === taskId);
-    if (!task || task.status === status) return;
+    if (!task) return;
+    // Include gaps, blank board space and the full-height empty columns: the drop target
+    // follows the pointer's X position across the whole board, not just short column boxes.
+    const status = dropStatusFor(event);
+    if (status === null) return;
+    if (task.status === status) {
+      if (dragOverStatus !== null) setDragOverStatus(null);
+      return;
+    }
     event.preventDefault();
     if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
     if (dragOverStatus !== status) setDragOverStatus(status);
   }
 
-  function handleColumnDragLeave(event: DragEvent<HTMLElement>, status: TaskStatus) {
-    const related = event.relatedTarget as Node | null;
-    if (related !== null && event.currentTarget.contains(related)) return;
-    if (dragOverStatus === status) setDragOverStatus(null);
-  }
-
-  function handleColumnDrop(event: DragEvent<HTMLElement>, status: TaskStatus) {
-    event.preventDefault();
+  function handleBoardDrop(event: DragEvent<HTMLDivElement>) {
     const transferId =
       typeof event.dataTransfer?.getData === 'function'
         ? event.dataTransfer.getData('text/plain')
         : '';
     const taskId = draggingTaskRef.current ?? (transferId || null);
+    const status = dropStatusFor(event);
     clearDragState();
-    if (taskId === null) return;
+    if (taskId === null || status === null) return;
     const task = tasks?.find((item) => item.id === taskId);
     if (!task || task.status === status) return;
+    event.preventDefault();
     void moveTask(task, status);
   }
 
@@ -1098,6 +1124,8 @@ export default function TasksPage({ api = tauriApi }: { api?: DesktopApi }) {
               role="region"
               aria-label="Task 看板"
               aria-busy={busyTaskId !== null || formPending || lifecycleBusy}
+              onDragOver={handleBoardDragOver}
+              onDrop={handleBoardDrop}
             >
               {TASK_STATUSES.map((status) => {
                 const columnTasks = visibleTasks.filter((task) => task.status === status);
@@ -1109,9 +1137,6 @@ export default function TasksPage({ api = tauriApi }: { api?: DesktopApi }) {
                     className={`task-column${collapsed ? ' is-collapsed' : ''}${dragOverStatus === status ? ' is-drop-target' : ''}`}
                     data-status={status}
                     aria-labelledby={`task-column-${status}`}
-                    onDragOver={(event) => handleColumnDragOver(event, status)}
-                    onDragLeave={(event) => handleColumnDragLeave(event, status)}
-                    onDrop={(event) => handleColumnDrop(event, status)}
                   >
                     <header className="task-column-head">
                       <h2

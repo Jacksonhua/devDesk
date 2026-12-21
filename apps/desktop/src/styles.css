@@ -1391,10 +1391,12 @@ textarea:focus { border-color: var(--primary); }
 
 .task-board {
   display: flex;
-  align-items: flex-start;
+  align-items: stretch;
   gap: 16px;
   width: max-content;
   min-width: 100%;
+  /* Keep the drop targets tall even when every column except one is empty. */
+  min-height: clamp(280px, calc(100vh - 292px), 760px);
 }
 
 .task-column {
@@ -1405,6 +1407,7 @@ textarea:focus { border-color: var(--primary); }
   width: 260px;
   min-width: 260px;
   max-width: 260px;
+  align-self: stretch;
   border: 1px solid var(--ds-border-soft);
   border-radius: 12px;
   background: var(--ds-surface-inset);
@@ -1412,6 +1415,7 @@ textarea:focus { border-color: var(--primary); }
 }
 
 .task-column.is-collapsed {
+  align-self: flex-start;
   padding-bottom: 8px;
 }
 
@@ -2213,8 +2217,9 @@ textarea:focus { border-color: var(--primary); }
   padding: 0;
   color: transparent;
   font: inherit;
-  cursor: pointer;
+  cursor: grab;
 }
+.task-card-open:active { cursor: grabbing; }
 .task-card-open:disabled { cursor: default; }
 .task-empty-note {
   margin: 0 0 14px;
