@@ -1,0 +1,687 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DevDesk · Tasks 页面视觉重构概念板</title>
+  <link rel="stylesheet" href="../../../apps/desktop/src/design-tokens.css">
+  <link rel="stylesheet" href="projects-card-redesign.css">
+  <link rel="stylesheet" href="tasks-redesign.css">
+  <style>
+    * { box-sizing: border-box; }
+
+    html { background: var(--ds-bg-sidebar); }
+
+    body {
+      min-width: 1180px;
+      margin: 0;
+      background: var(--ds-bg-sidebar);
+      color: var(--ds-text);
+      font-family: var(--ds-font-sans);
+      font-size: 14px;
+      line-height: 1.5;
+    }
+
+    .board {
+      width: 1600px;
+      max-width: 100%;
+      margin: 0 auto;
+      padding: 48px 80px 58px;
+    }
+
+    .board-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 48px;
+      padding-bottom: 34px;
+      border-bottom: 1px solid var(--ds-border);
+    }
+
+    .board-kicker {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      margin: 0;
+      color: var(--ds-accent);
+      font-family: var(--ds-font-mono);
+      font-size: 11px;
+      font-weight: 500;
+      letter-spacing: .055em;
+    }
+
+    .board-kicker i {
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      border-radius: 2px;
+      background: var(--ds-accent);
+    }
+
+    .board-head h1 {
+      margin: 16px 0 0;
+      font-family: var(--ds-font-display);
+      font-size: 52px;
+      font-weight: 600;
+      line-height: 1.12;
+      letter-spacing: -.036em;
+    }
+
+    .board-lede {
+      max-width: 760px;
+      margin: 14px 0 0;
+      color: var(--ds-text-muted);
+      font-size: 15px;
+      line-height: 1.7;
+    }
+
+    .board-meta {
+      display: flex;
+      flex: none;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 14px;
+      padding-top: 4px;
+    }
+
+    .board-brand {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      color: var(--ds-text-secondary);
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    .board-brand .brand-mark {
+      width: 24px;
+      height: 24px;
+      border-radius: 6px;
+      font-size: 12px;
+    }
+
+    .board-meta-note {
+      color: var(--ds-text-faint);
+      font-family: var(--ds-font-mono);
+      font-size: 11px;
+      line-height: 1.6;
+      text-align: right;
+    }
+
+    .board-section {
+      margin-top: 38px;
+    }
+
+    .board-section-label {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 24px;
+      margin-bottom: 14px;
+    }
+
+    .board-section-label h2 {
+      margin: 0;
+      font-family: var(--ds-font-display);
+      font-size: 18px;
+      font-weight: 600;
+      line-height: 1.4;
+      letter-spacing: -.01em;
+    }
+
+    .board-section-label h2 span {
+      margin-right: 10px;
+      color: var(--ds-accent);
+      font-family: var(--ds-font-mono);
+      font-size: 11px;
+      font-weight: 500;
+      letter-spacing: .04em;
+      vertical-align: 2px;
+    }
+
+    .board-section-label p {
+      margin: 0;
+      color: var(--ds-text-faint);
+      font-family: var(--ds-font-mono);
+      font-size: 11px;
+      line-height: 1.5;
+      text-align: right;
+    }
+
+    .shot-frame {
+      overflow: hidden;
+      border: 1px solid var(--ds-border-strong);
+      border-radius: 12px;
+      background: var(--ds-bg-canvas);
+    }
+
+    .shot-frame img {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+
+    .wide-shot {
+      width: 1440px;
+      max-width: 100%;
+    }
+
+    .notes-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 30px;
+      margin-top: 20px;
+    }
+
+    .board-note {
+      border-top: 1px solid var(--ds-border);
+      padding-top: 11px;
+    }
+
+    .board-note h3 {
+      margin: 0 0 5px;
+      color: var(--ds-text-secondary);
+      font-size: 13px;
+      font-weight: 600;
+      line-height: 1.5;
+    }
+
+    .board-note p {
+      margin: 0;
+      color: var(--ds-text-muted);
+      font-size: 12.5px;
+      line-height: 1.65;
+    }
+
+    /* Card anatomy */
+    .anatomy-grid {
+      display: grid;
+      grid-template-columns: 540px minmax(0, 1fr);
+      gap: 44px;
+      align-items: start;
+    }
+
+    .anatomy-stage {
+      border: 1px solid var(--ds-border);
+      border-radius: 14px;
+      background: var(--ds-bg-canvas);
+      padding: 20px 22px 18px;
+    }
+
+    .stage-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 16px;
+      color: var(--ds-text-faint);
+      font-family: var(--ds-font-mono);
+      font-size: 10px;
+      letter-spacing: .02em;
+    }
+
+    .stage-top strong {
+      color: var(--ds-text-muted);
+      font-family: var(--ds-font-sans);
+      font-size: 12px;
+      font-weight: 500;
+      letter-spacing: 0;
+    }
+
+    .board-card-sample {
+      width: 260px;
+      margin: 0 auto;
+      border: 1px solid var(--ds-border-soft);
+      border-radius: 12px;
+      background: var(--ds-surface-inset);
+      padding: 9px;
+    }
+
+    .board-card-sample .task-card {
+      cursor: default;
+    }
+
+    .board-card-sample .task-card:hover {
+      background: var(--ds-surface);
+    }
+
+    .anatomy-scale {
+      margin: 16px 0 0;
+      color: var(--ds-text-faint);
+      font-family: var(--ds-font-mono);
+      font-size: 10.5px;
+      line-height: 1.5;
+      text-align: center;
+    }
+
+    .anatomy-points {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 19px 30px;
+    }
+
+    .anatomy-point {
+      border-top: 1px solid var(--ds-border);
+      padding-top: 10px;
+    }
+
+    .anatomy-point .point-index {
+      display: inline-block;
+      margin-bottom: 5px;
+      color: var(--ds-accent);
+      font-family: var(--ds-font-mono);
+      font-size: 10px;
+      line-height: 1.4;
+    }
+
+    .anatomy-point h3 {
+      margin: 0 0 4px;
+      color: var(--ds-text-secondary);
+      font-size: 13px;
+      font-weight: 600;
+      line-height: 1.5;
+    }
+
+    .anatomy-point p {
+      margin: 0;
+      color: var(--ds-text-muted);
+      font-size: 12px;
+      line-height: 1.65;
+    }
+
+    /* Interaction detail images */
+    .interaction-grid {
+      display: grid;
+      grid-template-columns: 400px minmax(0, 1fr);
+      gap: 36px;
+      align-items: start;
+    }
+
+    .option-panel {
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+      min-width: 0;
+    }
+
+    .option-figures {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 30px;
+      align-items: start;
+    }
+
+    .option-figures .detail-shot .shot {
+      align-self: center;
+    }
+
+    .interaction-specs {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 24px;
+      border-top: 1px solid var(--ds-border);
+      padding-top: 14px;
+    }
+
+    .interaction-spec h3 {
+      margin: 0 0 5px;
+      color: var(--ds-text-secondary);
+      font-size: 13px;
+      font-weight: 600;
+      line-height: 1.5;
+    }
+
+    .interaction-spec p {
+      margin: 0;
+      color: var(--ds-text-muted);
+      font-size: 12px;
+      line-height: 1.65;
+    }
+
+    .detail-shot {
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
+      min-width: 0;
+      margin: 0;
+    }
+
+    .detail-shot .shot {
+      align-self: flex-start;
+      max-width: 100%;
+      overflow: hidden;
+      border: 1px solid var(--ds-border-strong);
+      border-radius: 10px;
+      background: var(--ds-bg-canvas);
+    }
+
+    .detail-shot .shot img {
+      display: block;
+      max-width: 100%;
+      height: auto;
+    }
+
+    .detail-shot.drawer .shot {
+      align-self: center;
+      width: 380px;
+    }
+
+    .detail-shot figcaption strong {
+      display: block;
+      margin-bottom: 4px;
+      color: var(--ds-text-secondary);
+      font-size: 13px;
+      font-weight: 600;
+      line-height: 1.5;
+    }
+
+    .detail-shot figcaption p {
+      margin: 0;
+      color: var(--ds-text-muted);
+      font-size: 12px;
+      line-height: 1.65;
+    }
+
+    .interaction-note {
+      margin: 20px 0 0;
+      border-top: 1px solid var(--ds-border);
+      padding-top: 12px;
+      color: var(--ds-text-muted);
+      font-size: 12px;
+      line-height: 1.65;
+    }
+
+    .interaction-note strong { color: var(--ds-text-secondary); font-weight: 600; }
+
+    /* Responsive frames */
+    .responsive-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 720px) minmax(0, 300px) minmax(0, 360px);
+      gap: 30px;
+      align-items: start;
+    }
+
+    .responsive-item {
+      min-width: 0;
+    }
+
+    .responsive-label {
+      display: flex;
+      align-items: baseline;
+      gap: 9px;
+      margin-bottom: 8px;
+    }
+
+    .responsive-label strong {
+      color: var(--ds-text-secondary);
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    .responsive-label span {
+      color: var(--ds-text-faint);
+      font-family: var(--ds-font-mono);
+      font-size: 11px;
+    }
+
+    .responsive-item > p {
+      margin: 10px 0 0;
+      color: var(--ds-text-muted);
+      font-size: 12px;
+      line-height: 1.65;
+    }
+
+    .collapse-shot {
+      width: 100%;
+    }
+
+    .collapse-shot img {
+      display: block;
+      width: 100%;
+      height: auto;
+      border: 1px solid var(--ds-border-strong);
+      border-radius: 10px;
+      background: var(--ds-bg-canvas);
+    }
+
+    .collapse-notes {
+      margin: 14px 0 0;
+      padding: 0 0 0 10px;
+      border-left: 2px solid var(--ds-border-strong);
+      color: var(--ds-text-muted);
+      font-size: 12px;
+      line-height: 1.65;
+    }
+
+    .board-footer {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 40px;
+      margin-top: 38px;
+      border-top: 1px solid var(--ds-border-strong);
+      padding-top: 18px;
+    }
+
+    .board-footer p {
+      max-width: 1080px;
+      margin: 0;
+      color: var(--ds-text-muted);
+      font-size: 12px;
+      line-height: 1.7;
+    }
+
+    .board-footer strong {
+      color: var(--ds-text-secondary);
+      font-weight: 600;
+    }
+
+    .board code {
+      font-family: var(--ds-font-mono);
+      font-size: .94em;
+    }
+
+    .board-footer .footer-mark {
+      flex: none;
+      color: var(--ds-text-faint);
+      font-family: var(--ds-font-mono);
+      font-size: 10.5px;
+      line-height: 1.7;
+      text-align: right;
+      white-space: nowrap;
+    }
+  </style>
+</head>
+<body>
+  <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></symbol>
+    <symbol id="i-flag" viewBox="0 0 24 24"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" x2="4" y1="22" y2="15"/></symbol>
+    <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></symbol>
+    <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></symbol>
+  </svg>
+
+  <main class="board">
+    <header class="board-head">
+      <div>
+        <p class="board-kicker"><i aria-hidden="true"></i>TASKS · 看板视觉概念</p>
+        <h1>让任务回到内容本身。</h1>
+        <p class="board-lede">全屏时六列完整展开，较窄窗口保持 260px 列宽横向滚动，不把六列压扁；标题、描述与少量必要元数据留在卡片，操作收进更多菜单，完整信息进入右侧抽屉。</p>
+      </div>
+      <div class="board-meta">
+        <div class="board-brand"><span class="brand-mark" aria-hidden="true">D</span>DevDesk</div>
+        <div class="board-meta-note">Graphite Ledger · 概念稿 01<br>2026.12 · 全屏六列 / 示意任务</div>
+      </div>
+    </header>
+
+    <section class="board-section">
+      <div class="board-section-label">
+        <h2><span>01</span>看板主视图 · 全屏</h2>
+        <p>1920×1080 全屏 / 六列完整展示 / 260px 列宽 · 16px 列距</p>
+      </div>
+      <div class="shot-frame wide-shot">
+        <img src="tasks-redesign-fullscreen.png" width="1920" height="1080" alt="1920×1080 全屏 Tasks 看板概念：六个 260px 状态列完整展示，页头、搜索筛选排序工具栏与轻量状态统计。">
+      </div>
+      <div class="notes-grid">
+        <article class="board-note">
+          <h3>页头只留一件事</h3>
+          <p>Tasks 标题、一句中文描述和唯一主按钮「新建 Task」。已删除 Task 入口与主题切换收为 34px 图标按钮，不再放长规则说明与装饰性 eyebrow。</p>
+        </article>
+        <article class="board-note">
+          <h3>工具栏是四个控件</h3>
+          <p>搜索任务、项目筛选、优先级筛选和排序菜单。搜索覆盖标题与描述，筛选和排序只作用于当前内存中的真实 Task 列表；不改 API。</p>
+        </article>
+        <article class="board-note">
+          <h3>全屏六列，窄窗口横滚</h3>
+          <p>视口 ≥1900px（如 1920×1080 全屏）时页面放宽至 1720px 上限，六列 260px、16px 间距完整展示；较窄窗口保持列宽并横向滚动，不把六列压扁。列随页面自然向下延伸；空列只留一句「暂无任务」，不用大虚线框。</p>
+          <p>状态概览按当前视图计数：全部 / 未完成 / 已完成，已取消以低权重补充；未完成不含 DONE 与 CANCELLED。</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="board-section">
+      <div class="board-section-label">
+        <h2><span>02</span>内容优先的卡片</h2>
+        <p>标题 14px / 600 · 描述最多 2 行 · 元数据压在同一行</p>
+      </div>
+      <div class="anatomy-grid">
+        <div class="anatomy-stage">
+          <div class="stage-top"><strong>卡片结构</strong><span>示意任务</span></div>
+          <div class="board-card-sample">
+            <article class="task-card">
+              <div class="task-card-top">
+                <h3 class="task-card-title">Tasks 页面视觉重构</h3>
+                <button class="task-more-button" type="button" aria-label="更多操作：Tasks 页面视觉重构" aria-haspopup="menu">
+                  <svg class="ico" aria-hidden="true"><use href="#i-more"/></svg>
+                </button>
+              </div>
+              <p class="task-card-description">统一 Graphite Ledger 风格，补齐搜索、筛选与右侧详情抽屉。</p>
+              <div class="task-card-meta">
+                <span class="task-card-project"><svg class="ico" aria-hidden="true"><use href="#i-folder"/></svg><span>devdesk</span></span>
+                <span class="task-priority is-high"><svg class="ico" aria-hidden="true"><use href="#i-flag"/></svg>高</span>
+                <span class="task-due"><svg class="ico" aria-hidden="true"><use href="#i-calendar"/></svg>12月23日</span>
+              </div>
+            </article>
+          </div>
+          <p class="anatomy-scale">260px 列内 · 卡片宽 240px · 示意任务</p>
+        </div>
+        <div class="anatomy-points">
+          <article class="anatomy-point">
+            <span class="point-index">01</span>
+            <h3>标题第一层</h3>
+            <p>任务标题 14px / 600 占满卡片主线；描述为可选 12px，最多两行。DONE、CANCELLED 只降低标题与正文权重。</p>
+          </article>
+          <article class="anatomy-point">
+            <span class="point-index">02</span>
+            <h3>元数据只占一行</h3>
+            <p>项目、优先级、截止日期在同一行按需换行。优先级与日期没有设置时直接省略，不再输出「未设置」三行；项目为空仍显示「未关联」。</p>
+          </article>
+          <article class="anatomy-point">
+            <span class="point-index">03</span>
+            <h3>状态由列表达</h3>
+            <p>卡片上不再重复 StatusBadge。列头使用圆点 + 中文名 + 真实状态码 + 数量；颜色之外始终保留文字。DONE 的完成时间放在抽屉。</p>
+          </article>
+          <article class="anatomy-point">
+            <span class="point-index">04</span>
+            <h3>操作轻量但不消失</h3>
+            <p>卡内只保留 24px 更多按钮；点击卡片其余区域打开抽屉。更多菜单包含「编辑」和「删除」；拖拽或抽屉中的状态下拉负责改状态。</p>
+          </article>
+          <article class="anatomy-point">
+            <span class="point-index">05</span>
+            <h3>安静但可辨的状态色</h3>
+            <p>进行中为 Muted Indigo，待评审为 Warm Amber，已完成为 Sage，紧急为 Red；其他状态与未设置保持中性灰。Hover 只把卡片表面提亮一点。</p>
+          </article>
+          <article class="anatomy-point">
+            <span class="point-index">06</span>
+            <h3>时间只表达真实含义</h3>
+            <p>截止日期沿用本地日历文本；逾期的「已逾期 · 日期」用 Amber 提示，不伪造时刻或提醒。搜索、筛选、排序不会写回任务。</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="board-section">
+      <div class="board-section-label">
+        <h2><span>03</span>操作不抢内容</h2>
+        <p>排序与更多菜单是浮层 · 完整任务信息进入右侧抽屉</p>
+      </div>
+      <div class="interaction-grid">
+        <figure class="detail-shot drawer">
+          <div class="shot"><img src="tasks-redesign-detail-drawer.png" width="380" height="691" alt="右侧任务详情抽屉：标题、描述、项目、状态、优先级、截止日期、创建时间，以及编辑和删除操作。"></div>
+          <figcaption>
+            <strong>右侧任务详情抽屉</strong>
+            <p>标题与完整描述先读；项目/优先级、状态/截止日期、创建时间（DONE 时追加完成时间）排成两列属性。状态是下拉，底部提供删除与编辑。</p>
+          </figcaption>
+        </figure>
+        <div class="option-panel">
+          <div class="option-figures">
+            <figure class="detail-shot">
+              <div class="shot"><img src="tasks-redesign-detail-sort.png" width="328" height="254" alt="排序菜单展开态：默认排序、截止日期优先、最近创建。"></div>
+              <figcaption>
+                <strong>排序菜单</strong>
+                <p>默认排序继续沿用原四级规则：优先级 → 截止日期 → 创建时间 → ID。新增的「截止日期优先」「最近创建」只切换当前视图顺序，不改写任务数据。</p>
+              </figcaption>
+            </figure>
+            <figure class="detail-shot">
+              <div class="shot"><img src="tasks-redesign-detail-menu.png" width="294" height="220" alt="卡片更多菜单展开态：编辑与删除。"></div>
+              <figcaption>
+                <strong>更多菜单</strong>
+                <p>常驻的状态下拉、编辑、删除三个控件收成一个省略号菜单。菜单只放「编辑 / 删除」；状态改变走拖拽或详情抽屉，沿用现有 setTaskStatus 业务。</p>
+              </figcaption>
+            </figure>
+          </div>
+          <div class="interaction-specs">
+            <article class="interaction-spec">
+              <h3>编辑在抽屉里完成</h3>
+              <p>从更多菜单或抽屉底部点「编辑」，在抽屉内切换为现有表单字段（标题、描述、项目、优先级、截止日期）；提交时仍调用现有 updateTask，等待中不关闭，失败保留草稿。</p>
+            </article>
+            <article class="interaction-spec">
+              <h3>删除仍然可恢复</h3>
+              <p>删除先经过原有确认弹窗再调用 deleteTask。删除成功后 Task 离开看板和计数，仍可在头部「已删除 Task」入口恢复；恢复后原状态、完成时间与排序位置保留。</p>
+            </article>
+            <article class="interaction-spec">
+              <h3>状态改变有键盘与触屏路径</h3>
+              <p>拖拽仅作为增强；详情抽屉中的状态下拉使用六个现有值并调用 setTaskStatus，等待时禁用交互，失败保留原列并显示可重试错误。</p>
+            </article>
+          </div>
+        </div>
+      </div>
+      <p class="interaction-note"><strong>拖拽：</strong>现有 React + WebView2 可用原生 HTML5 DnD 调用既有 <code>setTaskStatus</code>，只改变所属列、不写回列内排序；没有乐观移动，失败保留原列并显示错误。拖拽是渐进增强，键盘与触屏仍可打开抽屉选状态或使用更多菜单编辑。</p>
+    </section>
+
+    <section class="board-section">
+      <div class="board-section-label">
+        <h2><span>04</span>响应式与折叠</h2>
+        <p>全屏 ≥1900px 六列完整；1440 / 1024 / 760 保持列宽并横向滚动</p>
+      </div>
+      <div class="responsive-grid">
+        <div class="responsive-item">
+          <div class="responsive-label"><strong>中等窗口</strong><span>1024 px · 工具栏收成一行，看板横向滚动</span></div>
+          <div class="shot-frame">
+            <img src="tasks-redesign-medium.png" width="1024" height="760" alt="1024px 窗口下的 Tasks 看板：工具栏与状态概览仍可读，260px 列横向滚动。">
+          </div>
+          <p>工具栏与状态概览自然换行；列宽保持 260px，横向滚动条始终可操作。</p>
+        </div>
+        <div class="responsive-item">
+          <div class="responsive-label"><strong>窄窗口</strong><span>760 px · 顶部导航</span></div>
+          <div class="shot-frame">
+            <img src="tasks-redesign-narrow.png" width="760" height="820" alt="760px 窗口下的 Tasks 看板：顶部导航、搜索独占一行、筛选同一行，看板横向滚动。">
+          </div>
+          <p>顶部导航沿用现有 AppShell；搜索独占一行，筛选同一行，看板保持横向滚动。</p>
+        </div>
+        <div class="responsive-item">
+          <div class="responsive-label"><strong>右侧两列</strong><span>DONE 折叠 / CANCELLED 展开</span></div>
+          <div class="shot-frame collapse-shot">
+            <img src="tasks-redesign-detail-collapse.png" width="552" height="268" alt="横向滚动到右侧：DONE 列折叠后只剩标题与数量，CANCELLED 列展开并显示一张任务卡。">
+          </div>
+          <p class="collapse-notes">DONE 与 CANCELLED 的列头提供折叠／展开按钮；折叠只隐藏列内容，数量与搜索命中仍可见。列头始终保留状态圆点、中文名、真实状态码与数量。</p>
+        </div>
+      </div>
+    </section>
+
+    <footer class="board-footer">
+      <p><strong>保留不变：</strong>六状态定义与固定列顺序、自由流转、DONE 写完成时间／CANCELLED 不视为完成、原四级排序、创建与编辑表单、逻辑删除确认与恢复、Project 归属及归档／未知项目显示、所有既有确认机制与 Activity。搜索、筛选、排序基于现有 <code>listTasks</code> 内存结果，不需要新 API。<br><strong>数据说明：</strong>主视图中的 14 个任务为概念示意任务（标注“示意任务”），用于展示各状态、优先级、截止日期与抽屉；实现只读取真实 Task，不使用 Mock。本机当前真实数据为 5 个任务，全部在 BACKLOG。未完成不含 DONE 与 CANCELLED；已取消作为低权重补充计数单列。</p>
+      <p class="footer-mark">Tasks · Kanban concept 01<br>Graphite Ledger / Daylight Paper<br>同一套设计 tokens</p>
+    </footer>
+  </main>
+</body>
+</html>
