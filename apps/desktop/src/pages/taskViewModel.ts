@@ -45,31 +45,6 @@ export function resolveDropStatus(
   return nearest;
 }
 
-/**
- * Per-dragover horizontal scroll step when the pointer is within a small edge band of the
- * board's visible viewport. Faster toward the edge, zero in the middle, and no-op for a
- * viewport too narrow for two edge bands. The caller clamps scrollLeft to its valid range.
- */
-export function dragEdgeScrollStep(
-  pointerX: number,
-  viewportLeft: number,
-  viewportRight: number,
-  edge = 56,
-  maxStep = 24,
-): number {
-  const viewportWidth = viewportRight - viewportLeft;
-  if (viewportWidth <= edge * 2) return 0;
-  if (pointerX < viewportLeft + edge) {
-    const depth = Math.min(1, (viewportLeft + edge - pointerX) / edge);
-    return -Math.ceil(maxStep * depth);
-  }
-  if (pointerX > viewportRight - edge) {
-    const depth = Math.min(1, (pointerX - (viewportRight - edge)) / edge);
-    return Math.ceil(maxStep * depth);
-  }
-  return 0;
-}
-
 /** Mirrors the server's documented weights; `null` (unset) is rank 0, below LOW. */
 const PRIORITY_RANK: Record<TaskPriority, number> = {
   LOW: 1,

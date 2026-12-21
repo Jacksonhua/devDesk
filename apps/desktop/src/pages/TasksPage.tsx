@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState, type DragEvent, type FormEvent } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type DragEvent,
+  type FormEvent,
+  type SyntheticEvent,
+} from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowUpDown,
@@ -40,7 +47,6 @@ import {
 import { localDateKey } from './activityModel';
 import { isoDateTime, localTimestamp } from './projectFormat';
 import {
-  dragEdgeScrollStep,
   filterTasks,
   resolveDropStatus,
   sortTasks as sortTaskList,
@@ -425,9 +431,7 @@ export default function TasksPage({ api = tauriApi }: { api?: DesktopApi }) {
   const draggingTaskRef = useRef<string | null>(null);
   const [draggingTaskId, setDraggingTaskId] = useState<string | null>(null);
   const [dragOverStatus, setDragOverStatus] = useState<TaskStatus | null>(null);
-  const boardScrollRef = useRef<HTMLDivElement | null>(null);
   const dragPointerXRef = useRef<number | null>(null);
-  const dragAutoScrollFrameRef = useRef<number | null>(null);
   const drawerRef = useRef<HTMLElement | null>(null);
 
   async function loadBoard() {
@@ -454,16 +458,6 @@ export default function TasksPage({ api = tauriApi }: { api?: DesktopApi }) {
     // The API object is the IPC boundary for this mount; retry is an explicit action.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [api]);
-
-  useEffect(
-    () => () => {
-      if (dragAutoScrollFrameRef.current !== null) {
-        window.cancelAnimationFrame(dragAutoScrollFrameRef.current);
-        dragAutoScrollFrameRef.current = null;
-      }
-    },
-    [],
-  );
 
   // Close the sort popover and card menu when interacting outside them.
   useEffect(() => {
@@ -832,7 +826,6 @@ export default function TasksPage({ api = tauriApi }: { api?: DesktopApi }) {
   }
 
   function clearDragState() {
-    stopDragAutoScroll();
     dragPointerXRef.current = null;
     draggingTaskRef.current = null;
     setDraggingTaskId(null);
@@ -874,25 +867,29 @@ export default function TasksPage({ api = tauriApi }: { api?: DesktopApi }) {
     clearDragState();
   }
 
-  function dropStatusFor(event: DragEvent<HTMLDivElement>): TaskStatus | null {
-    const target = event.target instanceof Element ? event.target : null;
-    const column = target?.closest<HTMLElement>('.task-column[data-status]');
-    const targetStatus = column?.dataset.status;
-    if (
-      targetStatus !== undefined &&
-      (TASK_STATUSES as string[]).includes(targetStatus)
-    ) {
-      return targetStatus as TaskStatus;
-    }
+  function dropStatusAtPointer(board: HTMLElement, pointerX: number): TaskStatus | null {
     const spans = Array.from(
-      event.currentTarget.querySelectorAll<HTMLElement>('.task-column[data-status]'),
+      board.querySelectorAll<HTMLElement>('.task-column[data-status]'),
     ).flatMap((item) => {
       const status = item.dataset.status as TaskStatus | undefined;
       if (status === undefined || !(TASK_STATUSES as string[]).includes(status)) return [];
       const rect = item.getBoundingClientRect();
       return [{ status, left: rect.left, right: rect.right }];
     });
-    return resolveDropStatus(spans, event.clientX);
+    if (!spans.some((span) => span.right > span.left)) return null;
+    return resolveDropStatus(spans, pointerX);
+  }
+
+  function dropStatusFor(event: DragEvent<HTMLDivElement>): TaskStatus | null {
+    // Never trust event.target here: during native drag auto-scroll the pointer can end up
+    // over a different column than the element Chromium previously accepted.
+    const fromPointer = dropStatusAtPointer(event.currentTarget, event.clientX);
+    if (fromPointer !== null) return fromPointer;
+    const target = event.target instanceof Element ? event.target : null;
+    const targetStatus = target?.closest<HTMLElement>('.task-column[data-status]')?.dataset.status;
+    return targetStatus !== undefined && (TASK_STATUSES as string[]).includes(targetStatus)
+      ? (targetStatus as TaskStatus)
+      : null;
   }
 
   function handleBoardDragOver(event: DragEvent<HTMLDivElement>) {
@@ -901,7 +898,6 @@ export default function TasksPage({ api = tauriApi }: { api?: DesktopApi }) {
     const task = tasks?.find((item) => item.id === taskId);
     if (!task) return;
     dragPointerXRef.current = event.clientX;
-    scrollBoardDuringDrag(event.clientX);
     // Include gaps, blank board space and the full-height empty columns: the drop target
     // follows the pointer's X position across the whole board, not just short column boxes.
     const status = dropStatusFor(event);
@@ -915,44 +911,22 @@ export default function TasksPage({ api = tauriApi }: { api?: DesktopApi }) {
     if (dragOverStatus !== status) setDragOverStatus(status);
   }
 
-  function stopDragAutoScroll() {
-    if (dragAutoScrollFrameRef.current !== null) {
-      window.cancelAnimationFrame(dragAutoScrollFrameRef.current);
-      dragAutoScrollFrameRef.current = null;
-    }
-  }
-
-  function scrollBoardDuringDrag(pointerX: number) {
-    const scroller = boardScrollRef.current;
-    if (!scroller) return;
-    const maxScroll = scroller.scrollWidth - scroller.clientWidth;
-    if (maxScroll <= 0) {
-      stopDragAutoScroll();
+  function handleBoardScroll(event: SyntheticEvent<HTMLDivElement>) {
+    const taskId = draggingTaskRef.current;
+    const pointerX = dragPointerXRef.current;
+    if (taskId === null || pointerX === null) return;
+    const task = tasks?.find((item) => item.id === taskId);
+    const board = event.currentTarget.querySelector<HTMLElement>('.task-board');
+    if (!task || !board) return;
+    // Chromium's native drag auto-scroll moves the columns without moving the pointer.
+    // Re-resolve the highlight from the current column rects and the saved pointer X.
+    const status = dropStatusAtPointer(board, pointerX);
+    if (status === null) return;
+    if (task.status === status) {
+      if (dragOverStatus !== null) setDragOverStatus(null);
       return;
     }
-    const rect = scroller.getBoundingClientRect();
-    // If the pointer moves back to the middle, stop the animation immediately.
-    if (dragEdgeScrollStep(pointerX, rect.left, rect.right) === 0) {
-      stopDragAutoScroll();
-      return;
-    }
-    if (dragAutoScrollFrameRef.current !== null) return;
-    const tick = () => {
-      dragAutoScrollFrameRef.current = null;
-      const element = boardScrollRef.current;
-      const currentX = dragPointerXRef.current;
-      if (!element || currentX === null || draggingTaskRef.current === null) return;
-      const max = element.scrollWidth - element.clientWidth;
-      if (max <= 0) return;
-      const bounds = element.getBoundingClientRect();
-      const step = dragEdgeScrollStep(currentX, bounds.left, bounds.right, 56, 10);
-      if (step === 0) return;
-      const next = Math.max(0, Math.min(max, element.scrollLeft + step));
-      if (next === element.scrollLeft) return;
-      element.scrollLeft = next;
-      dragAutoScrollFrameRef.current = window.requestAnimationFrame(tick);
-    };
-    dragAutoScrollFrameRef.current = window.requestAnimationFrame(tick);
+    if (dragOverStatus !== status) setDragOverStatus(status);
   }
 
   function handleBoardDragLeave(event: DragEvent<HTMLDivElement>) {
@@ -965,7 +939,6 @@ export default function TasksPage({ api = tauriApi }: { api?: DesktopApi }) {
       event.clientY > rect.bottom;
     if (!outside) return;
     dragPointerXRef.current = null;
-    stopDragAutoScroll();
     if (dragOverStatus !== null) setDragOverStatus(null);
   }
 
@@ -1199,11 +1172,11 @@ export default function TasksPage({ api = tauriApi }: { api?: DesktopApi }) {
           </dl>
 
           <div
-            ref={boardScrollRef}
             className="task-board-scroll"
             role="region"
             aria-label="Task 看板，可横向滚动"
             tabIndex={0}
+            onScroll={handleBoardScroll}
           >
             <div
               className="task-board"
