@@ -27,7 +27,7 @@ started_at: 2026-12-21T13:03:15.521Z
 - [x] 支持拖拽任务到另一状态列：只调用现有 setTaskStatus 改变状态，不写回列内排序；同列 drop 不调用；等待中禁用重复操作；失败不乐观移动、保留原列并显示真实错误；键盘/触屏仍可经抽屉状态选择改状态。
 - [x] 保留创建 Task 模态、项目归属（含未关联/归档/未知）、优先级、本地日历截止日期、DONE/CANCELLED 语义、逻辑删除确认与恢复、删除/恢复错误处理；不新增 Mock 数据，不改数据库、API/IPC 或业务语义。
 - [x] 使用现有 design tokens，兼容 Graphite Ledger 与 Daylight Paper；hover 只轻微改变卡片背景，焦点可见，无渐变、发光或重阴影；760px 最小宽度、常用宽度与全屏下布局可用。
-- [ ] 更新受影响的 Tasks 测试与共享 mock/fixture，覆盖搜索/筛选/排序、抽屉查看与编辑、列折叠、拖拽状态与失败语义；运行聚焦测试、受影响旧测试、TypeScript 检查、全量前端 test 与 build，并完成真实 Tauri 隔离窗口截图验证。
+- [x] 更新受影响的 Tasks 测试与共享 mock/fixture，覆盖搜索/筛选/排序、抽屉查看与编辑、列折叠、拖拽状态与失败语义；运行聚焦测试、受影响旧测试、TypeScript 检查、全量前端 test 与 build，并完成真实 Tauri 隔离窗口截图验证。
 
 ## Blocked by
 
