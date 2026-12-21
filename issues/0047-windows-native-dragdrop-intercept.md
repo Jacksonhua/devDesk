@@ -4,9 +4,10 @@ title: "修复 Windows 原生拖放处理拦截 Tasks HTML5 拖拽"
 milestone: M1
 type: HITL
 label: ready-for-human
-status: in_progress
+status: done
 blocked_by: []
 started_at: 2026-12-21T14:34:40.508Z
+completed_at: 2026-12-21T14:52:00.898Z
 ---
 
 # 0047 — 修复 Windows 原生拖放处理拦截 Tasks HTML5 拖拽
