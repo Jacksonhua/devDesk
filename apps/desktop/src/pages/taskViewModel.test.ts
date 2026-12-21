@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
 import type { Task } from '../api';
-import { filterTasks, resolveDropStatus, sortTasks, taskCounts } from './taskViewModel';
+import {
+  dragEdgeScrollStep,
+  filterTasks,
+  resolveDropStatus,
+  sortTasks,
+  taskCounts,
+} from './taskViewModel';
 
 const T0 = 1_797_610_000_000;
 
@@ -130,5 +136,15 @@ describe('task view model', () => {
     expect(resolveDropStatus(spans, -20)).toBe('BACKLOG');
     expect(resolveDropStatus(spans, 900)).toBe('IN_PROGRESS');
     expect(resolveDropStatus([], 120)).toBeNull();
+  });
+
+  it('computes a bounded horizontal scroll step only near the board viewport edges', () => {
+    expect(dragEdgeScrollStep(200, 0, 400)).toBe(0);
+    expect(dragEdgeScrollStep(30, 0, 400)).toBeLessThan(0);
+    expect(dragEdgeScrollStep(0, 0, 400)).toBeLessThanOrEqual(-24);
+    expect(dragEdgeScrollStep(390, 0, 400)).toBeGreaterThan(0);
+    expect(dragEdgeScrollStep(420, 0, 400)).toBeGreaterThanOrEqual(24);
+    expect(dragEdgeScrollStep(130, 100, 500)).toBe(dragEdgeScrollStep(30, 0, 400));
+    expect(dragEdgeScrollStep(100, 0, 100)).toBe(0);
   });
 });

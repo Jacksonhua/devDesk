@@ -296,13 +296,17 @@ function overviewCounts(): { all: number; unfinished: number; completed: number;
 
 function fireBoardDragPointerEvent(
   element: HTMLElement,
-  type: 'dragenter' | 'dragover' | 'drop',
+  type: 'dragstart' | 'dragenter' | 'dragover' | 'dragleave' | 'drop',
   clientX: number,
   clientY: number,
+  dataTransfer?: DataTransfer,
 ) {
   // jsdom's DragEvent constructor drops clientX/clientY; a MouseEvent with a drag type keeps
   // the pointer coordinates while React still dispatches it to onDragOver / onDrop.
   const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX, clientY });
+  if (dataTransfer !== undefined) {
+    Object.defineProperty(event, 'dataTransfer', { value: dataTransfer });
+  }
   fireEvent(element, event);
   return event;
 }
@@ -1702,6 +1706,93 @@ describe('Tasks redesign interactions', () => {
     }
     expect(setTaskStatus).toHaveBeenCalledTimes(1);
     expect(setTaskStatus).toHaveBeenCalledWith('task-1', 'TODO');
+  });
+
+  it('uses the whole task card as the drag image with the pointer offset and keeps the transfer id', async () => {
+    const api = makeApi({ listTasks: vi.fn().mockResolvedValue([makeTask()]) });
+    await renderLoaded(api);
+    const card = screen.getByRole('article', { name: 'Alpha task' });
+    const open = within(card).getByRole('button', { name: '打开 Task 详情：Alpha task' });
+    vi.spyOn(card, 'getBoundingClientRect').mockReturnValue({
+      x: 100,
+      y: 50,
+      left: 100,
+      top: 50,
+      right: 340,
+      bottom: 120,
+      width: 240,
+      height: 70,
+      toJSON() {},
+    } as DOMRect);
+    const setDragImage = vi.fn();
+    const setData = vi.fn();
+    const dataTransfer = {
+      effectAllowed: 'none',
+      setDragImage,
+      setData,
+      getData: vi.fn(),
+    } as unknown as DataTransfer;
+
+    fireBoardDragPointerEvent(open, 'dragstart', 160, 74, dataTransfer);
+
+    expect(setDragImage).toHaveBeenCalledWith(card, 60, 24);
+    expect(setData).toHaveBeenCalledWith('text/plain', 'task-1');
+    expect(card.classList.contains('is-dragging')).toBe(true);
+  });
+
+  it('auto-scrolls the board while dragging near its visual edges and clamps at both ends', async () => {
+    const api = makeApi({ listTasks: vi.fn().mockResolvedValue([makeTask()]) });
+    await renderLoaded(api);
+    const board = screen.getByRole('region', { name: 'Task 看板' });
+    const scroller = document.querySelector('.task-board-scroll') as HTMLDivElement;
+    const columns = STATUSES.map((status) => columnFor(status));
+    Object.defineProperty(scroller, 'clientWidth', { value: 400, configurable: true });
+    Object.defineProperty(scroller, 'scrollWidth', { value: 1200, configurable: true });
+    const original = HTMLElement.prototype.getBoundingClientRect;
+    const spy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      if (this === scroller) {
+        return { x: 0, y: 0, left: 0, top: 0, right: 400, bottom: 300, width: 400, height: 300, toJSON() {} } as DOMRect;
+      }
+      const index = columns.indexOf(this);
+      if (index >= 0) {
+        const left = index * 276 - scroller.scrollLeft;
+        return { x: left, y: 0, left, top: 0, right: left + 260, bottom: 300, width: 260, height: 300, toJSON() {} } as DOMRect;
+      }
+      return original.call(this);
+    });
+    try {
+      scroller.scrollLeft = 400;
+      fireEvent.dragStart(screen.getByRole('article', { name: 'Alpha task' }));
+      fireBoardDragPointerEvent(board, 'dragover', 390, 150);
+      await waitFor(() => expect(scroller.scrollLeft).toBeGreaterThan(400));
+      fireBoardDragPointerEvent(board, 'dragover', 200, 150);
+      const afterCenter = scroller.scrollLeft;
+      expect(afterCenter).toBeGreaterThan(400);
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      expect(scroller.scrollLeft).toBe(afterCenter);
+      fireBoardDragPointerEvent(board, 'dragover', 10, 150);
+      await waitFor(() => expect(scroller.scrollLeft).toBeLessThan(afterCenter));
+      scroller.scrollLeft = 0;
+      fireBoardDragPointerEvent(board, 'dragover', 5, 150);
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      expect(scroller.scrollLeft).toBe(0);
+      scroller.scrollLeft = 800;
+      fireBoardDragPointerEvent(board, 'dragover', 398, 150);
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      expect(scroller.scrollLeft).toBe(800);
+      scroller.scrollLeft = 500;
+      fireBoardDragPointerEvent(board, 'dragover', 395, 150);
+      await waitFor(() => expect(scroller.scrollLeft).toBeGreaterThan(500));
+      fireBoardDragPointerEvent(board, 'dragleave', 900, 900);
+      const afterLeave = scroller.scrollLeft;
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      expect(scroller.scrollLeft).toBe(afterLeave);
+      fireEvent.dragEnd(screen.getByRole('article', { name: 'Alpha task' }));
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
 

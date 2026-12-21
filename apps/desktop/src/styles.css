@@ -1412,6 +1412,7 @@ textarea:focus { border-color: var(--primary); }
   border-radius: 12px;
   background: var(--ds-surface-inset);
   padding: 9px 9px 10px;
+  transition: background-color 120ms ease, border-color 120ms ease;
 }
 
 .task-column.is-collapsed {
@@ -2165,6 +2166,7 @@ textarea:focus { border-color: var(--primary); }
 
 @media (prefers-reduced-motion: reduce) {
   .task-card,
+  .task-column,
   .task-icon-button,
   .task-search,
   .task-filter,

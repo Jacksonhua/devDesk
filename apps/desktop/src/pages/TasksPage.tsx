@@ -40,6 +40,7 @@ import {
 import { localDateKey } from './activityModel';
 import { isoDateTime, localTimestamp } from './projectFormat';
 import {
+  dragEdgeScrollStep,
   filterTasks,
   resolveDropStatus,
   sortTasks as sortTaskList,
@@ -424,6 +425,9 @@ export default function TasksPage({ api = tauriApi }: { api?: DesktopApi }) {
   const draggingTaskRef = useRef<string | null>(null);
   const [draggingTaskId, setDraggingTaskId] = useState<string | null>(null);
   const [dragOverStatus, setDragOverStatus] = useState<TaskStatus | null>(null);
+  const boardScrollRef = useRef<HTMLDivElement | null>(null);
+  const dragPointerXRef = useRef<number | null>(null);
+  const dragAutoScrollFrameRef = useRef<number | null>(null);
   const drawerRef = useRef<HTMLElement | null>(null);
 
   async function loadBoard() {
@@ -450,6 +454,16 @@ export default function TasksPage({ api = tauriApi }: { api?: DesktopApi }) {
     // The API object is the IPC boundary for this mount; retry is an explicit action.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [api]);
+
+  useEffect(
+    () => () => {
+      if (dragAutoScrollFrameRef.current !== null) {
+        window.cancelAnimationFrame(dragAutoScrollFrameRef.current);
+        dragAutoScrollFrameRef.current = null;
+      }
+    },
+    [],
+  );
 
   // Close the sort popover and card menu when interacting outside them.
   useEffect(() => {
@@ -818,6 +832,8 @@ export default function TasksPage({ api = tauriApi }: { api?: DesktopApi }) {
   }
 
   function clearDragState() {
+    stopDragAutoScroll();
+    dragPointerXRef.current = null;
     draggingTaskRef.current = null;
     setDraggingTaskId(null);
     setDragOverStatus(null);
@@ -829,8 +845,7 @@ export default function TasksPage({ api = tauriApi }: { api?: DesktopApi }) {
       return;
     }
     setMenuState(null);
-    draggingTaskRef.current = task.id;
-    setDraggingTaskId(task.id);
+    const card = event.currentTarget;
     if (event.dataTransfer) {
       event.dataTransfer.effectAllowed = 'move';
       try {
@@ -838,7 +853,21 @@ export default function TasksPage({ api = tauriApi }: { api?: DesktopApi }) {
       } catch {
         // Some test environments expose a minimal DataTransfer; the ref remains authoritative.
       }
+      // The draggable click overlay is transparent; use the whole card (and the actual press
+      // offset) so the pointer carries a real card instead of an almost-empty drag ghost.
+      if (typeof event.dataTransfer.setDragImage === 'function') {
+        const rect = card.getBoundingClientRect();
+        const offsetX = Math.max(0, Math.min(rect.width, event.clientX - rect.left));
+        const offsetY = Math.max(0, Math.min(rect.height, event.clientY - rect.top));
+        try {
+          event.dataTransfer.setDragImage(card, offsetX, offsetY);
+        } catch {
+          // Keep native drag working even if a host does not implement the drag image.
+        }
+      }
     }
+    draggingTaskRef.current = task.id;
+    setDraggingTaskId(task.id);
   }
 
   function handleCardDragEnd() {
@@ -871,6 +900,8 @@ export default function TasksPage({ api = tauriApi }: { api?: DesktopApi }) {
     if (taskId === null || busyTaskId !== null || lifecycleBusy || formPending) return;
     const task = tasks?.find((item) => item.id === taskId);
     if (!task) return;
+    dragPointerXRef.current = event.clientX;
+    scrollBoardDuringDrag(event.clientX);
     // Include gaps, blank board space and the full-height empty columns: the drop target
     // follows the pointer's X position across the whole board, not just short column boxes.
     const status = dropStatusFor(event);
@@ -882,6 +913,60 @@ export default function TasksPage({ api = tauriApi }: { api?: DesktopApi }) {
     event.preventDefault();
     if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
     if (dragOverStatus !== status) setDragOverStatus(status);
+  }
+
+  function stopDragAutoScroll() {
+    if (dragAutoScrollFrameRef.current !== null) {
+      window.cancelAnimationFrame(dragAutoScrollFrameRef.current);
+      dragAutoScrollFrameRef.current = null;
+    }
+  }
+
+  function scrollBoardDuringDrag(pointerX: number) {
+    const scroller = boardScrollRef.current;
+    if (!scroller) return;
+    const maxScroll = scroller.scrollWidth - scroller.clientWidth;
+    if (maxScroll <= 0) {
+      stopDragAutoScroll();
+      return;
+    }
+    const rect = scroller.getBoundingClientRect();
+    // If the pointer moves back to the middle, stop the animation immediately.
+    if (dragEdgeScrollStep(pointerX, rect.left, rect.right) === 0) {
+      stopDragAutoScroll();
+      return;
+    }
+    if (dragAutoScrollFrameRef.current !== null) return;
+    const tick = () => {
+      dragAutoScrollFrameRef.current = null;
+      const element = boardScrollRef.current;
+      const currentX = dragPointerXRef.current;
+      if (!element || currentX === null || draggingTaskRef.current === null) return;
+      const max = element.scrollWidth - element.clientWidth;
+      if (max <= 0) return;
+      const bounds = element.getBoundingClientRect();
+      const step = dragEdgeScrollStep(currentX, bounds.left, bounds.right, 56, 10);
+      if (step === 0) return;
+      const next = Math.max(0, Math.min(max, element.scrollLeft + step));
+      if (next === element.scrollLeft) return;
+      element.scrollLeft = next;
+      dragAutoScrollFrameRef.current = window.requestAnimationFrame(tick);
+    };
+    dragAutoScrollFrameRef.current = window.requestAnimationFrame(tick);
+  }
+
+  function handleBoardDragLeave(event: DragEvent<HTMLDivElement>) {
+    if (draggingTaskRef.current === null) return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    const outside =
+      event.clientX < rect.left ||
+      event.clientX > rect.right ||
+      event.clientY < rect.top ||
+      event.clientY > rect.bottom;
+    if (!outside) return;
+    dragPointerXRef.current = null;
+    stopDragAutoScroll();
+    if (dragOverStatus !== null) setDragOverStatus(null);
   }
 
   function handleBoardDrop(event: DragEvent<HTMLDivElement>) {
@@ -1114,6 +1199,7 @@ export default function TasksPage({ api = tauriApi }: { api?: DesktopApi }) {
           </dl>
 
           <div
+            ref={boardScrollRef}
             className="task-board-scroll"
             role="region"
             aria-label="Task 看板，可横向滚动"
@@ -1126,6 +1212,7 @@ export default function TasksPage({ api = tauriApi }: { api?: DesktopApi }) {
               aria-busy={busyTaskId !== null || formPending || lifecycleBusy}
               onDragEnter={handleBoardDragOver}
               onDragOver={handleBoardDragOver}
+              onDragLeave={handleBoardDragLeave}
               onDrop={handleBoardDrop}
             >
               {TASK_STATUSES.map((status) => {
