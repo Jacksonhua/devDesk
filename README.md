@@ -30,6 +30,7 @@
 | [docs/design/overview-graphite-ledger-0041.md](docs/design/overview-graphite-ledger-0041.md) | 0041 Graphite Ledger Design System 与 Overview 视觉重构：tokens、展示组件、宽松布局、真实窗口验证 |
 | [docs/design/daylight-paper-0042.md](docs/design/daylight-paper-0042.md) | 0042 Daylight Paper 浅色主题：暖色 Token、全局主题切换与持久化、对比度及真实运行验证 |
 | [docs/design/activity-graphite-ledger-0052.md](docs/design/activity-graphite-ledger-0052.md) | 0052 Activity 时间线与只读详情抽屉：日期分组、展示层搜索/类型/项目筛选、图标语义和真实运行验证 |
+| [docs/design/tasks-medium-six-column-0054.md](docs/design/tasks-medium-six-column-0054.md) | 0054 Tasks 中屏六列自适应看板：1200–1899px 等宽弹性列、列头/卡片紧凑处理、全屏与窄屏回归与真实窗口验证 |
 | [docs/design/projects-folder-picker-0038.md](docs/design/projects-folder-picker-0038.md) | 0038 Projects 原生目录选择器、最小 dialog 权限与扫描表单对齐 |
 | [docs/design/sources-0011.md](docs/design/sources-0011.md) | 0011 Source 健康、同步结果、覆盖、鲜度与内部 TTL 实现说明 |
 | [docs/design/github-device-flow-0024.md](docs/design/github-device-flow-0024.md) | 0024 GitHub App device flow、OS 凭据库、刷新／清除与错误映射 |

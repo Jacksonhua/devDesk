@@ -2163,6 +2163,63 @@ textarea:focus { border-color: var(--primary); }
   }
 }
 
+/* 0054 — Medium windows (1200–1899px): all six status columns stay visible.
+   The page keeps its existing padding; only the board becomes a six-track grid and the
+   column contents get a compact, wrapping treatment. Full-screen and narrow layouts stay
+   on the original fixed-width / horizontal-scroll rules below and above this range. */
+@media (min-width: 1200px) and (max-width: 1899px) {
+  .task-board-scroll {
+    overflow-x: hidden;
+  }
+
+  .task-board {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 12px;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .task-column {
+    width: auto;
+    min-width: 0;
+    max-width: none;
+    padding: 8px 8px 9px;
+  }
+
+  /* Keep the complete accessible name on the heading, but drop the repeated English code
+     so the Chinese status, count and (for collapsible columns) the chevron fit in each track. */
+  .task-status-code {
+    display: none;
+  }
+
+  .task-card {
+    padding: 9px 8px 8px 9px;
+  }
+
+  .task-card-title {
+    font-size: 13.5px;
+    letter-spacing: 0;
+  }
+
+  .task-card-description {
+    font-size: 11.5px;
+  }
+
+  .task-card-meta {
+    gap: 3px 6px;
+  }
+
+  /* Due labels can be wider than a 140px track once the overdue prefix is present; let the
+     time drop to the next line inside its own item rather than overflowing the card. */
+  .task-due {
+    max-width: 100%;
+    flex-wrap: wrap;
+    white-space: normal;
+    row-gap: 1px;
+  }
+}
+
 /* Full screen: widen the page only when six real 260px columns fit.
    At 1920px viewport the content width is exactly 6*260 + 5*16 = 1640px. */
 @media (min-width: 1900px) {
