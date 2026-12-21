@@ -18,7 +18,7 @@ started_at: 2026-12-21T15:37:03.739Z
 ## Acceptance criteria
 
 - [x] Activity 头部与紧凑工具栏：保留标题、短中文描述、刷新、今天/昨天/本周/自定义范围，新增展示层搜索、事件类型、项目筛选且沿用现有范围/排序逻辑。
-- [ ] 时间线改为按本地日期分组的平面台账行，展示来源图标、标题、关键变化、项目与发生时间；不显示 UUID、完整 OID、原始 eventType/timeSource 等重复技术元数据。
+- [x] 时间线改为按本地日期分组的平面台账行，展示来源图标、标题、关键变化、项目与发生时间；不显示 UUID、完整 OID、原始 eventType/timeSource 等重复技术元数据。
 - [ ] 未知发生时间始终独立分区、只显示检测时间且不计入范围；回填/历史发生时间按真实 occurredAt 归组；每种来源与已知/未知 TASK、Git、GitHub 类型都有诚实图标/描述与 fallback。
 - [ ] 点击任意活动打开右侧只读详情抽屉，保留事件类型、来源、项目、发生与记录/确认时间、timeSource、Source Object ID、Event ID、dedupeKey、原始标题/描述/payload；含遮罩、关闭按钮、Escape、焦点进入/恢复与 Tab trap。
 - [ ] 共用 Graphite/Daylight 语义 tokens 与主题切换，减少大卡片、重阴影、重复说明；宽度适配（宽屏/窄屏）无横向溢出。
