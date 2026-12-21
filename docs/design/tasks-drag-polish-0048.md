@@ -25,7 +25,7 @@
   - 右侧边缘 `dragover` 触发递增、中间停止、左侧反向、两端 clamp、离开看板停止动画。
 - `pnpm exec vitest run src/pages/taskViewModel.test.ts src/Tasks.test.tsx --maxWorkers=2 --testTimeout=20000`：**2 文件 / 41 项通过**。
 - `pnpm exec tsc --noEmit`：通过。
-- 最终树全量前端 test / build 结果见交付回报。
+- 最终树（合入最新 main 后）：`pnpm exec vitest run --maxWorkers=2 --testTimeout=20000`：**28 文件 / 406 项通过**；`pnpm build` 通过（仅既有 >500kB chunk 提示）；`git diff --check` 通过。
 
 ## 3. 预览实机检查
 
