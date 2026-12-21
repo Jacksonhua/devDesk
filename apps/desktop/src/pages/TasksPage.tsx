@@ -1,4 +1,20 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type DragEvent, type FormEvent } from 'react';
+import { createPortal } from 'react-dom';
+import {
+  ArrowUpDown,
+  CalendarDays,
+  Check,
+  ChevronDown,
+  Flag,
+  Folder,
+  History,
+  MoreHorizontal,
+  Pencil,
+  Plus,
+  Search,
+  Trash2,
+  X,
+} from 'lucide-react';
 
 import {
   errorMessage,
@@ -9,10 +25,11 @@ import {
   type TaskPriority,
   type TaskStatus,
 } from '../api';
+import { dueDateSummary } from '../overview/overviewFormat';
+import { ThemeToggleButton } from '../ThemeToggleButton';
 import {
   Button,
   Modal,
-  PageHeader,
   SelectField,
   StatePanel,
   StatusBadge,
@@ -20,7 +37,14 @@ import {
   TextField,
   type BadgeTone,
 } from '../ui';
+import { localDateKey } from './activityModel';
 import { isoDateTime, localTimestamp } from './projectFormat';
+import {
+  filterTasks,
+  sortTasks as sortTaskList,
+  taskCounts,
+  type TaskSortKey,
+} from './taskViewModel';
 
 /** Fixed board order. It is a suggested reading order, never a transition restriction. */
 export const TASK_STATUSES: TaskStatus[] = [
@@ -44,6 +68,15 @@ const STATUS_LABEL: Record<TaskStatus, string> = {
   CANCELLED: '已取消',
 };
 
+const STATUS_DOT_CLASS: Record<TaskStatus, string> = {
+  BACKLOG: 'is-backlog',
+  TODO: 'is-todo',
+  IN_PROGRESS: 'is-progress',
+  REVIEW: 'is-review',
+  DONE: 'is-done',
+  CANCELLED: 'is-cancelled',
+};
+
 const PRIORITY_LABEL: Record<TaskPriority, string> = {
   LOW: '低',
   MEDIUM: '中',
@@ -51,13 +84,34 @@ const PRIORITY_LABEL: Record<TaskPriority, string> = {
   URGENT: '紧急',
 };
 
-/** Mirrors the server's documented weights; `null` (unset) is rank 0, below LOW. */
-const PRIORITY_RANK: Record<TaskPriority, number> = {
-  LOW: 1,
-  MEDIUM: 2,
-  HIGH: 3,
-  URGENT: 4,
+const PRIORITY_CLASS: Record<TaskPriority, string> = {
+  LOW: 'is-low',
+  MEDIUM: 'is-medium',
+  HIGH: 'is-high',
+  URGENT: 'is-urgent',
 };
+
+const SORT_OPTIONS: ReadonlyArray<{
+  value: TaskSortKey;
+  label: string;
+  description: string;
+}> = [
+  {
+    value: 'default',
+    label: '默认排序',
+    description: '优先级 → 截止日期 → 创建时间',
+  },
+  {
+    value: 'dueDate',
+    label: '截止日期优先',
+    description: '近的在前，未设日期在后',
+  },
+  {
+    value: 'createdAt',
+    label: '最近创建',
+    description: '新建的在前',
+  },
+];
 
 function statusTone(status: TaskStatus): BadgeTone {
   if (status === 'DONE') return 'success';
@@ -68,25 +122,6 @@ function statusTone(status: TaskStatus): BadgeTone {
 
 function projectLabel(project: Project): string {
   return project.status === 'archived' ? `${project.name}（已归档）` : project.name;
-}
-
-function sortTasks(tasks: Task[]): Task[] {
-  return [...tasks].sort((a, b) => {
-    const rankA = a.priority === null ? 0 : PRIORITY_RANK[a.priority] ?? 0;
-    const rankB = b.priority === null ? 0 : PRIORITY_RANK[b.priority] ?? 0;
-    if (rankA !== rankB) return rankB - rankA;
-    // ISO YYYY-MM-DD strings sort chronologically as plain text; never construct a Date.
-    if (a.dueDate !== b.dueDate) {
-      if (a.dueDate === null) return 1;
-      if (b.dueDate === null) return -1;
-      if (a.dueDate < b.dueDate) return -1;
-      if (a.dueDate > b.dueDate) return 1;
-    }
-    if (a.createdAt !== b.createdAt) return a.createdAt - b.createdAt;
-    if (a.id < b.id) return -1;
-    if (a.id > b.id) return 1;
-    return 0;
-  });
 }
 
 /** Deleted Tasks: most recently deleted first, then UUID ascending (mirrors list_deleted_tasks). */
@@ -118,113 +153,232 @@ const EMPTY_DRAFT: TaskDraft = {
   dueDate: '',
 };
 
+interface MenuState {
+  taskId: string;
+  top: number;
+  left: number;
+}
+
+function useTaskFormDraftState() {
+  const [draft, setDraft] = useState<TaskDraft>(EMPTY_DRAFT);
+  return {
+    draft,
+    updateDraft: (patch: Partial<TaskDraft>) =>
+      setDraft((current) => ({ ...current, ...patch })),
+    setDraft,
+  };
+}
+
+function TaskFormFields({
+  draft,
+  updateDraft,
+  projectList,
+  projectHint,
+  hasUnknownProject,
+  formPending,
+}: {
+  draft: TaskDraft;
+  updateDraft: (patch: Partial<TaskDraft>) => void;
+  projectList: Project[];
+  projectHint: string;
+  hasUnknownProject: boolean;
+  formPending: boolean;
+}) {
+  return (
+    <>
+      <TextField
+        label="标题"
+        value={draft.title}
+        onChange={(event) => updateDraft({ title: event.target.value })}
+        disabled={formPending}
+        maxLength={200}
+        hint="必填，最多 200 个字符。"
+        autoFocus
+      />
+      <TextAreaField
+        label="描述"
+        value={draft.description}
+        onChange={(event) => updateDraft({ description: event.target.value })}
+        disabled={formPending}
+        maxLength={10000}
+        rows={5}
+        hint="可选，最多 10000 个字符。"
+      />
+      <SelectField
+        label="Project"
+        value={draft.projectId}
+        onChange={(event) => updateDraft({ projectId: event.target.value })}
+        disabled={formPending}
+        hint={projectHint}
+      >
+        <option value="">未关联</option>
+        {projectList.map((project) => (
+          <option key={project.id} value={project.id}>
+            {projectLabel(project)}
+          </option>
+        ))}
+        {hasUnknownProject && (
+          <option value={draft.projectId}>未知 Project（保留当前关联）</option>
+        )}
+      </SelectField>
+      <div className="task-form-optional-grid">
+        <SelectField
+          label="优先级"
+          value={draft.priority}
+          onChange={(event) =>
+            updateDraft({ priority: event.target.value as TaskPriority | '' })
+          }
+          disabled={formPending}
+          hint="可选。排序权重：URGENT > HIGH > MEDIUM > LOW > 未设置。"
+        >
+          <option value="">未设置</option>
+          {TASK_PRIORITIES.map((priority) => (
+            <option key={priority} value={priority}>
+              {priority} · {PRIORITY_LABEL[priority]}
+            </option>
+          ))}
+        </SelectField>
+        <div className="task-form-date">
+          <TextField
+            label="截止日期"
+            type="date"
+            value={draft.dueDate}
+            onChange={(event) => updateDraft({ dueDate: event.target.value })}
+            disabled={formPending}
+            hint="可选。本机日历日期 YYYY-MM-DD（0001–9999），不含时刻。"
+          />
+          <Button
+            variant="ghost"
+            onClick={() => updateDraft({ dueDate: '' })}
+            disabled={formPending || draft.dueDate === ''}
+          >
+            清空日期
+          </Button>
+        </div>
+      </div>
+      <p className="task-form-note">
+        一个 Task 最多直接归属一个 Project，可不关联。优先级与截止日期可选且可清空；截止日期只表示本机日历日期，
+        不含时刻、不做时区换算，也不会发送提醒。Task 是 DevDesk 本地工作项，不会根据 Session 或 PR
+        状态自动改变。
+      </p>
+    </>
+  );
+}
+
 function TaskCard({
   task,
-  project,
+  projectText,
+  dueLabel,
+  overdue,
   busy,
   controlsDisabled,
   actionError,
-  onEdit,
-  onDelete,
-  onMove,
+  selected,
+  menuOpen,
+  isDragging,
+  canDrag,
+  onOpen,
+  onToggleMenu,
+  onDragStart,
+  onDragEnd,
 }: {
   task: Task;
-  project: Project | undefined;
+  projectText: string | null;
+  dueLabel: string | null;
+  overdue: boolean;
   busy: boolean;
   controlsDisabled: boolean;
   actionError: string | undefined;
-  onEdit: (task: Task) => void;
-  onDelete: (task: Task) => void;
-  onMove: (task: Task, target: TaskStatus) => void;
+  selected: boolean;
+  menuOpen: boolean;
+  isDragging: boolean;
+  canDrag: boolean;
+  onOpen: () => void;
+  onToggleMenu: (button: HTMLButtonElement) => void;
+  onDragStart: (event: DragEvent<HTMLElement>, task: Task) => void;
+  onDragEnd: () => void;
 }) {
   const titleId = `task-title-${task.id}`;
-  const projectText = project
-    ? projectLabel(project)
-    : task.projectId
-      ? '未知 Project'
-      : '未关联';
+  const cardClass = [
+    'task-card',
+    task.status === 'DONE' ? 'is-done' : '',
+    task.status === 'CANCELLED' ? 'is-cancelled' : '',
+    selected ? 'is-selected' : '',
+    isDragging ? 'is-dragging' : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
   return (
     <article
-      className={`task-card${task.status === 'DONE' ? ' is-done' : ''}${task.status === 'CANCELLED' ? ' is-cancelled' : ''}`}
+      className={cardClass}
       data-task-id={task.id}
       data-status={task.status}
       aria-labelledby={titleId}
       aria-busy={busy}
+      draggable={canDrag}
+      onDragStart={(event) => onDragStart(event, task)}
+      onDragEnd={onDragEnd}
     >
       <div className="task-card-top">
-        <h3 id={titleId}>{task.title}</h3>
-        <StatusBadge tone={statusTone(task.status)}>
-          {task.status} · {STATUS_LABEL[task.status]}
-        </StatusBadge>
+        <h3 id={titleId} className="task-card-title">{task.title}</h3>
+        <button
+          className="task-more-button"
+          type="button"
+          aria-label={`更多操作：${task.title}`}
+          aria-haspopup="menu"
+          aria-expanded={menuOpen}
+          disabled={controlsDisabled || busy}
+          draggable={false}
+          onClick={(event) => onToggleMenu(event.currentTarget)}
+        >
+          <MoreHorizontal size={16} strokeWidth={1.7} aria-hidden="true" />
+        </button>
       </div>
       {task.description && <p className="task-card-description">{task.description}</p>}
-      <p className="task-card-meta-row">
-        <span className="task-meta-label">Project</span>
-        <span className="task-card-meta-value">{projectText}</span>
-      </p>
-      <p className="task-card-meta-row">
-        <span className="task-meta-label">优先级</span>
-        <span className="task-card-meta-value">
-          {task.priority ? `${task.priority} · ${PRIORITY_LABEL[task.priority]}` : '未设置'}
+      <div className="task-card-meta">
+        <span className={`task-card-project${projectText === null ? ' is-unlinked' : ''}`}>
+          {projectText === null ? (
+            '未关联'
+          ) : (
+            <>
+              <Folder size={12} strokeWidth={1.7} aria-hidden="true" />
+              <span>{projectText}</span>
+            </>
+          )}
         </span>
-      </p>
-      <p className="task-card-meta-row">
-        <span className="task-meta-label">截止日期</span>
-        {task.dueDate ? (
-          // Calendar date only: the stored YYYY-MM-DD text is displayed verbatim.
-          <time className="task-card-meta-value task-card-due-date" dateTime={task.dueDate}>
-            {task.dueDate}
-          </time>
-        ) : (
-          <span className="task-card-meta-value">未设置</span>
+        {task.priority && (
+          <span
+            className={`task-priority ${PRIORITY_CLASS[task.priority]}`}
+            title={`优先级：${task.priority} · ${PRIORITY_LABEL[task.priority]}`}
+          >
+            <Flag size={12} strokeWidth={1.7} aria-hidden="true" />
+            {PRIORITY_LABEL[task.priority]}
+          </span>
         )}
-      </p>
-      {task.status === 'DONE' && task.completedAt !== null && (
-        <p className="task-card-completed">
-          完成于{' '}
-          <time dateTime={isoDateTime(task.completedAt)}>{localTimestamp(task.completedAt)}</time>
-        </p>
-      )}
-      {busy && (
-        <p className="task-card-pending" role="status">
-          正在保存状态…
-        </p>
-      )}
-      <SelectField
-        label={`移动 Task「${task.title}」`}
-        value={task.status}
-        disabled={busy || controlsDisabled}
-        onChange={(event) => onMove(task, event.target.value as TaskStatus)}
-      >
-        {TASK_STATUSES.map((status) => (
-          <option key={status} value={status}>
-            {status}
-          </option>
-        ))}
-      </SelectField>
-      {actionError && (
-        <p className="form-message is-error" role="alert">
-          {actionError}
-        </p>
-      )}
-      <div className="task-card-actions">
-        <Button
-          variant="ghost"
-          aria-label={`编辑 Task「${task.title}」`}
-          disabled={busy || controlsDisabled}
-          onClick={() => onEdit(task)}
-        >
-          编辑
-        </Button>
-        <Button
-          variant="ghost"
-          aria-label={`删除 Task「${task.title}」`}
-          disabled={busy || controlsDisabled}
-          onClick={() => onDelete(task)}
-        >
-          删除
-        </Button>
+        {task.dueDate && dueLabel !== null && (
+          <span
+            className={`task-due${overdue ? ' is-overdue' : ''}`}
+            title={`截止日期：${task.dueDate}`}
+          >
+            <CalendarDays size={12} strokeWidth={1.7} aria-hidden="true" />
+            <time dateTime={task.dueDate}>{dueLabel}</time>
+          </span>
+        )}
       </div>
+      {busy && (
+        <p className="task-card-pending" role="status">正在保存状态…</p>
+      )}
+      {actionError && (
+        <p className="task-card-error" role="alert">{actionError}</p>
+      )}
+      <button
+        type="button"
+        className="task-card-open"
+        aria-label={`打开 Task 详情：${task.title}`}
+        disabled={controlsDisabled}
+        draggable={false}
+        onClick={onOpen}
+      />
     </article>
   );
 }
@@ -238,9 +392,10 @@ export default function TasksPage({ api = tauriApi }: { api?: DesktopApi }) {
   const [busyTaskId, setBusyTaskId] = useState<string | null>(null);
   const [taskErrors, setTaskErrors] = useState<Record<string, string>>({});
   const [editor, setEditor] = useState<EditorState | null>(null);
-  const [draft, setDraft] = useState<TaskDraft>(EMPTY_DRAFT);
+  const { draft, updateDraft, setDraft } = useTaskFormDraftState();
   const [formError, setFormError] = useState<string | null>(null);
   const [formPending, setFormPending] = useState(false);
+  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   // 0008 — reversible soft delete confirmation.
   const [deleteTarget, setDeleteTarget] = useState<Task | null>(null);
   const [deletePending, setDeletePending] = useState(false);
@@ -254,17 +409,29 @@ export default function TasksPage({ api = tauriApi }: { api?: DesktopApi }) {
   const [restoreErrors, setRestoreErrors] = useState<Record<string, string>>({});
   const deletedRequestRef = useRef(0);
 
+  const [query, setQuery] = useState('');
+  const [projectFilter, setProjectFilter] = useState('all');
+  const [priorityFilter, setPriorityFilter] = useState<'all' | 'none' | TaskPriority>('all');
+  const [sortKey, setSortKey] = useState<TaskSortKey>('default');
+  const [sortOpen, setSortOpen] = useState(false);
+  const [collapsedColumns, setCollapsedColumns] = useState<Record<'DONE' | 'CANCELLED', boolean>>({
+    DONE: false,
+    CANCELLED: false,
+  });
+  const [menuState, setMenuState] = useState<MenuState | null>(null);
+  const draggingTaskRef = useRef<string | null>(null);
+  const [draggingTaskId, setDraggingTaskId] = useState<string | null>(null);
+  const [dragOverStatus, setDragOverStatus] = useState<TaskStatus | null>(null);
+
   async function loadBoard() {
     setLoading(true);
     setLoadError(null);
     try {
       // Tasks and the Projects used for attribution are read together. If either read fails
-      // the board shows an honest error instead of rendering Tasks without their Project
-      // labels (which would silently misrepresent attribution).
+      // the board shows an honest error instead of rendering Tasks without Project labels.
       const [nextTasks, nextProjects] = await Promise.all([api.listTasks(), api.listProjects()]);
-      // Defensive: list_tasks is contractually active-only, but the board, its six columns
-      // and every count must never include a row carrying a deleted marker.
-      setTasks(sortTasks(nextTasks.filter((task) => task.deletedAt === null)));
+      // list_tasks is contractually active-only; never include a row carrying a deleted marker.
+      setTasks(sortTaskList(nextTasks.filter((task) => task.deletedAt === null)));
       setProjects(nextProjects);
     } catch (error) {
       setTasks(null);
@@ -281,19 +448,83 @@ export default function TasksPage({ api = tauriApi }: { api?: DesktopApi }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [api]);
 
+  // Close the sort popover and card menu when interacting outside them.
+  useEffect(() => {
+    if (menuState === null && !sortOpen) return;
+    function onPointerDown(event: PointerEvent) {
+      const target = event.target instanceof Element ? event.target : null;
+      if (
+        menuState !== null &&
+        !target?.closest('.task-more-menu') &&
+        !target?.closest('.task-more-button')
+      ) {
+        setMenuState(null);
+      }
+      if (sortOpen && !target?.closest('.task-sort')) setSortOpen(false);
+    }
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key !== 'Escape') return;
+      if (menuState !== null) setMenuState(null);
+      if (sortOpen) setSortOpen(false);
+    }
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [menuState, sortOpen]);
+
+  // The right-hand detail drawer is a modal surface; Escape closes only when no confirm
+  // dialog is layered above it and no edit is in flight.
+  useEffect(() => {
+    if (selectedTaskId === null) return;
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key !== 'Escape' || formPending || deleteTarget !== null) return;
+      setEditor((current) => (current?.mode === 'edit' ? null : current));
+      setSelectedTaskId(null);
+      setFormError(null);
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [selectedTaskId, formPending, deleteTarget]);
+
   const ready = !loading && loadError === null && tasks !== null && projects !== null;
-  const completedTotal = tasks?.filter((task) => task.status === 'DONE').length ?? 0;
   const lifecycleBusy = deletePending || restoringTaskId !== null;
+  const selectedTask = tasks?.find((task) => task.id === selectedTaskId) ?? null;
+  const drawerEditing =
+    selectedTask !== null && editor?.mode === 'edit' && editor.taskId === selectedTask.id;
+  const menuTask = menuState ? tasks?.find((task) => task.id === menuState.taskId) ?? null : null;
+
+  const projectList = projects ?? [];
+  const todayKey = localDateKey(Date.now());
+  const filters = { query, project: projectFilter, priority: priorityFilter };
+  const visibleTasks =
+    tasks === null ? [] : sortTaskList(filterTasks(tasks, filters), sortKey);
+  const counts = taskCounts(visibleTasks);
+  const sortLabel = SORT_OPTIONS.find((option) => option.value === sortKey)?.label ?? '默认排序';
+  const filtersActive = query.trim() !== '' || projectFilter !== 'all' || priorityFilter !== 'all';
+
+  const dragDisabled =
+    busyTaskId !== null ||
+    lifecycleBusy ||
+    formPending ||
+    selectedTaskId !== null ||
+    editor !== null;
 
   function openCreate() {
-    if (!ready || busyTaskId !== null || lifecycleBusy) return;
+    if (!ready || busyTaskId !== null || lifecycleBusy || formPending) return;
+    setMenuState(null);
+    setSelectedTaskId(null);
     setDraft(EMPTY_DRAFT);
     setFormError(null);
     setEditor({ mode: 'create' });
   }
 
-  function openEdit(task: Task) {
-    if (busyTaskId !== null || lifecycleBusy) return;
+  function beginEdit(task: Task) {
+    if (busyTaskId !== null || lifecycleBusy || formPending) return;
+    setMenuState(null);
+    setSelectedTaskId(task.id);
     setDraft({
       title: task.title,
       description: task.description ?? '',
@@ -307,11 +538,29 @@ export default function TasksPage({ api = tauriApi }: { api?: DesktopApi }) {
   }
 
   function closeEditor() {
-    // While a create/update is in flight the dialog cannot be dismissed: otherwise the
-    // user's entered draft could disappear before the authoritative server result arrives.
     if (formPending) return;
+    if (editor?.mode === 'edit') {
+      setSelectedTaskId(null);
+    }
     setEditor(null);
     setFormError(null);
+  }
+
+  function closeDrawer() {
+    if (formPending) return;
+    if (editor?.mode === 'edit') {
+      setEditor(null);
+      setFormError(null);
+    }
+    setSelectedTaskId(null);
+  }
+
+  function openTaskView(task: Task) {
+    if (busyTaskId !== null || lifecycleBusy || formPending) return;
+    setMenuState(null);
+    setEditor(null);
+    setFormError(null);
+    setSelectedTaskId(task.id);
   }
 
   async function submitEditor(event: FormEvent<HTMLFormElement>) {
@@ -343,16 +592,17 @@ export default function TasksPage({ api = tauriApi }: { api?: DesktopApi }) {
             );
       setTasks((current) => {
         const list = current ?? [];
-        return sortTasks(
+        return sortTaskList(
           editor.mode === 'create'
             ? [...list, saved]
             : list.map((task) => (task.id === saved.id ? saved : task)),
         );
       });
       setEditor(null);
+      setSelectedTaskId(null);
       setNotice(editor.mode === 'create' ? '已创建 Task。' : '已保存 Task。');
     } catch (error) {
-      // Keep the dialog, every field and the user's edits so the call can be retried.
+      // Keep the dialog/drawer, every field and the user's edits so the call can be retried.
       setFormError(errorMessage(error));
     } finally {
       setFormPending(false);
@@ -360,7 +610,7 @@ export default function TasksPage({ api = tauriApi }: { api?: DesktopApi }) {
   }
 
   async function moveTask(task: Task, target: TaskStatus) {
-    if (busyTaskId !== null || lifecycleBusy || task.status === target) return;
+    if (busyTaskId !== null || lifecycleBusy || formPending || task.status === target) return;
     setBusyTaskId(task.id);
     setNotice(null);
     setTaskErrors((current) => {
@@ -371,7 +621,7 @@ export default function TasksPage({ api = tauriApi }: { api?: DesktopApi }) {
     try {
       const updated = await api.setTaskStatus(task.id, target);
       setTasks((current) =>
-        sortTasks((current ?? []).map((item) => (item.id === updated.id ? updated : item))),
+        sortTaskList((current ?? []).map((item) => (item.id === updated.id ? updated : item))),
       );
       setNotice(`状态已更新：${updated.status} · ${STATUS_LABEL[updated.status]}`);
     } catch (error) {
@@ -386,15 +636,14 @@ export default function TasksPage({ api = tauriApi }: { api?: DesktopApi }) {
   }
 
   function openDeleteConfirm(task: Task) {
-    if (busyTaskId !== null || lifecycleBusy) return;
+    if (busyTaskId !== null || lifecycleBusy || formPending) return;
+    setMenuState(null);
     setDeleteError(null);
     setDeleteTarget(task);
     setNotice(null);
   }
 
   function closeDeleteConfirm() {
-    // While the delete is in flight the dialog cannot be dismissed: the user must see the
-    // authoritative result (removed card or retained card + retryable error).
     if (deletePending) return;
     setDeleteTarget(null);
     setDeleteError(null);
@@ -407,9 +656,12 @@ export default function TasksPage({ api = tauriApi }: { api?: DesktopApi }) {
     setNotice(null);
     try {
       const result = await api.deleteTask(deleteTarget.id);
-      // `changed: false` (already deleted, e.g. another click won) is still success: the
-      // persisted Task is deleted, so it must leave every live column and count.
+      // `changed: false` (already deleted) is still success: it leaves every live column.
       setTasks((current) => (current ?? []).filter((task) => task.id !== result.task.id));
+      setSelectedTaskId((current) => (current === result.task.id ? null : current));
+      setEditor((current) =>
+        current?.mode === 'edit' && current.taskId === result.task.id ? null : current,
+      );
       setDeleteTarget(null);
       setNotice(
         `已删除 Task「${result.task.title}」：已从看板隐藏，可在「已删除 Task…」中恢复。`,
@@ -438,8 +690,6 @@ export default function TasksPage({ api = tauriApi }: { api?: DesktopApi }) {
     try {
       const next = await api.listDeletedTasks();
       if (deletedRequestRef.current !== requestId) return;
-      // Defensive: the deleted panel only ever lists rows carrying a deleted marker, and
-      // mirrors the server's deleted_at DESC, id ASC order.
       setDeletedTasks(sortDeletedTasks(next.filter((task) => task.deletedAt !== null)));
     } catch (error) {
       if (deletedRequestRef.current !== requestId) return;
@@ -473,12 +723,9 @@ export default function TasksPage({ api = tauriApi }: { api?: DesktopApi }) {
     try {
       const result = await api.restoreTask(task.id);
       const restored = result.task;
-      // Restore puts the SAME Task row back into the active list; the shared sorter places
-      // it in its original status column, priority / due-date / created order. `changed:false`
-      // (already live) is still success and still puts the persisted Task on the board.
       setTasks((current) => {
         const remaining = (current ?? []).filter((item) => item.id !== restored.id);
-        return sortTasks(restored.deletedAt === null ? [...remaining, restored] : remaining);
+        return sortTaskList(restored.deletedAt === null ? [...remaining, restored] : remaining);
       });
       if (restored.deletedAt === null) {
         setDeletedTasks((current) => (current ?? []).filter((item) => item.id !== restored.id));
@@ -487,7 +734,6 @@ export default function TasksPage({ api = tauriApi }: { api?: DesktopApi }) {
         );
       }
     } catch (error) {
-      // Keep the item in the deleted list and its error; the same button retries.
       setRestoreErrors((current) => ({
         ...current,
         [task.id]: `恢复失败：${errorMessage(error)}`,
@@ -497,7 +743,98 @@ export default function TasksPage({ api = tauriApi }: { api?: DesktopApi }) {
     }
   }
 
-  const projectList = projects ?? [];
+  function openTaskMenu(taskId: string, button: HTMLButtonElement) {
+    if (busyTaskId !== null || lifecycleBusy || formPending) return;
+    if (menuState?.taskId === taskId) {
+      setMenuState(null);
+      return;
+    }
+    const rect = button.getBoundingClientRect();
+    const width = 158;
+    const height = 86;
+    const left = Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8));
+    const below = rect.bottom + 5;
+    const top =
+      below + height > window.innerHeight
+        ? Math.max(8, rect.top - height - 5)
+        : below;
+    setMenuState({ taskId, top, left });
+  }
+
+  function clearDragState() {
+    draggingTaskRef.current = null;
+    setDraggingTaskId(null);
+    setDragOverStatus(null);
+  }
+
+  function handleCardDragStart(event: DragEvent<HTMLElement>, task: Task) {
+    if (dragDisabled) {
+      event.preventDefault();
+      return;
+    }
+    setMenuState(null);
+    draggingTaskRef.current = task.id;
+    setDraggingTaskId(task.id);
+    if (event.dataTransfer) {
+      event.dataTransfer.effectAllowed = 'move';
+      try {
+        event.dataTransfer.setData('text/plain', task.id);
+      } catch {
+        // Some test environments expose a minimal DataTransfer; the ref remains authoritative.
+      }
+    }
+  }
+
+  function handleCardDragEnd() {
+    clearDragState();
+  }
+
+  function handleColumnDragOver(event: DragEvent<HTMLElement>, status: TaskStatus) {
+    const taskId = draggingTaskRef.current;
+    if (taskId === null || busyTaskId !== null || lifecycleBusy || formPending) return;
+    const task = tasks?.find((item) => item.id === taskId);
+    if (!task || task.status === status) return;
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+    if (dragOverStatus !== status) setDragOverStatus(status);
+  }
+
+  function handleColumnDragLeave(event: DragEvent<HTMLElement>, status: TaskStatus) {
+    const related = event.relatedTarget as Node | null;
+    if (related !== null && event.currentTarget.contains(related)) return;
+    if (dragOverStatus === status) setDragOverStatus(null);
+  }
+
+  function handleColumnDrop(event: DragEvent<HTMLElement>, status: TaskStatus) {
+    event.preventDefault();
+    const transferId =
+      typeof event.dataTransfer?.getData === 'function'
+        ? event.dataTransfer.getData('text/plain')
+        : '';
+    const taskId = draggingTaskRef.current ?? (transferId || null);
+    clearDragState();
+    if (taskId === null) return;
+    const task = tasks?.find((item) => item.id === taskId);
+    if (!task || task.status === status) return;
+    void moveTask(task, status);
+  }
+
+  function dueFor(task: Task): { label: string | null; overdue: boolean } {
+    if (task.dueDate === null) return { label: null, overdue: false };
+    const summary = dueDateSummary(task.dueDate, todayKey);
+    if (task.dueDate === todayKey) return { label: '今天截止', overdue: false };
+    if (task.dueDate < todayKey) {
+      return { label: `已逾期 · ${summary.shortDate ?? task.dueDate}`, overdue: true };
+    }
+    return { label: summary.shortDate ?? task.dueDate, overdue: false };
+  }
+
+  function projectTextFor(task: Task): string | null {
+    const project = projectList.find((item) => item.id === task.projectId);
+    if (project) return projectLabel(project);
+    return task.projectId ? '未知 Project' : null;
+  }
+
   const projectHint =
     projects !== null && projects.length === 0
       ? '还没有已确认的 Project；Task 可以先保持未关联。'
@@ -506,29 +843,33 @@ export default function TasksPage({ api = tauriApi }: { api?: DesktopApi }) {
     draft.projectId !== '' && !projectList.some((project) => project.id === draft.projectId);
 
   return (
-    <div className="page-frame tasks-page">
-      <PageHeader
-        eyebrow="WORKSPACE / TASKS"
-        title="Tasks"
-        description="个人 Task 看板：六个状态固定展示、可自由流转，列内按优先级与截止日期稳定排序。进入 DONE 记录完成时间，CANCELLED 不视为完成。"
-        actions={
-          <>
-            <Button
-              variant="quiet"
-              onClick={openDeletedList}
-              disabled={!ready || busyTaskId !== null || lifecycleBusy}
-            >
-              已删除 Task…
-            </Button>
-            <Button
-              onClick={openCreate}
-              disabled={!ready || busyTaskId !== null || lifecycleBusy}
-            >
-              新建 Task
-            </Button>
-          </>
-        }
-      />
+    <div className="page-frame tasks-page tasks-index-page">
+      <header className="tasks-index-header">
+        <div>
+          <h1>Tasks</h1>
+          <p className="tasks-index-description">管理你的个人任务。</p>
+        </div>
+        <div className="tasks-index-actions">
+          <button
+            className="task-icon-button"
+            type="button"
+            aria-label="已删除 Task…"
+            title="已删除 Task…"
+            disabled={!ready || busyTaskId !== null || lifecycleBusy}
+            onClick={openDeletedList}
+          >
+            <History size={16} strokeWidth={1.75} aria-hidden="true" />
+          </button>
+          <ThemeToggleButton />
+          <Button
+            onClick={openCreate}
+            disabled={!ready || busyTaskId !== null || lifecycleBusy}
+          >
+            <Plus size={15} strokeWidth={1.8} aria-hidden="true" />
+            新建 Task
+          </Button>
+        </div>
+      </header>
 
       {notice && (
         <p className="form-message is-saved task-notice" role="status">
@@ -564,80 +905,476 @@ export default function TasksPage({ api = tauriApi }: { api?: DesktopApi }) {
       {ready && tasks !== null && projects !== null && (
         <>
           {tasks.length === 0 && (
-            <StatePanel
-              kind="empty"
-              title="还没有 Task"
-              description="创建第一个 Task 开始使用看板；它可以不关联任何 Project。"
-              action={<Button onClick={openCreate}>创建第一个 Task</Button>}
-            />
+            <p className="task-empty-note">
+              <strong>还没有 Task</strong>。点击右上角「新建 Task」创建第一个。
+            </p>
           )}
-          <div className="task-board-toolbar">
-            <p className="task-board-count">
-              共 {tasks.length} 个 Task · 已完成 {completedTotal}
-            </p>
-            <p className="task-board-order">
-              列内按 优先级（URGENT &gt; HIGH &gt; MEDIUM &gt; LOW &gt; 未设置）→ 截止日期（早→晚，未设置在后）→
-              创建时间 → ID 排序。列顺序只是建议：任何 Task 都可以通过卡片上的状态选择移动到任意状态，不依赖拖拽。
-            </p>
-          </div>
+
+          <section className="tasks-toolbar" aria-label="任务筛选与排序">
+            <div className="task-search">
+              <Search size={14} strokeWidth={1.75} aria-hidden="true" />
+              <input
+                type="search"
+                aria-label="搜索任务"
+                placeholder="搜索任务…"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                autoComplete="off"
+              />
+            </div>
+            <div className="task-filter is-project">
+              <select
+                aria-label="按项目筛选"
+                value={projectFilter}
+                onChange={(event) => setProjectFilter(event.target.value)}
+              >
+                <option value="all">全部项目</option>
+                <option value="none">未关联</option>
+                {projectList.map((project) => (
+                  <option key={project.id} value={project.id}>
+                    {projectLabel(project)}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown size={13} strokeWidth={1.8} aria-hidden="true" />
+            </div>
+            <div className="task-filter is-priority">
+              <select
+                aria-label="按优先级筛选"
+                value={priorityFilter}
+                onChange={(event) =>
+                  setPriorityFilter(event.target.value as 'all' | 'none' | TaskPriority)
+                }
+              >
+                <option value="all">全部优先级</option>
+                <option value="URGENT">紧急</option>
+                <option value="HIGH">高</option>
+                <option value="MEDIUM">中</option>
+                <option value="LOW">低</option>
+                <option value="none">未设置</option>
+              </select>
+              <ChevronDown size={13} strokeWidth={1.8} aria-hidden="true" />
+            </div>
+            <div className="task-sort">
+              <button
+                className="task-sort-trigger"
+                type="button"
+                aria-label={`排序方式：${sortLabel}`}
+                aria-haspopup="listbox"
+                aria-expanded={sortOpen}
+                onClick={() => setSortOpen((current) => !current)}
+              >
+                <ArrowUpDown size={14} strokeWidth={1.75} aria-hidden="true" />
+                <span>{sortLabel}</span>
+                <ChevronDown size={14} strokeWidth={1.75} aria-hidden="true" />
+              </button>
+              {sortOpen && (
+                <div className="sort-popover" role="listbox" aria-label="排序方式">
+                  <p className="sort-popover-heading">排序方式</p>
+                  {SORT_OPTIONS.map((option) => {
+                    const selected = option.value === sortKey;
+                    return (
+                      <button
+                        key={option.value}
+                        className={`sort-option${selected ? ' is-selected' : ''}`}
+                        type="button"
+                        role="option"
+                        aria-selected={selected}
+                        onClick={() => {
+                          setSortKey(option.value);
+                          setSortOpen(false);
+                        }}
+                      >
+                        <span>
+                          <strong>{option.label}</strong>
+                          <small>{option.description}</small>
+                        </span>
+                        {selected && <Check size={14} strokeWidth={1.8} aria-hidden="true" />}
+                      </button>
+                    );
+                  })}
+                  <p className="sort-popover-note">
+                    默认排序沿用原有规则；其余选项只改变当前视图顺序。
+                  </p>
+                </div>
+              )}
+            </div>
+            {filtersActive && (
+              <button
+                className="task-clear-filters"
+                type="button"
+                onClick={() => {
+                  setQuery('');
+                  setProjectFilter('all');
+                  setPriorityFilter('all');
+                }}
+              >
+                清除筛选
+              </button>
+            )}
+          </section>
+
+          <dl className="task-overview" aria-label="任务数量概览">
+            <div className="task-overview-item" data-metric="all">
+              <dt>全部任务</dt>
+              <dd>{counts.all}</dd>
+            </div>
+            <div className="task-overview-item" data-metric="unfinished">
+              <dt>未完成任务</dt>
+              <dd>{counts.unfinished}</dd>
+            </div>
+            <div className="task-overview-item" data-metric="completed">
+              <dt>已完成任务</dt>
+              <dd>{counts.completed}</dd>
+            </div>
+            <div className="task-overview-item is-cancelled" data-metric="cancelled">
+              <dt>已取消</dt>
+              <dd>{counts.cancelled}</dd>
+            </div>
+          </dl>
+
           <div
-            className="task-board"
+            className="task-board-scroll"
             role="region"
-            aria-label="Task 看板"
-            aria-busy={busyTaskId !== null || formPending || lifecycleBusy}
+            aria-label="Task 看板，可横向滚动"
+            tabIndex={0}
           >
-            {TASK_STATUSES.map((status) => {
-              const columnTasks = tasks.filter((task) => task.status === status);
-              return (
-                <section
-                  key={status}
-                  className="task-column"
-                  data-status={status}
-                  aria-labelledby={`task-column-${status}`}
-                >
-                  <header className="task-column-head">
-                    <h2 id={`task-column-${status}`}>
-                      {status} {STATUS_LABEL[status]}
-                    </h2>
-                    <span className="task-column-count" aria-label={`${columnTasks.length} 个 Task`}>
-                      {columnTasks.length}
-                    </span>
-                  </header>
-                  {columnTasks.length === 0 ? (
-                    <p className="task-column-empty">暂无 Task</p>
-                  ) : (
-                    <ul className="task-list" aria-label={`${status} Task`}>
-                      {columnTasks.map((task) => (
-                        <li key={task.id}>
-                          <TaskCard
-                            task={task}
-                            project={projectList.find((project) => project.id === task.projectId)}
-                            busy={busyTaskId === task.id}
-                            controlsDisabled={busyTaskId !== null || lifecycleBusy}
-                            actionError={taskErrors[task.id]}
-                            onEdit={openEdit}
-                            onDelete={openDeleteConfirm}
-                            onMove={(current, target) => {
-                              void moveTask(current, target);
-                            }}
-                          />
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </section>
-              );
-            })}
+            <div
+              className="task-board"
+              role="region"
+              aria-label="Task 看板"
+              aria-busy={busyTaskId !== null || formPending || lifecycleBusy}
+            >
+              {TASK_STATUSES.map((status) => {
+                const columnTasks = visibleTasks.filter((task) => task.status === status);
+                const collapsible = status === 'DONE' || status === 'CANCELLED';
+                const collapsed = collapsible && collapsedColumns[status];
+                return (
+                  <section
+                    key={status}
+                    className={`task-column${collapsed ? ' is-collapsed' : ''}${dragOverStatus === status ? ' is-drop-target' : ''}`}
+                    data-status={status}
+                    aria-labelledby={`task-column-${status}`}
+                    onDragOver={(event) => handleColumnDragOver(event, status)}
+                    onDragLeave={(event) => handleColumnDragLeave(event, status)}
+                    onDrop={(event) => handleColumnDrop(event, status)}
+                  >
+                    <header className="task-column-head">
+                      <h2
+                        id={`task-column-${status}`}
+                        className="task-column-title"
+                        aria-label={`${STATUS_LABEL[status]} ${status}`}
+                      >
+                        <i
+                          className={`task-status-dot ${STATUS_DOT_CLASS[status]}`}
+                          aria-hidden="true"
+                        />
+                        <span>{STATUS_LABEL[status]}</span>
+                        <span className="task-status-code">{status}</span>
+                      </h2>
+                      <div className="task-column-side">
+                        <span
+                          className="task-column-count"
+                          aria-label={`${columnTasks.length} 个任务`}
+                        >
+                          {columnTasks.length}
+                        </span>
+                        {collapsible && (
+                          <button
+                            className="task-column-collapse"
+                            type="button"
+                            aria-label={`${collapsed ? '展开' : '收起'}${STATUS_LABEL[status]}列`}
+                            aria-expanded={!collapsed}
+                            onClick={() =>
+                              setCollapsedColumns((current) => ({
+                                ...current,
+                                [status]: !current[status],
+                              }))
+                            }
+                          >
+                            <ChevronDown size={14} strokeWidth={1.75} aria-hidden="true" />
+                          </button>
+                        )}
+                      </div>
+                    </header>
+                    {collapsed ? null : columnTasks.length === 0 ? (
+                      <p className="task-column-empty">暂无任务</p>
+                    ) : (
+                      <ul className="task-list" aria-label={`${STATUS_LABEL[status]}任务`}>
+                        {columnTasks.map((task) => {
+                          const due = dueFor(task);
+                          return (
+                            <li key={task.id}>
+                              <TaskCard
+                                task={task}
+                                projectText={projectTextFor(task)}
+                                dueLabel={due.label}
+                                overdue={due.overdue}
+                                busy={busyTaskId === task.id}
+                                controlsDisabled={
+                                  busyTaskId !== null || lifecycleBusy || formPending
+                                }
+                                actionError={taskErrors[task.id]}
+                                selected={selectedTaskId === task.id}
+                                menuOpen={menuState?.taskId === task.id}
+                                isDragging={draggingTaskId === task.id}
+                                canDrag={!dragDisabled}
+                                onOpen={() => openTaskView(task)}
+                                onToggleMenu={(button) => openTaskMenu(task.id, button)}
+                                onDragStart={handleCardDragStart}
+                                onDragEnd={handleCardDragEnd}
+                              />
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                  </section>
+                );
+              })}
+            </div>
           </div>
         </>
       )}
 
+      {menuState !== null &&
+        menuTask !== null &&
+        createPortal(
+          <div
+            className="task-more-menu"
+            role="menu"
+            aria-label="更多操作"
+            style={{ top: menuState.top, left: menuState.left }}
+          >
+            <button
+              type="button"
+              role="menuitem"
+              aria-label={`编辑 Task「${menuTask.title}」`}
+              onClick={() => beginEdit(menuTask)}
+            >
+              <Pencil size={14} strokeWidth={1.75} aria-hidden="true" />
+              编辑
+            </button>
+            <hr />
+            <button
+              type="button"
+              role="menuitem"
+              className="is-danger"
+              aria-label={`删除 Task「${menuTask.title}」`}
+              onClick={() => {
+                setMenuState(null);
+                openDeleteConfirm(menuTask);
+              }}
+            >
+              <Trash2 size={14} strokeWidth={1.75} aria-hidden="true" />
+              删除
+            </button>
+          </div>,
+          document.body,
+        )}
+
+      {selectedTask !== null && (
+        <div className="task-drawer-layer">
+          <div className="task-drawer-scrim" onClick={closeDrawer} aria-hidden="true" />
+          <aside
+            className="task-drawer"
+            role="dialog"
+            aria-modal="true"
+            aria-label={drawerEditing ? '编辑 Task' : `任务详情：${selectedTask.title}`}
+          >
+            <header className="task-drawer-head">
+              <div className="drawer-status">
+                <i
+                  className={`task-status-dot ${STATUS_DOT_CLASS[selectedTask.status]}`}
+                  aria-hidden="true"
+                />
+                <span>{STATUS_LABEL[selectedTask.status]}</span>
+                <code>{selectedTask.status}</code>
+              </div>
+              <button
+                type="button"
+                className="task-icon-button"
+                aria-label="关闭任务详情"
+                title="关闭"
+                onClick={closeDrawer}
+              >
+                <X size={16} strokeWidth={1.8} aria-hidden="true" />
+              </button>
+            </header>
+
+            <div className="task-drawer-body">
+              {drawerEditing ? (
+                <form
+                  id="task-drawer-edit-form"
+                  className="task-form task-drawer-form"
+                  onSubmit={(event) => {
+                    void submitEditor(event);
+                  }}
+                  noValidate
+                >
+                  <TaskFormFields
+                    draft={draft}
+                    updateDraft={updateDraft}
+                    projectList={projectList}
+                    projectHint={projectHint}
+                    hasUnknownProject={hasUnknownProject}
+                    formPending={formPending}
+                  />
+                  {formError && (
+                    <p className="form-message is-error" role="alert">
+                      {formError}
+                    </p>
+                  )}
+                </form>
+              ) : (
+                <>
+                  <h2 className="task-drawer-title">{selectedTask.title}</h2>
+                  <p
+                    className={`task-drawer-description${selectedTask.description ? '' : ' is-empty'}`}
+                  >
+                    {selectedTask.description ?? '暂无描述'}
+                  </p>
+                  <dl className="task-drawer-properties">
+                    <div>
+                      <dt>所属项目</dt>
+                      <dd>
+                        {projectTextFor(selectedTask) === null ? (
+                          <span className="drawer-value-muted">未关联</span>
+                        ) : (
+                          <span className="drawer-inline-value">
+                            <Folder size={13} strokeWidth={1.7} aria-hidden="true" />
+                            {projectTextFor(selectedTask)}
+                          </span>
+                        )}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>优先级</dt>
+                      <dd>
+                        {selectedTask.priority ? (
+                          <span
+                            className={`drawer-inline-value task-priority ${PRIORITY_CLASS[selectedTask.priority]}`}
+                          >
+                            <Flag size={13} strokeWidth={1.7} aria-hidden="true" />
+                            {selectedTask.priority} · {PRIORITY_LABEL[selectedTask.priority]}
+                          </span>
+                        ) : (
+                          <span className="drawer-value-muted">未设置</span>
+                        )}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>状态</dt>
+                      <dd>
+                        <div className="drawer-select-wrap">
+                          <select
+                            aria-label={`移动 Task「${selectedTask.title}」`}
+                            value={selectedTask.status}
+                            disabled={busyTaskId !== null || lifecycleBusy || formPending}
+                            onChange={(event) => {
+                              void moveTask(selectedTask, event.target.value as TaskStatus);
+                            }}
+                          >
+                            {TASK_STATUSES.map((status) => (
+                              <option key={status} value={status}>
+                                {status} · {STATUS_LABEL[status]}
+                              </option>
+                            ))}
+                          </select>
+                          <ChevronDown size={13} strokeWidth={1.8} aria-hidden="true" />
+                        </div>
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>截止日期</dt>
+                      <dd>
+                        {selectedTask.dueDate ? (
+                          <time dateTime={selectedTask.dueDate}>{selectedTask.dueDate}</time>
+                        ) : (
+                          <span className="drawer-value-muted">未设置</span>
+                        )}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>创建时间</dt>
+                      <dd>
+                        <time dateTime={isoDateTime(selectedTask.createdAt)}>
+                          {localTimestamp(selectedTask.createdAt)}
+                        </time>
+                      </dd>
+                    </div>
+                    {selectedTask.status === 'DONE' && selectedTask.completedAt !== null && (
+                      <div>
+                        <dt>完成时间</dt>
+                        <dd>
+                          <time dateTime={isoDateTime(selectedTask.completedAt)}>
+                            {localTimestamp(selectedTask.completedAt)}
+                          </time>
+                        </dd>
+                      </div>
+                    )}
+                  </dl>
+                  {busyTaskId === selectedTask.id && (
+                    <p className="task-drawer-pending" role="status">
+                      正在保存状态…
+                    </p>
+                  )}
+                  {taskErrors[selectedTask.id] && (
+                    <p className="task-drawer-error" role="alert">
+                      {taskErrors[selectedTask.id]}
+                    </p>
+                  )}
+                </>
+              )}
+            </div>
+
+            <footer className="task-drawer-footer">
+              {drawerEditing ? (
+                <>
+                  <Button
+                    variant="ghost"
+                    onClick={closeEditor}
+                    disabled={formPending}
+                  >
+                    取消
+                  </Button>
+                  <Button type="submit" form="task-drawer-edit-form" disabled={formPending}>
+                    {formPending ? '正在保存…' : '保存修改'}
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    className="drawer-danger-button"
+                    aria-label={`删除 Task「${selectedTask.title}」`}
+                    disabled={busyTaskId !== null || lifecycleBusy || formPending}
+                    onClick={() => openDeleteConfirm(selectedTask)}
+                  >
+                    <Trash2 size={14} strokeWidth={1.75} aria-hidden="true" />
+                    删除
+                  </button>
+                  <Button
+                    aria-label={`编辑 Task「${selectedTask.title}」`}
+                    disabled={busyTaskId !== null || lifecycleBusy || formPending}
+                    onClick={() => beginEdit(selectedTask)}
+                  >
+                    <Pencil size={14} strokeWidth={1.75} aria-hidden="true" />
+                    编辑 Task
+                  </Button>
+                </>
+              )}
+            </footer>
+          </aside>
+        </div>
+      )}
+
       <Modal
-        open={editor !== null}
-        title={editor?.mode === 'edit' ? '编辑 Task' : '新建 Task'}
+        open={editor?.mode === 'create'}
+        title="新建 Task"
         onClose={closeEditor}
       >
-        {editor !== null && (
+        {editor?.mode === 'create' && (
           <form
             className="task-form"
             onSubmit={(event) => {
@@ -645,94 +1382,14 @@ export default function TasksPage({ api = tauriApi }: { api?: DesktopApi }) {
             }}
             noValidate
           >
-            <TextField
-              label="标题"
-              value={draft.title}
-              onChange={(event) =>
-                setDraft((current) => ({ ...current, title: event.target.value }))
-              }
-              disabled={formPending}
-              maxLength={200}
-              hint="必填，最多 200 个字符。"
-              autoFocus
+            <TaskFormFields
+              draft={draft}
+              updateDraft={updateDraft}
+              projectList={projectList}
+              projectHint={projectHint}
+              hasUnknownProject={hasUnknownProject}
+              formPending={formPending}
             />
-            <TextAreaField
-              label="描述"
-              value={draft.description}
-              onChange={(event) =>
-                setDraft((current) => ({ ...current, description: event.target.value }))
-              }
-              disabled={formPending}
-              maxLength={10000}
-              rows={5}
-              hint="可选，最多 10000 个字符。"
-            />
-            <SelectField
-              label="Project"
-              value={draft.projectId}
-              onChange={(event) =>
-                setDraft((current) => ({ ...current, projectId: event.target.value }))
-              }
-              disabled={formPending}
-              hint={projectHint}
-            >
-              <option value="">未关联</option>
-              {projectList.map((project) => (
-                <option key={project.id} value={project.id}>
-                  {projectLabel(project)}
-                </option>
-              ))}
-              {hasUnknownProject && (
-                <option value={draft.projectId}>未知 Project（保留当前关联）</option>
-              )}
-            </SelectField>
-            <div className="task-form-optional-grid">
-              <SelectField
-                label="优先级"
-                value={draft.priority}
-                onChange={(event) =>
-                  setDraft((current) => ({
-                    ...current,
-                    priority: event.target.value as TaskPriority | '',
-                  }))
-                }
-                disabled={formPending}
-                hint="可选。排序权重：URGENT > HIGH > MEDIUM > LOW > 未设置。"
-              >
-                <option value="">未设置</option>
-                {TASK_PRIORITIES.map((priority) => (
-                  <option key={priority} value={priority}>
-                    {priority} · {PRIORITY_LABEL[priority]}
-                  </option>
-                ))}
-              </SelectField>
-              <div className="task-form-date">
-                <TextField
-                  label="截止日期"
-                  type="date"
-                  value={draft.dueDate}
-                  onChange={(event) =>
-                    setDraft((current) => ({ ...current, dueDate: event.target.value }))
-                  }
-                  disabled={formPending}
-                  hint="可选。本机日历日期 YYYY-MM-DD（0001–9999），不含时刻。"
-                />
-                <Button
-                  variant="ghost"
-                  onClick={() =>
-                    setDraft((current) => ({ ...current, dueDate: '' }))
-                  }
-                  disabled={formPending || draft.dueDate === ''}
-                >
-                  清空日期
-                </Button>
-              </div>
-            </div>
-            <p className="task-form-note">
-              一个 Task 最多直接归属一个 Project，可不关联。优先级与截止日期可选且可清空；截止日期只表示本机日历日期，
-              不含时刻、不做时区换算，也不会发送提醒。Task 是 DevDesk 本地工作项，不会根据 Session 或 PR
-              状态自动改变。
-            </p>
             {formError && (
               <p className="form-message is-error" role="alert">
                 {formError}
@@ -743,13 +1400,7 @@ export default function TasksPage({ api = tauriApi }: { api?: DesktopApi }) {
                 取消
               </Button>
               <Button type="submit" disabled={formPending}>
-                {formPending
-                  ? editor.mode === 'edit'
-                    ? '正在保存…'
-                    : '正在创建…'
-                  : editor.mode === 'edit'
-                    ? '保存修改'
-                    : '创建 Task'}
+                {formPending ? '正在创建…' : '创建 Task'}
               </Button>
             </div>
           </form>
@@ -855,12 +1506,7 @@ export default function TasksPage({ api = tauriApi }: { api?: DesktopApi }) {
                   {deletedTasks.map((task) => {
                     const restoring = restoringTaskId === task.id;
                     const restoringAny = restoringTaskId !== null;
-                    const project = projectList.find((item) => item.id === task.projectId);
-                    const projectText = project
-                      ? projectLabel(project)
-                      : task.projectId
-                        ? '未知 Project'
-                        : '未关联';
+                    const projectText = projectTextFor(task);
                     const deletedAt = task.deletedAt ?? 0;
                     return (
                       <li key={task.id}>
@@ -901,7 +1547,9 @@ export default function TasksPage({ api = tauriApi }: { api?: DesktopApi }) {
                           </p>
                           <p className="task-card-meta-row">
                             <span className="task-meta-label">Project</span>
-                            <span className="task-card-meta-value">{projectText}</span>
+                            <span className="task-card-meta-value">
+                              {projectText ?? '未关联'}
+                            </span>
                           </p>
                           <p className="task-deleted-time">
                             删除于{' '}
