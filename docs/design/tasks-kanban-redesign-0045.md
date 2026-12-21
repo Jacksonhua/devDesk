@@ -43,7 +43,7 @@
 - 受影响旧测试：`App.navigation.test.tsx`、`ThemeToggle.test.tsx` 连同上述 2 文件一起运行：**4 文件 / 46 项通过**。
 - `pnpm exec tsc --noEmit`：通过；`pnpm build`（`tsc --noEmit && vite build`）：通过；仅有既有 >500kB chunk 提示。
 - 未改 Rust / Migration / 数据库，因此没有重复跑 Rust 测试。
-- 合并最新 main 后的最终前端全量门禁记录在交付报告中。
+- 最终树（已合入最新 main）：`pnpm exec tsc --noEmit` 通过；`pnpm build` 通过；`pnpm exec vitest run --maxWorkers=2 --testTimeout=20000`：**28 文件 / 400 项通过**；`git diff --check` 通过。
 
 ## 6. 真实 Tauri / WebView2 验证
 
