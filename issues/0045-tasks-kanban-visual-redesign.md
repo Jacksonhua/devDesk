@@ -4,9 +4,10 @@ title: "Tasks 看板视觉重构与拖拽状态变更"
 milestone: M1
 type: AFK
 label: ready-for-agent
-status: in_progress
+status: done
 blocked_by: []
 started_at: 2026-12-21T13:03:15.521Z
+completed_at: 2026-12-21T13:30:34.388Z
 ---
 
 # 0045 — Tasks 看板视觉重构与拖拽状态变更
