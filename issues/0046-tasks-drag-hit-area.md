@@ -4,8 +4,9 @@ title: "修复 Tasks 拖拽落点范围：空列下方与列间空隙"
 milestone: M1
 type: AFK
 label: ready-for-agent
-status: open
+status: in_progress
 blocked_by: []
+started_at: 2026-12-21T13:59:06.552Z
 ---
 
 # 0046 — 修复 Tasks 拖拽落点范围：空列下方与列间空隙
