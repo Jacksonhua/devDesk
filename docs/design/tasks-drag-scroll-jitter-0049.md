@@ -43,6 +43,6 @@
 
 ## 4. 最终门禁
 
-- 最终树（合入最新 main 后）：见交付回报的测试与构建结果。
+- 最终树（合入最新 main 后）：`pnpm exec vitest run --maxWorkers=2 --testTimeout=20000`：**28 文件 / 406 项通过**；`pnpm build` 通过（仅既有 >500kB chunk 提示）；`git diff --check` 通过。
 - 未改 Rust/数据库；0047 的 `cargo test --test installer_config` 结论仍有效。
 - 未替换已安装客户端；未 push。
