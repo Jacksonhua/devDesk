@@ -2526,7 +2526,7 @@ dialog{color:var(--ink);background:var(--surface-1);border:1px solid var(--hairl
         </span>
         <span class="type-badge" title="可直接实现与测试">AFK</span>
         <span class="task-milestone">M1</span>
-        <span class="criteria-fraction" title="2 / 4 条验收项已完成">2<span>/4</span></span>
+        <span class="criteria-fraction" title="3 / 4 条验收项已完成">3<span>/4</span></span>
         <span class="status status-in_progress"><i aria-hidden="true"></i>进行中</span>
         <span class="chevron" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
       </summary>
@@ -2534,8 +2534,8 @@ dialog{color:var(--ink);background:var(--surface-1);border:1px solid var(--hairl
         <div class="task-panel-main">
           <div class="panel-label">What to build</div>
           <div class="summary-copy"><p>优化 Tasks 看板拖拽手感（0047 已确认真实拖动可用）：(1) 拖拽时用整张任务卡作为 drag image，并按按下点计算偏移，替换当前从透明覆盖按钮产生的近乎空的默认拖影；(2) 指针靠近看板可视区左右边缘时自动横向滚动，便于在 1440/1008/760 宽度到达屏外状态列，到边界停止；(3) 给目标列高亮增加克制的 120ms 过渡并保留 reduced-motion；(4) 用测试覆盖自定义拖影参数与边缘滚动辅助函数，重建预览验证。不改任何数据/API/DB/状态语义，不替换已安装客户端。</p></div>
-          <div class="criteria-heading"><span class="panel-label">Acceptance criteria</span><span class="criteria-count">2 / 4</span></div>
-          <div class="criteria-progress"><span style="width:50%"></span></div>
+          <div class="criteria-heading"><span class="panel-label">Acceptance criteria</span><span class="criteria-count">3 / 4</span></div>
+          <div class="criteria-progress"><span style="width:75%"></span></div>
           <ol class="criterion-list">
     <li class="criterion">
       <label>
@@ -2554,7 +2554,7 @@ dialog{color:var(--ink);background:var(--surface-1);border:1px solid var(--hairl
     <li class="criterion">
       <label>
         <input type="checkbox" class="crit-toggle" data-task="0048" data-index="2"
-           disabled />
+          checked disabled />
         <span>目标列高亮过渡 120ms 且不影响 reduced-motion；已有整卡拖拽、列间/空白落点、失败不乐观移动、键盘/触屏抽屉替代路径不回归。</span>
       </label>
     </li>
@@ -2577,7 +2577,7 @@ dialog{color:var(--ink);background:var(--surface-1);border:1px solid var(--hairl
         <code>F:\AI_space\devdesk\.worktrees\M1\0048-tasks-drag-polish</code>
         
       </div>
-      <ul class="reasons"><li>还有 2 条验收项未勾选</li></ul>
+      <ul class="reasons"><li>还有 1 条验收项未勾选</li></ul>
       
     </div>
       </div>
@@ -4186,7 +4186,7 @@ dialog{color:var(--ink);background:var(--surface-1);border:1px solid var(--hairl
     </section>
       <div class="empty-filter" id="empty-filter" hidden>没有符合当前筛选条件的任务。清除搜索或重置筛选再看一次。</div>
     </section>
-    <footer class="footer"><span>Source of truth <code>issues/*.md</code> on main</span><span>Snapshot <time datetime="2026-12-21T14:59:12.941Z">2026-12-21 14:59:12 UTC</time></span></footer>
+    <footer class="footer"><span>Source of truth <code>issues/*.md</code> on main</span><span>Snapshot <time datetime="2026-12-21T14:59:14.485Z">2026-12-21 14:59:14 UTC</time></span></footer>
   </main>
   
   <script>
