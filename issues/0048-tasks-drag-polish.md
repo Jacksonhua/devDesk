@@ -4,8 +4,9 @@ title: "优化 Tasks 拖拽手感：完整卡片拖影与边缘自动横滚"
 milestone: M1
 type: AFK
 label: ready-for-agent
-status: open
+status: in_progress
 blocked_by: []
+started_at: 2026-12-21T14:52:14.891Z
 ---
 
 # 0048 — 优化 Tasks 拖拽手感：完整卡片拖影与边缘自动横滚
