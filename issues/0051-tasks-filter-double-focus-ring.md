@@ -4,8 +4,9 @@ title: "修复 Tasks 筛选下拉双重焦点框"
 milestone: M1
 type: AFK
 label: ready-for-agent
-status: open
+status: in_progress
 blocked_by: []
+started_at: 2026-12-21T15:25:16.040Z
 ---
 
 # 0051 — 修复 Tasks 筛选下拉双重焦点框
