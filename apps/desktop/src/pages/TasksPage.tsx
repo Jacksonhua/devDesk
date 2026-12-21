@@ -1124,6 +1124,7 @@ export default function TasksPage({ api = tauriApi }: { api?: DesktopApi }) {
               role="region"
               aria-label="Task 看板"
               aria-busy={busyTaskId !== null || formPending || lifecycleBusy}
+              onDragEnter={handleBoardDragOver}
               onDragOver={handleBoardDragOver}
               onDrop={handleBoardDrop}
             >
