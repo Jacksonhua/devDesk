@@ -1740,10 +1740,41 @@ describe('Tasks redesign interactions', () => {
     expect(card.classList.contains('is-dragging')).toBe(true);
   });
 
-  it('auto-scrolls the board while dragging near its visual edges and clamps at both ends', async () => {
+  it('leaves drag auto-scroll to the browser and does not add a second programmatic scroll', async () => {
     const api = makeApi({ listTasks: vi.fn().mockResolvedValue([makeTask()]) });
     await renderLoaded(api);
     const board = screen.getByRole('region', { name: 'Task 看板' });
+    const card = screen.getByRole('article', { name: 'Alpha task' });
+    const scroller = document.querySelector('.task-board-scroll') as HTMLDivElement;
+    Object.defineProperty(scroller, 'clientWidth', { value: 400, configurable: true });
+    Object.defineProperty(scroller, 'scrollWidth', { value: 1200, configurable: true });
+    const original = HTMLElement.prototype.getBoundingClientRect;
+    const spy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      if (this === scroller) {
+        return { x: 0, y: 0, left: 0, top: 0, right: 400, bottom: 300, width: 400, height: 300, toJSON() {} } as DOMRect;
+      }
+      return original.call(this);
+    });
+    try {
+      scroller.scrollLeft = 400;
+      fireEvent.dragStart(card);
+      fireBoardDragPointerEvent(board, 'dragover', 390, 150);
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      expect(scroller.scrollLeft).toBe(400);
+      fireEvent.dragEnd(card);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('resolves the target from pointer x as the board scrolls and ignores a stale drop target', async () => {
+    const setTaskStatus = vi.fn().mockResolvedValue(makeTask({ status: 'IN_PROGRESS', updatedAt: T0 + 20 }));
+    const api = makeApi({ listTasks: vi.fn().mockResolvedValue([makeTask()]), setTaskStatus });
+    await renderLoaded(api);
+    const board = screen.getByRole('region', { name: 'Task 看板' });
+    const card = screen.getByRole('article', { name: 'Alpha task' });
     const scroller = document.querySelector('.task-board-scroll') as HTMLDivElement;
     const columns = STATUSES.map((status) => columnFor(status));
     Object.defineProperty(scroller, 'clientWidth', { value: 400, configurable: true });
@@ -1763,36 +1794,24 @@ describe('Tasks redesign interactions', () => {
       return original.call(this);
     });
     try {
-      scroller.scrollLeft = 400;
-      fireEvent.dragStart(screen.getByRole('article', { name: 'Alpha task' }));
-      fireBoardDragPointerEvent(board, 'dragover', 390, 150);
-      await waitFor(() => expect(scroller.scrollLeft).toBeGreaterThan(400));
-      fireBoardDragPointerEvent(board, 'dragover', 200, 150);
-      const afterCenter = scroller.scrollLeft;
-      expect(afterCenter).toBeGreaterThan(400);
-      await new Promise((resolve) => setTimeout(resolve, 40));
-      expect(scroller.scrollLeft).toBe(afterCenter);
-      fireBoardDragPointerEvent(board, 'dragover', 10, 150);
-      await waitFor(() => expect(scroller.scrollLeft).toBeLessThan(afterCenter));
-      scroller.scrollLeft = 0;
-      fireBoardDragPointerEvent(board, 'dragover', 5, 150);
-      await new Promise((resolve) => setTimeout(resolve, 40));
-      expect(scroller.scrollLeft).toBe(0);
-      scroller.scrollLeft = 800;
-      fireBoardDragPointerEvent(board, 'dragover', 398, 150);
-      await new Promise((resolve) => setTimeout(resolve, 40));
-      expect(scroller.scrollLeft).toBe(800);
-      scroller.scrollLeft = 500;
-      fireBoardDragPointerEvent(board, 'dragover', 395, 150);
-      await waitFor(() => expect(scroller.scrollLeft).toBeGreaterThan(500));
-      fireBoardDragPointerEvent(board, 'dragleave', 900, 900);
-      const afterLeave = scroller.scrollLeft;
-      await new Promise((resolve) => setTimeout(resolve, 40));
-      expect(scroller.scrollLeft).toBe(afterLeave);
-      fireEvent.dragEnd(screen.getByRole('article', { name: 'Alpha task' }));
+      fireEvent.dragStart(card);
+      fireBoardDragPointerEvent(board, 'dragover', 400, 100);
+      expect(columnFor('TODO').classList.contains('is-drop-target')).toBe(true);
+
+      // Simulate native drag auto-scroll moving the columns under a stationary pointer.
+      scroller.scrollLeft = 276;
+      fireEvent.scroll(scroller);
+      expect(columnFor('IN_PROGRESS').classList.contains('is-drop-target')).toBe(true);
+      expect(columnFor('TODO').classList.contains('is-drop-target')).toBe(false);
+
+      // Browsers can deliver drop to the previously accepted column after scrolling; the
+      // pointer x under the visible columns is the authoritative target.
+      fireBoardDragPointerEvent(columnFor('TODO'), 'drop', 400, 100);
     } finally {
       spy.mockRestore();
     }
+    expect(setTaskStatus).toHaveBeenCalledTimes(1);
+    expect(setTaskStatus).toHaveBeenCalledWith('task-1', 'IN_PROGRESS');
   });
 });
 
