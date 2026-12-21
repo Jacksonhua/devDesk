@@ -1253,6 +1253,7 @@ export default function TasksPage({ api = tauriApi }: { api?: DesktopApi }) {
                 aria-label="关闭任务详情"
                 title="关闭"
                 data-drawer-initial-focus
+                disabled={formPending}
                 onClick={closeDrawer}
               >
                 <X size={16} strokeWidth={1.8} aria-hidden="true" />

@@ -517,7 +517,31 @@ textarea:focus { border-color: var(--primary); }
 /* Tasks base rows are also reused by the deleted-Task restore panel. Board-specific
    layout lives in the 0045 block appended at the end of this file. */
 .tasks-page > .ui-state-panel { margin-bottom: 16px; }
-.task-notice { margin: 0 0 14px; }
+.tasks-index-page > .task-notice.form-message {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  width: fit-content;
+  max-width: 100%;
+  margin: -8px 0 14px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 0;
+  color: var(--ds-text-muted);
+  font-size: 12px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.tasks-index-page > .task-notice.form-message::before {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin-top: 6px;
+  border-radius: 50%;
+  background: var(--ds-sage);
+  content: "";
+}
 .task-card-meta-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 6px; margin: 0; min-width: 0; color: var(--ink-subtle); font-size: 10px; line-height: 1.5; }
 .task-meta-label { color: var(--ink-tertiary); font-family: var(--mono); font-size: 9px; letter-spacing: .08em; text-transform: uppercase; }
 .task-card-meta-value { min-width: 0; color: var(--ink-muted); overflow-wrap: anywhere; }
