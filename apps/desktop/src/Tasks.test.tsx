@@ -1589,6 +1589,26 @@ describe('Tasks redesign interactions', () => {
     );
     expect(setTaskStatus).toHaveBeenCalledTimes(2);
   });
+
+  it('moves focus into the drawer, keeps Tab inside, closes on Escape and restores the trigger focus', async () => {
+    const api = makeApi({ listTasks: vi.fn().mockResolvedValue([makeTask()]) });
+    await renderLoaded(api);
+    const trigger = screen.getByRole('button', { name: '打开 Task 详情：Alpha task' });
+    trigger.focus();
+    fireEvent.click(trigger);
+    const drawer = screen.getByRole('dialog', { name: '任务详情：Alpha task' });
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        within(drawer).getByRole('button', { name: '关闭任务详情' }),
+      ),
+    );
+    fireEvent.keyDown(window, { key: 'Tab', shiftKey: true });
+    expect(drawer.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement).not.toBe(trigger);
+    fireEvent.keyDown(window, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(document.activeElement).toBe(trigger);
+  });
 });
 
 describe('Task soft delete, restore and history preservation (0008)', () => {

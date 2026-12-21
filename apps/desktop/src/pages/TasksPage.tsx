@@ -376,7 +376,7 @@ function TaskCard({
         className="task-card-open"
         aria-label={`打开 Task 详情：${task.title}`}
         disabled={controlsDisabled}
-        draggable={false}
+        draggable={canDrag}
         onClick={onOpen}
       />
     </article>
@@ -422,6 +422,7 @@ export default function TasksPage({ api = tauriApi }: { api?: DesktopApi }) {
   const draggingTaskRef = useRef<string | null>(null);
   const [draggingTaskId, setDraggingTaskId] = useState<string | null>(null);
   const [dragOverStatus, setDragOverStatus] = useState<TaskStatus | null>(null);
+  const drawerRef = useRef<HTMLElement | null>(null);
 
   async function loadBoard() {
     setLoading(true);
@@ -475,12 +476,65 @@ export default function TasksPage({ api = tauriApi }: { api?: DesktopApi }) {
     };
   }, [menuState, sortOpen]);
 
-  // The right-hand detail drawer is a modal surface; Escape closes only when no confirm
-  // dialog is layered above it and no edit is in flight.
+  // The right-hand detail drawer is a modal surface. Move focus inside on open and restore
+  // the trigger on close; keep this separate from pending/dialog state so a nested confirm
+  // dialog never steals or restores the drawer's focus.
+  useEffect(() => {
+    if (selectedTaskId === null) return;
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const focusFrame = window.requestAnimationFrame(() => {
+      const drawer = drawerRef.current;
+      if (!drawer) return;
+      const current = document.activeElement;
+      if (current instanceof HTMLElement && current !== drawer && drawer.contains(current)) return;
+      const initial =
+        drawer.querySelector<HTMLElement>('[data-drawer-initial-focus]') ??
+        drawer.querySelector<HTMLElement>(
+          'button:not([disabled]), select:not([disabled]), input:not([disabled]), textarea:not([disabled]), [href], [tabindex]:not([tabindex="-1"])',
+        ) ??
+        drawer;
+      initial.focus();
+    });
+    return () => {
+      window.cancelAnimationFrame(focusFrame);
+      if (previous?.isConnected) previous.focus();
+    };
+  }, [selectedTaskId]);
+
+  // While the drawer is the top layer, Tab stays inside it and Escape closes it.
   useEffect(() => {
     if (selectedTaskId === null) return;
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key !== 'Escape' || formPending || deleteTarget !== null) return;
+      if (deleteTarget !== null) return;
+      if (event.key === 'Tab') {
+        const drawer = drawerRef.current;
+        if (!drawer) return;
+        const focusable = Array.from(
+          drawer.querySelectorAll<HTMLElement>(
+            'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+          ),
+        ).filter((element) => element.getClientRects().length > 0);
+        if (focusable.length === 0) {
+          event.preventDefault();
+          drawer.focus();
+          return;
+        }
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        const active = document.activeElement;
+        if (!drawer.contains(active)) {
+          event.preventDefault();
+          (event.shiftKey ? last : first).focus();
+        } else if (event.shiftKey && active === first) {
+          event.preventDefault();
+          last.focus();
+        } else if (!event.shiftKey && active === last) {
+          event.preventDefault();
+          first.focus();
+        }
+        return;
+      }
+      if (event.key !== 'Escape' || formPending) return;
       setEditor((current) => (current?.mode === 'edit' ? null : current));
       setSelectedTaskId(null);
       setFormError(null);
@@ -1177,10 +1231,12 @@ export default function TasksPage({ api = tauriApi }: { api?: DesktopApi }) {
         <div className="task-drawer-layer">
           <div className="task-drawer-scrim" onClick={closeDrawer} aria-hidden="true" />
           <aside
+            ref={drawerRef}
             className="task-drawer"
             role="dialog"
             aria-modal="true"
             aria-label={drawerEditing ? '编辑 Task' : `任务详情：${selectedTask.title}`}
+            tabIndex={-1}
           >
             <header className="task-drawer-head">
               <div className="drawer-status">
@@ -1196,6 +1252,7 @@ export default function TasksPage({ api = tauriApi }: { api?: DesktopApi }) {
                 className="task-icon-button"
                 aria-label="关闭任务详情"
                 title="关闭"
+                data-drawer-initial-focus
                 onClick={closeDrawer}
               >
                 <X size={16} strokeWidth={1.8} aria-hidden="true" />
