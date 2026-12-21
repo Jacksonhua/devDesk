@@ -1,6 +1,6 @@
 # DevDesk V1 本地工单
 
-本文件由任务看板从 issues/*.md 生成。共 5 个里程碑、47 个任务；已完成 35／进行中 0／待开始 12。初始 V1 范围为 35 项，0036 是本地任务看板工作流。状态由 pnpm board／pnpm board:build 维护，不要手工改这张表。
+本文件由任务看板从 issues/*.md 生成。共 5 个里程碑、47 个任务；已完成 35／进行中 1／待开始 11。初始 V1 范围为 35 项，0036 是本地任务看板工作流。状态由 pnpm board／pnpm board:build 维护，不要手工改这张表。
 
 范围以 [V1 基线决定](../README.md) 为准，术语以 [GLOSSARY](../GLOSSARY.md) 为准，阶段目标以 [开发计划](../DevDesk_Documentation/development/DEVELOPMENT_PLAN.md) 为准。
 
@@ -72,7 +72,7 @@
 | 0044 | [Projects 卡片布局重构：轻量项目卡片](0044-projects-card-layout-redesign.md) | M1 | AFK | done | 无 |
 | 0045 | [Tasks 看板视觉重构与拖拽状态变更](0045-tasks-kanban-visual-redesign.md) | M1 | AFK | done | 无 |
 | 0046 | [修复 Tasks 拖拽落点范围：空列下方与列间空隙](0046-tasks-drag-hit-area.md) | M1 | AFK | done | 无 |
-| 0047 | [修复 Windows 原生拖放处理拦截 Tasks HTML5 拖拽](0047-windows-native-dragdrop-intercept.md) | M1 | HITL | open | 无 |
+| 0047 | [修复 Windows 原生拖放处理拦截 Tasks HTML5 拖拽](0047-windows-native-dragdrop-intercept.md) | M1 | HITL | in_progress | 无 |
 
 ## 不在工单中
 
