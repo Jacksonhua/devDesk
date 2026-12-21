@@ -4,8 +4,9 @@ title: "修复 Tasks 拖拽到边缘时页面震动：去除叠加自动滚动"
 milestone: M1
 type: AFK
 label: ready-for-agent
-status: open
+status: in_progress
 blocked_by: []
+started_at: 2026-12-21T15:03:51.759Z
 ---
 
 # 0049 — 修复 Tasks 拖拽到边缘时页面震动：去除叠加自动滚动
