@@ -46,5 +46,5 @@
 
 ## 5. 最终门禁 / 边界
 
-- 合入最新 main 后的最终树全量前端 test / build 见交付回报。
+- 合入最新 main 后的最终树：`pnpm exec vitest run --maxWorkers=2 --testTimeout=20000` → **28 文件 / 408 项通过**；`pnpm build` 通过（仅既有 >500kB chunk 提示）；`git diff --check` 通过。
 - 只改 CSS、Tasks 测试与文档；未改 API / IPC / 数据库；未替换已安装客户端，未 push。
