@@ -20,7 +20,7 @@ started_at: 2026-12-21T15:25:16.040Z
 - [x] 复现并确认根因：Tasks 筛选下拉获得焦点时外层筛选框与内部 select 同时有 outline，出现双重焦点框。
 - [x] 保留 .task-filter:focus-within 的外层单层圆角焦点环，并移除内部 select 的 focus-visible outline；不隐藏筛选控件、不改变下拉/键盘焦点可见性。
 - [x] 添加回归测试锁定单层焦点环；运行 Tasks 聚焦测试、TypeScript、构建。
-- [ ] 重建并重开预览，真实 WebView2 用鼠标点击优先级/项目筛选确认只有单层焦点框且界面正常；不改 API/IPC/数据库，不替换安装版。
+- [x] 重建并重开预览，真实 WebView2 用鼠标点击优先级/项目筛选确认只有单层焦点框且界面正常；不改 API/IPC/数据库，不替换安装版。
 
 ## Blocked by
 
