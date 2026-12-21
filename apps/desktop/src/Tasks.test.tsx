@@ -294,6 +294,19 @@ function overviewCounts(): { all: number; unfinished: number; completed: number;
   };
 }
 
+function fireBoardDragPointerEvent(
+  element: HTMLElement,
+  type: 'dragenter' | 'dragover' | 'drop',
+  clientX: number,
+  clientY: number,
+) {
+  // jsdom's DragEvent constructor drops clientX/clientY; a MouseEvent with a drag type keeps
+  // the pointer coordinates while React still dispatches it to onDragOver / onDrop.
+  const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX, clientY });
+  fireEvent(element, event);
+  return event;
+}
+
 function cardTitlesIn(status: TaskStatus): string[] {
   return within(columnFor(status))
     .queryAllByRole('article')
@@ -1608,6 +1621,87 @@ describe('Tasks redesign interactions', () => {
     fireEvent.keyDown(window, { key: 'Escape' });
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(document.activeElement).toBe(trigger);
+  });
+
+  it('accepts a drop in the gap between columns by resolving the nearest column from pointer x', async () => {
+    const setTaskStatus = vi.fn().mockResolvedValue(makeTask({ status: 'TODO', updatedAt: T0 + 20 }));
+    const api = makeApi({ listTasks: vi.fn().mockResolvedValue([makeTask()]), setTaskStatus });
+    await renderLoaded(api);
+    const board = screen.getByRole('region', { name: 'Task 看板' });
+    const columns = STATUSES.map((status) => columnFor(status));
+    const original = HTMLElement.prototype.getBoundingClientRect;
+    const spy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      const index = columns.indexOf(this);
+      if (index < 0) return original.call(this);
+      const left = index * 276;
+      return {
+        x: left,
+        y: 0,
+        left,
+        top: 0,
+        right: left + 260,
+        bottom: 420,
+        width: 260,
+        height: 420,
+        toJSON() {},
+      } as DOMRect;
+    });
+    try {
+      fireEvent.dragStart(screen.getByRole('article', { name: 'Alpha task' }));
+      // 270px is inside the 16px gap: 10px from BACKLOG's right edge and 6px from TODO's left.
+      const enter = fireBoardDragPointerEvent(board, 'dragenter', 270, 250);
+      expect(enter.defaultPrevented).toBe(true);
+      fireBoardDragPointerEvent(board, 'dragover', 270, 250);
+      expect(columnFor('TODO').classList.contains('is-drop-target')).toBe(true);
+      fireBoardDragPointerEvent(board, 'drop', 270, 250);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(setTaskStatus).toHaveBeenCalledTimes(1);
+    expect(setTaskStatus).toHaveBeenCalledWith('task-1', 'TODO');
+  });
+
+  it('accepts a drop on blank board area below an empty column, not only inside the short column box', async () => {
+    const setTaskStatus = vi.fn().mockResolvedValue(makeTask({ status: 'TODO', updatedAt: T0 + 20 }));
+    const api = makeApi({ listTasks: vi.fn().mockResolvedValue([makeTask()]), setTaskStatus });
+    await renderLoaded(api);
+    const board = screen.getByRole('region', { name: 'Task 看板' });
+    const columns = STATUSES.map((status) => columnFor(status));
+    const original = HTMLElement.prototype.getBoundingClientRect;
+    const spy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      const index = columns.indexOf(this);
+      if (index < 0) return original.call(this);
+      const left = index * 276;
+      return {
+        x: left,
+        y: 0,
+        left,
+        top: 0,
+        right: left + 260,
+        bottom: 420,
+        width: 260,
+        height: 420,
+        toJSON() {},
+      } as DOMRect;
+    });
+    try {
+      fireEvent.dragStart(screen.getByRole('article', { name: 'Alpha task' }));
+      // The TODO column is empty and visually short before the fix; this point is over the
+      // board's blank area underneath it, horizontally aligned with TODO's center.
+      const enter = fireBoardDragPointerEvent(board, 'dragenter', 406, 560);
+      expect(enter.defaultPrevented).toBe(true);
+      fireBoardDragPointerEvent(board, 'dragover', 406, 560);
+      expect(columnFor('TODO').classList.contains('is-drop-target')).toBe(true);
+      fireBoardDragPointerEvent(board, 'drop', 406, 560);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(setTaskStatus).toHaveBeenCalledTimes(1);
+    expect(setTaskStatus).toHaveBeenCalledWith('task-1', 'TODO');
   });
 });
 
