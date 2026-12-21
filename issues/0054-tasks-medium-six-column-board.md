@@ -4,8 +4,9 @@ title: "Tasks：中屏六列自适应看板"
 milestone: M1
 type: AFK
 label: ready-for-agent
-status: open
+status: in_progress
 blocked_by: []
+started_at: 2026-12-21T16:45:24.400Z
 ---
 
 # 0054 — Tasks：中屏六列自适应看板
