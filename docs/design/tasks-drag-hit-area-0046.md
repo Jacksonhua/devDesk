@@ -31,7 +31,7 @@
   - 原有跨列拖拽、同列 no-op、pending、失败保留原列并重试、抽屉焦点/Escape 等测试全部保留。
 - `pnpm exec vitest run src/pages/taskViewModel.test.ts src/Tasks.test.tsx --maxWorkers=2 --testTimeout=20000`：**2 文件 / 38 项通过**。
 - `pnpm exec tsc --noEmit`：通过。
-- 最终树全量前端 test 与 `pnpm build` 结果见交付回报。
+- 最终树（合入最新 main 后）：`pnpm exec vitest run --maxWorkers=2 --testTimeout=20000`：**28 文件 / 403 项通过**；`pnpm build` 通过（仅既有 >500kB chunk 提示）；`git diff --check` 通过。
 
 ## 4. 真实 Tauri / WebView2 验证
 
