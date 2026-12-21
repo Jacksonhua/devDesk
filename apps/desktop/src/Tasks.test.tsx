@@ -252,13 +252,16 @@ function columnFor(status: TaskStatus): HTMLElement {
   return column;
 }
 
-function moveSelect(title = 'Alpha task'): HTMLSelectElement {
-  let select = screen.queryByLabelText(`移动 Task「${title}」`) as HTMLSelectElement | null;
-  if (select === null) {
-    fireEvent.click(screen.getByRole('button', { name: `打开 Task 详情：${title}` }));
-    select = screen.getByLabelText(`移动 Task「${title}」`) as HTMLSelectElement;
-  }
-  return select;
+function openTaskMove(title = 'Alpha task'): HTMLElement {
+  openTaskMenu(title);
+  fireEvent.click(screen.getByRole('menuitem', { name: `移动 Task「${title}」` }));
+  return screen.getByRole('dialog', { name: '移动 Task' });
+}
+
+function moveOption(dialog: HTMLElement, status: TaskStatus): HTMLButtonElement {
+  return within(dialog).getByRole('button', {
+    name: `${STATUS_LABELS[status]} ${status}`,
+  }) as HTMLButtonElement;
 }
 
 function openTask(title = 'Alpha task'): HTMLElement {
@@ -412,9 +415,8 @@ describe('Tasks kanban page', () => {
       const column = columnFor(status);
       const card = within(column).getByRole('article', { name: `Task ${status}` });
       const drawer = openTask(`Task ${status}`);
-      expect(
-        (within(drawer).getByLabelText(`移动 Task「Task ${status}」`) as HTMLSelectElement).value,
-      ).toBe(status);
+      expect(within(drawer).queryByRole('combobox')).toBeNull();
+      expect(within(drawer).getByText(`${STATUS_LABELS[status]} · ${status}`)).toBeTruthy();
       if (status === 'DONE') {
         expect(within(drawer).getByText('完成时间')).toBeTruthy();
         expect(
@@ -691,34 +693,43 @@ describe('Tasks kanban page', () => {
     expect(updateTask).toHaveBeenCalledTimes(2);
   });
 
-  it('moves a task to every other status via its accessible select (arbitrary jumps) and reloads the saved state after remount', async () => {
+  it('moves a task to every other status via its accessible move dialog (arbitrary jumps) and reloads the saved state after remount', async () => {
     const api = makeStatefulApi([makeTask({ projectId: 'project-a' })], [makeProject()]);
     const view = render(<TasksPage api={api} />);
     await screen.findByRole('region', { name: 'Task 看板' });
     const setTaskStatus = api.setTaskStatus as ReturnType<typeof vi.fn>;
 
-    // Selecting the status the task already has is never a move and never calls the API.
-    fireEvent.change(moveSelect(), { target: { value: 'BACKLOG' } });
+    // The current status is shown but disabled: it is never a move or an API call.
+    let dialog = openTaskMove();
+    for (const status of STATUSES) expect(moveOption(dialog, status)).toBeTruthy();
+    expect(moveOption(dialog, 'BACKLOG').disabled).toBe(true);
+    fireEvent.click(moveOption(dialog, 'BACKLOG'));
     expect(setTaskStatus).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: '关闭任务详情' }));
 
+    let current: TaskStatus = 'BACKLOG';
     for (const target of ['DONE', 'CANCELLED', 'REVIEW', 'BACKLOG', 'TODO', 'IN_PROGRESS'] as TaskStatus[]) {
-      fireEvent.change(moveSelect(), { target: { value: target } });
+      if (target !== 'DONE') dialog = openTaskMove();
+      expect(moveOption(dialog, current).disabled).toBe(true);
+      fireEvent.click(moveOption(dialog, target));
       await waitFor(() =>
         expect(
           within(columnFor(target)).getByRole('article', { name: 'Alpha task' }),
         ).toBeTruthy(),
       );
       expect(setTaskStatus).toHaveBeenLastCalledWith('task-1', target);
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: '移动 Task' })).toBeNull());
       const card = within(columnFor(target)).getByRole('article', { name: 'Alpha task' });
-      expect(moveSelect().value).toBe(target);
+      const preview = openTask('Alpha task');
+      expect(within(preview).queryByRole('combobox')).toBeNull();
+      expect(within(preview).getByText(`${STATUS_LABELS[target]} · ${target}`)).toBeTruthy();
       if (target === 'DONE') {
-        const drawer = screen.getByRole('dialog', { name: '任务详情：Alpha task' });
-        expect(within(drawer).getByText('完成时间')).toBeTruthy();
+        expect(within(preview).getByText('完成时间')).toBeTruthy();
       } else {
-        expect(within(screen.getByRole('dialog')).queryByText('完成时间')).toBeNull();
+        expect(within(preview).queryByText('完成时间')).toBeNull();
       }
       expect(within(card).getByText('Project A')).toBeTruthy();
+      fireEvent.click(within(preview).getByRole('button', { name: '关闭任务详情' }));
+      current = target;
     }
     expect(setTaskStatus).toHaveBeenCalledTimes(6);
     expect(setTaskStatus.mock.calls.map((call) => call[1] as TaskStatus)).toEqual([
@@ -750,34 +761,38 @@ describe('Tasks kanban page', () => {
     });
     await renderLoaded(api);
 
-    fireEvent.change(moveSelect(), { target: { value: 'TODO' } });
+    let dialog = openTaskMove();
+    fireEvent.click(moveOption(dialog, 'TODO'));
     expect(setTaskStatus).toHaveBeenCalledWith('task-1', 'TODO');
-    expect(moveSelect().disabled).toBe(true);
+    expect(moveOption(dialog, 'BACKLOG').disabled).toBe(true);
+    expect(moveOption(dialog, 'TODO').disabled).toBe(true);
+    expect(within(dialog).getByRole('status').textContent).toBe('正在保存状态…');
     const card = screen.getByRole('article', { name: 'Alpha task' });
     expect(card.getAttribute('aria-busy')).toBe('true');
     expect(within(card).getByText('正在保存状态…')).toBeTruthy();
-    expect(moveSelect().value).toBe('BACKLOG');
     expect(
       within(columnFor('BACKLOG')).getByRole('article', { name: 'Alpha task' }),
     ).toBeTruthy();
+    expect(moveOption(dialog, 'BACKLOG').disabled).toBe(true);
 
     await act(async () => {
       pending.reject(new Error('状态保存失败'));
     });
+    expect(within(dialog).getByRole('alert').textContent).toBe('移动失败：状态保存失败');
     const alert = await within(card).findByRole('alert');
     expect(alert.textContent).toContain('移动失败：状态保存失败');
     expect(
       within(columnFor('BACKLOG')).getByRole('article', { name: 'Alpha task' }),
     ).toBeTruthy();
-    const select = moveSelect();
-    expect(select.disabled).toBe(false);
-    expect(select.value).toBe('BACKLOG');
+    expect(moveOption(dialog, 'TODO').disabled).toBe(false);
+    expect(moveOption(dialog, 'BACKLOG').disabled).toBe(true);
     expect(card.getAttribute('aria-busy')).toBe('false');
 
-    fireEvent.change(moveSelect(), { target: { value: 'TODO' } });
+    fireEvent.click(moveOption(dialog, 'TODO'));
     await waitFor(() =>
       expect(within(columnFor('TODO')).getByRole('article', { name: 'Alpha task' })).toBeTruthy(),
     );
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: '移动 Task' })).toBeNull());
     expect(setTaskStatus).toHaveBeenCalledTimes(2);
     expect(
       within(within(columnFor('TODO')).getByRole('article', { name: 'Alpha task' })).queryByRole(
@@ -785,6 +800,33 @@ describe('Tasks kanban page', () => {
       ),
     ).toBeNull();
     expect(screen.getByRole('status').textContent).toBe('状态已更新：TODO · 待办');
+  });
+
+  it('keeps drawer status read-only and opens a keyboard-accessible move dialog from the more menu', async () => {
+    const api = makeApi({ listTasks: vi.fn().mockResolvedValue([makeTask({ status: 'TODO' })]) });
+    await renderLoaded(api);
+    const drawer = openTask('Alpha task');
+    expect(within(drawer).getByText('待办 · TODO')).toBeTruthy();
+    expect(within(drawer).queryByRole('combobox')).toBeNull();
+    expect(within(drawer).queryByLabelText('移动 Task「Alpha task」')).toBeNull();
+    fireEvent.click(within(drawer).getByRole('button', { name: '关闭任务详情' }));
+
+    openTaskMenu('Alpha task');
+    fireEvent.click(screen.getByRole('menuitem', { name: '移动 Task「Alpha task」' }));
+    const dialog = screen.getByRole('dialog', { name: '移动 Task' });
+    expect(screen.queryByRole('menu')).toBeNull();
+    for (const status of STATUSES) expect(moveOption(dialog, status)).toBeTruthy();
+    expect(moveOption(dialog, 'TODO').disabled).toBe(true);
+    await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: '移动 Task' })).toBeNull());
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole('button', { name: '更多操作：Alpha task' }),
+      ),
+    );
+    expect(api.setTaskStatus).not.toHaveBeenCalled();
   });
 
   it('labels archived Projects in the selector and on cards and still allows associating them', async () => {
@@ -1289,7 +1331,7 @@ describe('Tasks kanban page', () => {
     expect(cardTitlesIn('BACKLOG')).toEqual(['Promoted urgent', 'Urgent dated', 'Urgent no date']);
 
     // Move a MEDIUM Task into BACKLOG: inserted after URGENT, before any lower priority.
-    fireEvent.change(moveSelect('Todo medium'), { target: { value: 'BACKLOG' } });
+    fireEvent.click(moveOption(openTaskMove('Todo medium'), 'BACKLOG'));
     await waitFor(() =>
       expect(
         screen.getByRole('article', { name: 'Todo medium' }).closest('section')?.dataset.status,
@@ -1304,7 +1346,7 @@ describe('Tasks kanban page', () => {
     expect(cardTitlesIn('TODO')).toEqual(['Todo low']);
 
     // Move an URGENT Task into TODO: it lands before the existing LOW there.
-    fireEvent.change(moveSelect('Urgent dated'), { target: { value: 'TODO' } });
+    fireEvent.click(moveOption(openTaskMove('Urgent dated'), 'TODO'));
     await waitFor(() =>
       expect(
         screen.getByRole('article', { name: 'Urgent dated' }).closest('section')?.dataset.status,
@@ -1460,7 +1502,7 @@ describe('Tasks redesign interactions', () => {
     expect(overviewCounts().all).toBe(4);
   });
 
-  it('opens a detail drawer, changes status from it, and edits in the drawer', async () => {
+  it('opens a read-only detail drawer and edits in the drawer', async () => {
     const original = makeTask({
       title: 'Alpha task',
       description: 'Full description',
@@ -1486,17 +1528,11 @@ describe('Tasks redesign interactions', () => {
     expect(within(drawer).getByText('2024-02-29')).toBeTruthy();
     expect(within(drawer).getByText('创建时间')).toBeTruthy();
     expect(within(drawer).queryByText('完成时间')).toBeNull();
-
-    fireEvent.change(within(drawer).getByLabelText('移动 Task「Alpha task」'), {
-      target: { value: 'IN_PROGRESS' },
-    });
-    expect(api.setTaskStatus).toHaveBeenCalledWith('task-1', 'IN_PROGRESS');
-    await waitFor(() =>
-      expect(within(columnFor('IN_PROGRESS')).getByRole('article', { name: 'Alpha task' })).toBeTruthy(),
-    );
-    expect(
-      (within(drawer).getByLabelText('移动 Task「Alpha task」') as HTMLSelectElement).value,
-    ).toBe('IN_PROGRESS');
+    // Status is a read-only property here; moving is deliberately not offered in the drawer.
+    expect(within(drawer).getByText('待办 · TODO')).toBeTruthy();
+    expect(within(drawer).queryByRole('combobox')).toBeNull();
+    expect(within(drawer).queryByLabelText('移动 Task「Alpha task」')).toBeNull();
+    expect(api.setTaskStatus).not.toHaveBeenCalled();
 
     fireEvent.click(within(drawer).getByRole('button', { name: '编辑 Task「Alpha task」' }));
     const editDrawer = screen.getByRole('dialog', { name: '编辑 Task' });
@@ -1516,7 +1552,7 @@ describe('Tasks redesign interactions', () => {
     );
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(
-      within(columnFor('IN_PROGRESS')).getByRole('article', { name: 'Renamed task' }),
+      within(columnFor('TODO')).getByRole('article', { name: 'Renamed task' }),
     ).toBeTruthy();
   });
 

@@ -8,6 +8,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  ArrowRightLeft,
   ArrowUpDown,
   CalendarDays,
   Check,
@@ -405,6 +406,8 @@ export default function TasksPage({ api = tauriApi }: { api?: DesktopApi }) {
   const [formError, setFormError] = useState<string | null>(null);
   const [formPending, setFormPending] = useState(false);
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
+  const [moveTarget, setMoveTarget] = useState<Task | null>(null);
+  const moveFocusTaskIdRef = useRef<string | null>(null);
   // 0008 — reversible soft delete confirmation.
   const [deleteTarget, setDeleteTarget] = useState<Task | null>(null);
   const [deletePending, setDeletePending] = useState(false);
@@ -486,6 +489,23 @@ export default function TasksPage({ api = tauriApi }: { api?: DesktopApi }) {
     };
   }, [menuState, sortOpen]);
 
+  // The "move" dialog is opened from a menu item that unmounts with the menu. Return focus
+  // to the (possibly relocated) card's more button once the dialog closes.
+  useEffect(() => {
+    if (moveTarget !== null) return;
+    const taskId = moveFocusTaskIdRef.current;
+    if (taskId === null) return;
+    moveFocusTaskIdRef.current = null;
+    const focusFrame = window.requestAnimationFrame(() => {
+      const card = Array.from(document.querySelectorAll<HTMLElement>('.task-card')).find(
+        (item) => item.dataset.taskId === taskId,
+      );
+      const trigger = card?.querySelector<HTMLButtonElement>('.task-more-button');
+      if (trigger && !trigger.disabled) trigger.focus();
+    });
+    return () => window.cancelAnimationFrame(focusFrame);
+  }, [moveTarget]);
+
   // The right-hand detail drawer is a modal surface. Move focus inside on open and restore
   // the trigger on close; keep this separate from pending/dialog state so a nested confirm
   // dialog never steals or restores the drawer's focus.
@@ -559,6 +579,13 @@ export default function TasksPage({ api = tauriApi }: { api?: DesktopApi }) {
   const drawerEditing =
     selectedTask !== null && editor?.mode === 'edit' && editor.taskId === selectedTask.id;
   const menuTask = menuState ? tasks?.find((task) => task.id === menuState.taskId) ?? null : null;
+  const moveDialogDisabled = busyTaskId !== null || lifecycleBusy || formPending;
+  const moveDialogPending = moveTarget !== null && busyTaskId === moveTarget.id;
+  const moveDialogError = moveTarget === null ? undefined : taskErrors[moveTarget.id];
+  const moveFirstEnabledStatus =
+    moveTarget === null
+      ? null
+      : TASK_STATUSES.find((status) => status !== moveTarget.status) ?? null;
 
   const projectList = projects ?? [];
   const todayKey = localDateKey(Date.now());
@@ -573,6 +600,7 @@ export default function TasksPage({ api = tauriApi }: { api?: DesktopApi }) {
     busyTaskId !== null ||
     lifecycleBusy ||
     formPending ||
+    moveTarget !== null ||
     selectedTaskId !== null ||
     editor !== null;
 
@@ -627,6 +655,23 @@ export default function TasksPage({ api = tauriApi }: { api?: DesktopApi }) {
     setSelectedTaskId(task.id);
   }
 
+  function openMoveDialog(task: Task) {
+    if (busyTaskId !== null || lifecycleBusy || formPending) return;
+    setMenuState(null);
+    setTaskErrors((current) => {
+      const next = { ...current };
+      delete next[task.id];
+      return next;
+    });
+    moveFocusTaskIdRef.current = task.id;
+    setMoveTarget(task);
+  }
+
+  function closeMoveDialog() {
+    if (busyTaskId !== null || lifecycleBusy || formPending) return;
+    setMoveTarget(null);
+  }
+
   async function submitEditor(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (formPending || editor === null) return;
@@ -673,8 +718,10 @@ export default function TasksPage({ api = tauriApi }: { api?: DesktopApi }) {
     }
   }
 
-  async function moveTask(task: Task, target: TaskStatus) {
-    if (busyTaskId !== null || lifecycleBusy || formPending || task.status === target) return;
+  async function moveTask(task: Task, target: TaskStatus): Promise<boolean> {
+    if (busyTaskId !== null || lifecycleBusy || formPending || task.status === target) {
+      return false;
+    }
     setBusyTaskId(task.id);
     setNotice(null);
     setTaskErrors((current) => {
@@ -688,15 +735,23 @@ export default function TasksPage({ api = tauriApi }: { api?: DesktopApi }) {
         sortTaskList((current ?? []).map((item) => (item.id === updated.id ? updated : item))),
       );
       setNotice(`状态已更新：${updated.status} · ${STATUS_LABEL[updated.status]}`);
+      return true;
     } catch (error) {
       // No optimistic move: the card stays in the last persisted column and shows the error.
       setTaskErrors((current) => ({
         ...current,
         [task.id]: `移动失败：${errorMessage(error)}`,
       }));
+      return false;
     } finally {
       setBusyTaskId(null);
     }
+  }
+
+  async function moveTaskFromDialog(target: TaskStatus) {
+    const task = moveTarget;
+    if (task === null) return;
+    if (await moveTask(task, target)) setMoveTarget(null);
   }
 
   function openDeleteConfirm(task: Task) {
@@ -1289,6 +1344,16 @@ export default function TasksPage({ api = tauriApi }: { api?: DesktopApi }) {
             <button
               type="button"
               role="menuitem"
+              aria-label={`移动 Task「${menuTask.title}」`}
+              disabled={moveDialogDisabled}
+              onClick={() => openMoveDialog(menuTask)}
+            >
+              <ArrowRightLeft size={14} strokeWidth={1.75} aria-hidden="true" />
+              移动到…
+            </button>
+            <button
+              type="button"
+              role="menuitem"
               aria-label={`编辑 Task「${menuTask.title}」`}
               onClick={() => beginEdit(menuTask)}
             >
@@ -1410,23 +1475,13 @@ export default function TasksPage({ api = tauriApi }: { api?: DesktopApi }) {
                     <div>
                       <dt>状态</dt>
                       <dd>
-                        <div className="drawer-select-wrap">
-                          <select
-                            aria-label={`移动 Task「${selectedTask.title}」`}
-                            value={selectedTask.status}
-                            disabled={busyTaskId !== null || lifecycleBusy || formPending}
-                            onChange={(event) => {
-                              void moveTask(selectedTask, event.target.value as TaskStatus);
-                            }}
-                          >
-                            {TASK_STATUSES.map((status) => (
-                              <option key={status} value={status}>
-                                {status} · {STATUS_LABEL[status]}
-                              </option>
-                            ))}
-                          </select>
-                          <ChevronDown size={13} strokeWidth={1.8} aria-hidden="true" />
-                        </div>
+                        <span className="task-drawer-status-value">
+                          <i
+                            className={`task-status-dot ${STATUS_DOT_CLASS[selectedTask.status]}`}
+                            aria-hidden="true"
+                          />
+                          {STATUS_LABEL[selectedTask.status]} · {selectedTask.status}
+                        </span>
                       </dd>
                     </div>
                     <div>
@@ -1512,6 +1567,72 @@ export default function TasksPage({ api = tauriApi }: { api?: DesktopApi }) {
           </aside>
         </div>
       )}
+
+      <Modal
+        open={moveTarget !== null}
+        title="移动 Task"
+        onClose={closeMoveDialog}
+      >
+        {moveTarget !== null && (
+          <div className="task-move-dialog">
+            <p className="task-move-intro">
+              将「<strong>{moveTarget.title}</strong>」移动到新的状态。当前为{' '}
+              {STATUS_LABEL[moveTarget.status]} · {moveTarget.status}。
+            </p>
+            <div className="task-move-options" role="group" aria-label="选择目标状态">
+              {TASK_STATUSES.map((status) => {
+                const current = status === moveTarget.status;
+                return (
+                  <button
+                    key={status}
+                    type="button"
+                    className={`task-move-option${current ? ' is-current' : ''}`}
+                    aria-label={`${STATUS_LABEL[status]} ${status}`}
+                    aria-pressed={current}
+                    disabled={moveDialogDisabled || current}
+                    autoFocus={status === moveFirstEnabledStatus}
+                    onClick={() => {
+                      void moveTaskFromDialog(status);
+                    }}
+                  >
+                    <i
+                      className={`task-status-dot ${STATUS_DOT_CLASS[status]}`}
+                      aria-hidden="true"
+                    />
+                    <span className="task-move-label">{STATUS_LABEL[status]}</span>
+                    <span className="task-status-code">{status}</span>
+                    {current && (
+                      <span className="task-move-current-tag" aria-hidden="true">
+                        <Check size={12} strokeWidth={2} aria-hidden="true" />
+                        当前
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+            {moveDialogPending && (
+              <p className="task-move-pending" role="status">
+                正在保存状态…
+              </p>
+            )}
+            {moveDialogError && (
+              <p className="task-move-error" role="alert">
+                {moveDialogError}
+              </p>
+            )}
+            <div className="ui-modal-actions">
+              <Button
+                variant="ghost"
+                onClick={closeMoveDialog}
+                disabled={moveDialogDisabled}
+              >
+                取消
+              </Button>
+            </div>
+          </div>
+        )}
+      </Modal>
 
       <Modal
         open={editor?.mode === 'create'}
