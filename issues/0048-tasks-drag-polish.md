@@ -20,7 +20,7 @@ started_at: 2026-12-21T14:52:14.891Z
 - [x] 拖拽开始调用 setDragImage，以整张 .task-card 为拖影，按拖拽起始坐标计算偏移；保留 text/plain 数据与现有拖拽语义，jsdom 下安全降级。
 - [x] 指针距看板滚动视口左右边缘 56px 内时按方向自动横向滚动（按距离加速或固定步长均可），滚动量被夹在 0..scrollWidth-clientWidth，看板无溢出时 no-op；离开边缘或拖拽结束不继续滚动。
 - [x] 目标列高亮过渡 120ms 且不影响 reduced-motion；已有整卡拖拽、列间/空白落点、失败不乐观移动、键盘/触屏抽屉替代路径不回归。
-- [ ] 运行聚焦测试、TypeScript、构建与隔离/预览实机检查；保留 dragDropEnabled=false，未替换安装版，未改数据库/API/IPC。
+- [x] 运行聚焦测试、TypeScript、构建与隔离/预览实机检查；保留 dragDropEnabled=false，未替换安装版，未改数据库/API/IPC。
 
 ## Blocked by
 
