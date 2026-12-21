@@ -235,17 +235,17 @@ async function renderLoaded(api: DesktopApi) {
   return screen.findByRole('region', { name: 'Task 看板' });
 }
 
-function boardHeadings(): (string | null)[] {
+function boardHeadings(): string[] {
   const board = screen.getByRole('region', { name: 'Task 看板' });
   return within(board)
     .getAllByRole('heading', { level: 2 })
-    .map((heading) => heading.textContent);
+    .map((heading) => heading.getAttribute('aria-label') ?? heading.textContent ?? '');
 }
 
 function columnFor(status: TaskStatus): HTMLElement {
   const heading = screen.getByRole('heading', {
     level: 2,
-    name: `${status} ${STATUS_LABELS[status]}`,
+    name: `${STATUS_LABELS[status]} ${status}`,
   });
   const column = heading.closest('section');
   if (!column) throw new Error(`no rendered column for ${status}`);
@@ -253,7 +253,45 @@ function columnFor(status: TaskStatus): HTMLElement {
 }
 
 function moveSelect(title = 'Alpha task'): HTMLSelectElement {
-  return screen.getByLabelText(`移动 Task「${title}」`) as HTMLSelectElement;
+  let select = screen.queryByLabelText(`移动 Task「${title}」`) as HTMLSelectElement | null;
+  if (select === null) {
+    fireEvent.click(screen.getByRole('button', { name: `打开 Task 详情：${title}` }));
+    select = screen.getByLabelText(`移动 Task「${title}」`) as HTMLSelectElement;
+  }
+  return select;
+}
+
+function openTask(title = 'Alpha task'): HTMLElement {
+  fireEvent.click(screen.getByRole('button', { name: `打开 Task 详情：${title}` }));
+  return screen.getByRole('dialog', { name: `任务详情：${title}` });
+}
+
+function openTaskMenu(title = 'Alpha task') {
+  fireEvent.click(screen.getByRole('button', { name: `更多操作：${title}` }));
+}
+
+function openTaskEdit(title = 'Alpha task'): HTMLElement {
+  openTaskMenu(title);
+  fireEvent.click(screen.getByRole('menuitem', { name: `编辑 Task「${title}」` }));
+  return screen.getByRole('dialog', { name: '编辑 Task' });
+}
+
+function openTaskDelete(title = 'Alpha task'): HTMLElement {
+  openTaskMenu(title);
+  fireEvent.click(screen.getByRole('menuitem', { name: `删除 Task「${title}」` }));
+  return screen.getByRole('dialog', { name: '删除 Task？' });
+}
+
+function overviewCounts(): { all: number; unfinished: number; completed: number; cancelled: number } {
+  const overview = screen.getByLabelText('任务数量概览');
+  const read = (metric: string) =>
+    Number(overview.querySelector(`[data-metric="${metric}"] dd`)?.textContent ?? NaN);
+  return {
+    all: read('all'),
+    unfinished: read('unfinished'),
+    completed: read('completed'),
+    cancelled: read('cancelled'),
+  };
 }
 
 function cardTitlesIn(status: TaskStatus): string[] {
@@ -284,15 +322,14 @@ describe('Tasks kanban page', () => {
     const board = await screen.findByRole('region', { name: 'Task 看板' });
     expect(screen.getByText('还没有 Task')).toBeTruthy();
     expect(boardHeadings()).toEqual(
-      STATUSES.map((status) => `${status} ${STATUS_LABELS[status]}`),
+      STATUSES.map((status) => `${STATUS_LABELS[status]} ${status}`),
     );
     for (const status of STATUSES) {
-      expect(within(columnFor(status)).getAllByText('暂无 Task')).toHaveLength(1);
+      expect(within(columnFor(status)).getAllByText('暂无任务')).toHaveLength(1);
     }
     expect((screen.getByRole('button', { name: '新建 Task' }) as HTMLButtonElement).disabled).toBe(
       false,
     );
-    expect(screen.getByRole('button', { name: '创建第一个 Task' })).toBeTruthy();
     expect(api.createTask).not.toHaveBeenCalled();
   });
 
@@ -352,21 +389,25 @@ describe('Tasks kanban page', () => {
     await renderLoaded(api);
 
     expect(boardHeadings()).toEqual(
-      STATUSES.map((status) => `${status} ${STATUS_LABELS[status]}`),
+      STATUSES.map((status) => `${STATUS_LABELS[status]} ${status}`),
     );
     for (const status of STATUSES) {
       const column = columnFor(status);
       const card = within(column).getByRole('article', { name: `Task ${status}` });
-      expect(within(card).getByText(`${status} · ${STATUS_LABELS[status]}`)).toBeTruthy();
-      expect(moveSelect(`Task ${status}`).value).toBe(status);
+      const drawer = openTask(`Task ${status}`);
+      expect(
+        (within(drawer).getByLabelText(`移动 Task「Task ${status}」`) as HTMLSelectElement).value,
+      ).toBe(status);
       if (status === 'DONE') {
-        const completed = within(card).getByText(/完成于/);
-        expect(completed.querySelector('time')?.getAttribute('dateTime')).toBe(
-          new Date(T0 + 50).toISOString(),
-        );
+        expect(within(drawer).getByText('完成时间')).toBeTruthy();
+        expect(
+          drawer.querySelector(`time[dateTime="${new Date(T0 + 50).toISOString()}"]`),
+        ).toBeTruthy();
       } else {
-        expect(within(card).queryByText(/完成于/)).toBeNull();
+        expect(within(drawer).queryByText('完成时间')).toBeNull();
       }
+      expect(within(card).queryByText('已确认')).toBeNull();
+      fireEvent.click(within(drawer).getByRole('button', { name: '关闭任务详情' }));
     }
   });
 
@@ -436,7 +477,8 @@ describe('Tasks kanban page', () => {
     const card = within(columnFor('BACKLOG')).getByRole('article', { name: 'New task' });
     expect(within(card).getByText('Details for the task')).toBeTruthy();
     expect(within(card).getByText('Project A')).toBeTruthy();
-    expect(within(card).getByText('BACKLOG · 待整理')).toBeTruthy();
+    expect(card.closest('section')?.dataset.status).toBe('BACKLOG');
+    expect(within(card).queryByText('未设置')).toBeNull();
     expect(api.listTasks).toHaveBeenCalledTimes(1);
   });
 
@@ -528,8 +570,7 @@ describe('Tasks kanban page', () => {
     });
     await renderLoaded(api);
 
-    fireEvent.click(screen.getByRole('button', { name: '编辑 Task「Alpha task」' }));
-    const dialog = screen.getByRole('dialog', { name: '编辑 Task' });
+    const dialog = openTaskEdit('Alpha task');
     expect(document.activeElement).toBe(within(dialog).getByLabelText('标题'));
     expect((within(dialog).getByLabelText('标题') as HTMLInputElement).value).toBe('Alpha task');
     expect((within(dialog).getByLabelText('描述') as HTMLTextAreaElement).value).toBe(
@@ -608,8 +649,7 @@ describe('Tasks kanban page', () => {
     });
     await renderLoaded(api);
 
-    fireEvent.click(screen.getByRole('button', { name: '编辑 Task「Alpha task」' }));
-    let dialog = screen.getByRole('dialog', { name: '编辑 Task' });
+    let dialog = openTaskEdit('Alpha task');
     fireEvent.change(within(dialog).getByLabelText('标题'), {
       target: { value: 'First try' },
     });
@@ -622,8 +662,7 @@ describe('Tasks kanban page', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: '取消' }));
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(screen.getByRole('article', { name: 'Alpha task' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: '编辑 Task「Alpha task」' }));
-    dialog = screen.getByRole('dialog', { name: '编辑 Task' });
+    dialog = openTaskEdit('Alpha task');
     expect((within(dialog).getByLabelText('标题') as HTMLInputElement).value).toBe('Alpha task');
 
     fireEvent.change(within(dialog).getByLabelText('标题'), { target: { value: 'Second try' } });
@@ -644,6 +683,7 @@ describe('Tasks kanban page', () => {
     // Selecting the status the task already has is never a move and never calls the API.
     fireEvent.change(moveSelect(), { target: { value: 'BACKLOG' } });
     expect(setTaskStatus).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '关闭任务详情' }));
 
     for (const target of ['DONE', 'CANCELLED', 'REVIEW', 'BACKLOG', 'TODO', 'IN_PROGRESS'] as TaskStatus[]) {
       fireEvent.change(moveSelect(), { target: { value: target } });
@@ -654,12 +694,12 @@ describe('Tasks kanban page', () => {
       );
       expect(setTaskStatus).toHaveBeenLastCalledWith('task-1', target);
       const card = within(columnFor(target)).getByRole('article', { name: 'Alpha task' });
-      expect(within(card).getByText(`${target} · ${STATUS_LABELS[target]}`)).toBeTruthy();
       expect(moveSelect().value).toBe(target);
       if (target === 'DONE') {
-        expect(within(card).getByText(/完成于/)).toBeTruthy();
+        const drawer = screen.getByRole('dialog', { name: '任务详情：Alpha task' });
+        expect(within(drawer).getByText('完成时间')).toBeTruthy();
       } else {
-        expect(within(card).queryByText(/完成于/)).toBeNull();
+        expect(within(screen.getByRole('dialog')).queryByText('完成时间')).toBeNull();
       }
       expect(within(card).getByText('Project A')).toBeTruthy();
     }
@@ -677,7 +717,7 @@ describe('Tasks kanban page', () => {
     render(<TasksPage api={api} />);
     await screen.findByRole('region', { name: 'Task 看板' });
     const card = within(columnFor('IN_PROGRESS')).getByRole('article', { name: 'Alpha task' });
-    expect(within(card).getByText('IN_PROGRESS · 进行中')).toBeTruthy();
+    expect(within(card).getByRole('heading', { level: 3, name: 'Alpha task' })).toBeTruthy();
     expect(api.listTasks).toHaveBeenCalledTimes(2);
   });
 
@@ -712,8 +752,9 @@ describe('Tasks kanban page', () => {
     expect(
       within(columnFor('BACKLOG')).getByRole('article', { name: 'Alpha task' }),
     ).toBeTruthy();
-    expect(moveSelect().disabled).toBe(false);
-    expect(moveSelect().value).toBe('BACKLOG');
+    const select = moveSelect();
+    expect(select.disabled).toBe(false);
+    expect(select.value).toBe('BACKLOG');
     expect(card.getAttribute('aria-busy')).toBe('false');
 
     fireEvent.change(moveSelect(), { target: { value: 'TODO' } });
@@ -721,7 +762,11 @@ describe('Tasks kanban page', () => {
       expect(within(columnFor('TODO')).getByRole('article', { name: 'Alpha task' })).toBeTruthy(),
     );
     expect(setTaskStatus).toHaveBeenCalledTimes(2);
-    expect(within(columnFor('TODO')).queryByRole('alert')).toBeNull();
+    expect(
+      within(within(columnFor('TODO')).getByRole('article', { name: 'Alpha task' })).queryByRole(
+        'alert',
+      ),
+    ).toBeNull();
     expect(screen.getByRole('status').textContent).toBe('状态已更新：TODO · 待办');
   });
 
@@ -780,10 +825,14 @@ describe('Tasks kanban page', () => {
     await renderLoaded(api);
 
     const card = screen.getByRole('article', { name: 'Alpha task' });
-    expect(within(card).getByText('优先级')).toBeTruthy();
-    expect(within(card).getByText('截止日期')).toBeTruthy();
-    expect(within(card).getAllByText('未设置')).toHaveLength(2);
-    expect(within(card).queryByText(/T00:|GMT|UTC|剩余|逾期|临近/)).toBeNull();
+    expect(within(card).queryByText('优先级')).toBeNull();
+    expect(within(card).queryByText('截止日期')).toBeNull();
+    expect(within(card).queryByText('未设置')).toBeNull();
+    expect(within(card).queryByText(/T00:|GMT|UTC|剩余|临近/)).toBeNull();
+    const drawer = openTask('Alpha task');
+    expect(within(drawer).getAllByText('未设置')).toHaveLength(2);
+    expect(within(drawer).queryByText(/T00:|GMT|UTC|剩余|临近/)).toBeNull();
+    fireEvent.click(within(drawer).getByRole('button', { name: '关闭任务详情' }));
 
     fireEvent.click(screen.getByRole('button', { name: '新建 Task' }));
     const dialog = screen.getByRole('dialog', { name: '新建 Task' });
@@ -856,11 +905,11 @@ describe('Tasks kanban page', () => {
     });
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     const card = within(columnFor('BACKLOG')).getByRole('article', { name: 'Urgent release' });
-    expect(within(card).getByText('URGENT · 紧急')).toBeTruthy();
-    const due = within(card).getByText('2024-02-29');
+    expect(within(card).getByText('紧急')).toBeTruthy();
+    const due = within(card).getByText('已逾期 · 2月29日');
     expect(due.tagName).toBe('TIME');
     expect(due.getAttribute('dateTime')).toBe('2024-02-29');
-    expect(card.textContent).not.toMatch(/T00:|GMT|UTC|剩余|逾期|临近|提醒|2024-02-28|2024-03-01/);
+    expect(card.textContent).not.toMatch(/T00:|GMT|UTC|剩余|临近|提醒|2024-02-28|2024-03-01/);
   });
 
   it('sets and clears priority and due date through the edit dialog', async () => {
@@ -878,11 +927,10 @@ describe('Tasks kanban page', () => {
     });
     await renderLoaded(api);
     let card = screen.getByRole('article', { name: 'Alpha task' });
-    expect(within(card).getByText('HIGH · 高')).toBeTruthy();
-    expect(within(card).getByText('2025-03-09')).toBeTruthy();
+    expect(within(card).getByText('高')).toBeTruthy();
+    expect(within(card).getByText('已逾期 · 3月9日').getAttribute('dateTime')).toBe('2025-03-09');
 
-    fireEvent.click(screen.getByRole('button', { name: '编辑 Task「Alpha task」' }));
-    let dialog = screen.getByRole('dialog', { name: '编辑 Task' });
+    let dialog = openTaskEdit('Alpha task');
     const priority = within(dialog).getByLabelText('优先级') as HTMLSelectElement;
     const dueDate = within(dialog).getByLabelText('截止日期') as HTMLInputElement;
     expect(priority.value).toBe('HIGH');
@@ -901,11 +949,11 @@ describe('Tasks kanban page', () => {
     expect(updateTask).toHaveBeenCalledWith('task-1', 'Alpha task', null, null, null, null);
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     card = screen.getByRole('article', { name: 'Alpha task' });
-    expect(within(card).getAllByText('未设置')).toHaveLength(2);
+    expect(within(card).queryByText('高')).toBeNull();
+    expect(within(card).queryByText('3月9日')).toBeNull();
 
     // Reopen: the cleared values are persisted in the server response; now set both again.
-    fireEvent.click(screen.getByRole('button', { name: '编辑 Task「Alpha task」' }));
-    dialog = screen.getByRole('dialog', { name: '编辑 Task' });
+    dialog = openTaskEdit('Alpha task');
     expect((within(dialog).getByLabelText('优先级') as HTMLSelectElement).value).toBe('');
     expect((within(dialog).getByLabelText('截止日期') as HTMLInputElement).value).toBe('');
     fireEvent.change(within(dialog).getByLabelText('优先级'), { target: { value: 'LOW' } });
@@ -923,8 +971,8 @@ describe('Tasks kanban page', () => {
     );
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     card = screen.getByRole('article', { name: 'Alpha task' });
-    expect(within(card).getByText('LOW · 低')).toBeTruthy();
-    expect(within(card).getByText('2026-01-01')).toBeTruthy();
+    expect(within(card).getByText('低')).toBeTruthy();
+    expect(within(card).getByText('已逾期 · 1月1日').getAttribute('dateTime')).toBe('2026-01-01');
   });
 
   it('surfaces a server invalid-date error, keeps all entered fields for retry, and saves after retry', async () => {
@@ -942,8 +990,7 @@ describe('Tasks kanban page', () => {
     const api = makeApi({ listTasks: vi.fn().mockResolvedValue([makeTask()]), updateTask });
     await renderLoaded(api);
 
-    fireEvent.click(screen.getByRole('button', { name: '编辑 Task「Alpha task」' }));
-    const dialog = screen.getByRole('dialog', { name: '编辑 Task' });
+    const dialog = openTaskEdit('Alpha task');
     fireEvent.change(within(dialog).getByLabelText('标题'), {
       target: { value: 'Retry date' },
     });
@@ -977,8 +1024,8 @@ describe('Tasks kanban page', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: '保存修改' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     const card = screen.getByRole('article', { name: 'Retry date' });
-    expect(within(card).getByText('MEDIUM · 中')).toBeTruthy();
-    expect(within(card).getByText('2024-02-29')).toBeTruthy();
+    expect(within(card).getByText('中')).toBeTruthy();
+    expect(within(card).getByText('已逾期 · 2月29日').getAttribute('dateTime')).toBe('2024-02-29');
     expect(updateTask).toHaveBeenCalledTimes(2);
   });
 
@@ -1142,10 +1189,13 @@ describe('Tasks kanban page', () => {
     for (const status of ['IN_PROGRESS', 'REVIEW', 'DONE', 'CANCELLED'] as TaskStatus[]) {
       expect(cardTitlesIn(status)).toEqual([]);
     }
-    // A past-due local date is data only: no overdue, reminder, warning or remaining-days UI.
+    // A past-due local calendar date is labelled as overdue (amber) without reminders or
+    // timezone conversion; the raw date stays on <time dateTime>.
     const lowCard = screen.getByRole('article', { name: 'Low early' });
-    expect(within(lowCard).getByText('2020-01-01').getAttribute('dateTime')).toBe('2020-01-01');
-    expect(lowCard.textContent).not.toMatch(/逾期|临近|提醒|剩余|overdue|due soon/i);
+    const overdueDue = within(lowCard).getByText('已逾期 · 1月1日');
+    expect(overdueDue.getAttribute('dateTime')).toBe('2020-01-01');
+    expect(overdueDue.closest('.task-due')?.classList.contains('is-overdue')).toBe(true);
+    expect(lowCard.textContent).not.toMatch(/临近|提醒|剩余|due soon/i);
 
     // Reload: the same unsorted server list renders with the same deterministic per-column order.
     view.unmount();
@@ -1209,8 +1259,7 @@ describe('Tasks kanban page', () => {
     expect(api.listTasks).toHaveBeenCalledTimes(1);
 
     // Edit LOW → URGENT with an earlier due date: re-sorts to the top of the same column.
-    fireEvent.click(screen.getByRole('button', { name: '编辑 Task「Low dated」' }));
-    dialog = screen.getByRole('dialog', { name: '编辑 Task' });
+    dialog = openTaskEdit('Low dated');
     fireEvent.change(within(dialog).getByLabelText('标题'), {
       target: { value: 'Promoted urgent' },
     });
@@ -1278,10 +1327,10 @@ describe('Tasks kanban page', () => {
         });
         const view = render(<TasksPage api={api} />);
         const card = await screen.findByRole('article', { name: 'Calendar date only' });
-        const due = within(card).getByText('2024-02-29');
+        const due = within(card).getByText('已逾期 · 2月29日');
         expect(due.tagName).toBe('TIME');
         expect(due.getAttribute('dateTime')).toBe('2024-02-29');
-        expect(due.textContent).toBe('2024-02-29');
+        expect(due.textContent).toBe('已逾期 · 2月29日');
         expect(card.textContent).not.toMatch(/T00:|GMT|UTC|2024-02-28|2024-03-01|\d{1,2}:\d{2}/);
         view.unmount();
       }
@@ -1291,6 +1340,274 @@ describe('Tasks kanban page', () => {
         else env.TZ = originalTz;
       }
     }
+  });
+});
+
+describe('Tasks redesign interactions', () => {
+  it('renders the concise header, toolbar, overview and six accessible column headings', async () => {
+    const tasks = [
+      makeTask({ id: 't1', title: 'Alpha task', status: 'BACKLOG' }),
+      makeTask({ id: 't2', title: 'Beta task', status: 'DONE', completedAt: T0 + 1 }),
+      makeTask({ id: 't3', title: 'Gamma task', status: 'CANCELLED' }),
+    ];
+    const api = makeApi({ listTasks: vi.fn().mockResolvedValue(tasks) });
+    await renderLoaded(api);
+
+    const header = document.querySelector('.tasks-index-header') as HTMLElement;
+    expect(within(header).getByRole('heading', { level: 1, name: 'Tasks' })).toBeTruthy();
+    expect(within(header).getByText('管理你的个人任务。')).toBeTruthy();
+    expect(within(header).getByRole('button', { name: /切换到(浅色|深色)主题/ })).toBeTruthy();
+    expect(within(header).getByRole('button', { name: '已删除 Task…' })).toBeTruthy();
+    expect(within(header).getByRole('button', { name: '新建 Task' })).toBeTruthy();
+    expect(screen.queryByText('WORKSPACE / TASKS')).toBeNull();
+    expect(screen.queryByText(/列内按 优先级/)).toBeNull();
+
+    expect(screen.getByLabelText('搜索任务')).toBeTruthy();
+    expect(screen.getByLabelText('按项目筛选')).toBeTruthy();
+    expect(screen.getByLabelText('按优先级筛选')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '排序方式：默认排序' })).toBeTruthy();
+    expect(boardHeadings()).toEqual(
+      STATUSES.map((status) => `${STATUS_LABELS[status]} ${status}`),
+    );
+    expect(overviewCounts()).toEqual({ all: 3, unfinished: 1, completed: 1, cancelled: 1 });
+  });
+
+  it('searches, filters, clears and changes the view sort without losing tasks', async () => {
+    const tasks = [
+      makeTask({
+        id: 'a',
+        title: 'Release checklist',
+        description: 'Audit installer',
+        status: 'BACKLOG',
+        projectId: 'project-a',
+        priority: 'HIGH',
+        dueDate: '2026-02-01',
+        createdAt: T0 + 2,
+      }),
+      makeTask({
+        id: 'b',
+        title: 'Tidy icons',
+        description: 'Release notes',
+        status: 'BACKLOG',
+        projectId: 'project-b',
+        priority: 'LOW',
+        dueDate: '2026-01-01',
+        createdAt: T0 + 1,
+      }),
+      makeTask({
+        id: 'c',
+        title: 'Urgent no due',
+        status: 'BACKLOG',
+        projectId: 'project-a',
+        priority: 'URGENT',
+        createdAt: T0,
+      }),
+      makeTask({
+        id: 'd',
+        title: 'Unlinked',
+        status: 'TODO',
+        createdAt: T0 + 3,
+      }),
+    ];
+    const api = makeApi({
+      listTasks: vi.fn().mockResolvedValue(tasks),
+      listProjects: vi.fn().mockResolvedValue([
+        makeProject(),
+        makeProject({ id: 'project-b', name: 'Project B' }),
+      ]),
+    });
+    await renderLoaded(api);
+
+    fireEvent.change(screen.getByLabelText('搜索任务'), { target: { value: 'release' } });
+    expect(cardTitlesIn('BACKLOG')).toEqual(['Release checklist', 'Tidy icons']);
+    expect(cardTitlesIn('TODO')).toEqual([]);
+    expect(overviewCounts()).toEqual({ all: 2, unfinished: 2, completed: 0, cancelled: 0 });
+    fireEvent.click(screen.getByRole('button', { name: '清除筛选' }));
+    expect(overviewCounts().all).toBe(4);
+
+    fireEvent.change(screen.getByLabelText('按项目筛选'), { target: { value: 'project-a' } });
+    expect(cardTitlesIn('BACKLOG')).toEqual(['Urgent no due', 'Release checklist']);
+    expect(cardTitlesIn('TODO')).toEqual([]);
+    fireEvent.change(screen.getByLabelText('按优先级筛选'), { target: { value: 'HIGH' } });
+    expect(cardTitlesIn('BACKLOG')).toEqual(['Release checklist']);
+    expect(overviewCounts()).toEqual({ all: 1, unfinished: 1, completed: 0, cancelled: 0 });
+    fireEvent.click(screen.getByRole('button', { name: '清除筛选' }));
+
+    fireEvent.click(screen.getByRole('button', { name: '排序方式：默认排序' }));
+    expect(screen.getByRole('listbox', { name: '排序方式' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('option', { name: /截止日期优先/ }));
+    expect(cardTitlesIn('BACKLOG')).toEqual(['Tidy icons', 'Release checklist', 'Urgent no due']);
+    fireEvent.click(screen.getByRole('button', { name: '排序方式：截止日期优先' }));
+    fireEvent.click(screen.getByRole('option', { name: /最近创建/ }));
+    expect(cardTitlesIn('BACKLOG')).toEqual(['Release checklist', 'Tidy icons', 'Urgent no due']);
+    expect(overviewCounts().all).toBe(4);
+  });
+
+  it('opens a detail drawer, changes status from it, and edits in the drawer', async () => {
+    const original = makeTask({
+      title: 'Alpha task',
+      description: 'Full description',
+      status: 'TODO',
+      projectId: 'project-a',
+      priority: 'HIGH',
+      dueDate: '2024-02-29',
+      createdAt: T0,
+    });
+    const api = makeStatefulApi([original], [makeProject()]);
+    await renderLoaded(api);
+
+    const card = screen.getByRole('article', { name: 'Alpha task' });
+    expect(within(card).getByText('Project A')).toBeTruthy();
+    expect(within(card).queryByRole('button', { name: '编辑 Task「Alpha task」' })).toBeNull();
+    expect(within(card).queryByLabelText('移动 Task「Alpha task」')).toBeNull();
+
+    const drawer = openTask('Alpha task');
+    expect(within(drawer).getByRole('heading', { level: 2, name: 'Alpha task' })).toBeTruthy();
+    expect(within(drawer).getByText('Full description')).toBeTruthy();
+    expect(within(drawer).getByText('Project A')).toBeTruthy();
+    expect(within(drawer).getByText('HIGH · 高')).toBeTruthy();
+    expect(within(drawer).getByText('2024-02-29')).toBeTruthy();
+    expect(within(drawer).getByText('创建时间')).toBeTruthy();
+    expect(within(drawer).queryByText('完成时间')).toBeNull();
+
+    fireEvent.change(within(drawer).getByLabelText('移动 Task「Alpha task」'), {
+      target: { value: 'IN_PROGRESS' },
+    });
+    expect(api.setTaskStatus).toHaveBeenCalledWith('task-1', 'IN_PROGRESS');
+    await waitFor(() =>
+      expect(within(columnFor('IN_PROGRESS')).getByRole('article', { name: 'Alpha task' })).toBeTruthy(),
+    );
+    expect(
+      (within(drawer).getByLabelText('移动 Task「Alpha task」') as HTMLSelectElement).value,
+    ).toBe('IN_PROGRESS');
+
+    fireEvent.click(within(drawer).getByRole('button', { name: '编辑 Task「Alpha task」' }));
+    const editDrawer = screen.getByRole('dialog', { name: '编辑 Task' });
+    expect(document.activeElement).toBe(within(editDrawer).getByLabelText('标题'));
+    expect((within(editDrawer).getByLabelText('标题') as HTMLInputElement).value).toBe('Alpha task');
+    fireEvent.change(within(editDrawer).getByLabelText('标题'), {
+      target: { value: 'Renamed task' },
+    });
+    fireEvent.click(within(editDrawer).getByRole('button', { name: '保存修改' }));
+    expect(api.updateTask).toHaveBeenCalledWith(
+      'task-1',
+      'Renamed task',
+      'Full description',
+      'project-a',
+      'HIGH',
+      '2024-02-29',
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(
+      within(columnFor('IN_PROGRESS')).getByRole('article', { name: 'Renamed task' }),
+    ).toBeTruthy();
+  });
+
+  it('folds DONE and CANCELLED columns, keeps counts, and shows completion time only in the drawer', async () => {
+    const done = makeTask({
+      id: 'task-done',
+      title: 'Done task',
+      status: 'DONE',
+      priority: 'HIGH',
+      completedAt: T0 + 100,
+    });
+    const cancelled = makeTask({
+      id: 'task-cancelled',
+      title: 'Cancelled task',
+      status: 'CANCELLED',
+    });
+    const api = makeApi({ listTasks: vi.fn().mockResolvedValue([done, cancelled]) });
+    await renderLoaded(api);
+
+    const doneColumn = columnFor('DONE');
+    expect(within(doneColumn).getByLabelText('1 个任务').textContent).toBe('1');
+    expect(within(doneColumn).getByRole('article', { name: 'Done task' })).toBeTruthy();
+    fireEvent.click(within(doneColumn).getByRole('button', { name: '收起已完成列' }));
+    expect(
+      (within(doneColumn).getByRole('button', { name: '展开已完成列' }) as HTMLButtonElement)
+        .getAttribute('aria-expanded'),
+    ).toBe('false');
+    expect(within(doneColumn).queryByRole('article')).toBeNull();
+    expect(within(doneColumn).getByLabelText('1 个任务').textContent).toBe('1');
+    fireEvent.click(within(doneColumn).getByRole('button', { name: '展开已完成列' }));
+    expect(within(doneColumn).getByRole('article', { name: 'Done task' })).toBeTruthy();
+
+    const detail = openTask('Done task');
+    expect(within(detail).getByText('完成时间')).toBeTruthy();
+    expect(detail.querySelector(`time[dateTime="${new Date(T0 + 100).toISOString()}"]`)).toBeTruthy();
+    expect(within(detail).getByRole('button', { name: '删除 Task「Done task」' })).toBeTruthy();
+
+    fireEvent.click(within(detail).getByRole('button', { name: '关闭任务详情' }));
+    openTaskMenu('Done task');
+    expect(screen.getByRole('menu')).toBeTruthy();
+    expect(screen.getByRole('menuitem', { name: '编辑 Task「Done task」' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('menuitem', { name: '编辑 Task「Done task」' }));
+    expect(screen.getByRole('dialog', { name: '编辑 Task' })).toBeTruthy();
+  });
+
+  it('moves a task by dragging it to another column and keeps it in place on failure', async () => {
+    const pending = deferred<Task>();
+    const setTaskStatus = vi
+      .fn()
+      .mockReturnValueOnce(pending.promise)
+      .mockResolvedValueOnce(makeTask({ status: 'TODO', updatedAt: T0 + 20 }));
+    const api = makeApi({
+      listTasks: vi.fn().mockResolvedValue([makeTask({ status: 'BACKLOG' })]),
+      setTaskStatus,
+    });
+    await renderLoaded(api);
+
+    fireEvent.dragStart(screen.getByRole('article', { name: 'Alpha task' }));
+    fireEvent.dragOver(columnFor('BACKLOG'));
+    fireEvent.drop(columnFor('BACKLOG'));
+    expect(setTaskStatus).not.toHaveBeenCalled();
+
+    fireEvent.dragStart(screen.getByRole('article', { name: 'Alpha task' }));
+    fireEvent.dragOver(columnFor('TODO'));
+    fireEvent.drop(columnFor('TODO'));
+    expect(setTaskStatus).toHaveBeenCalledWith('task-1', 'TODO');
+    expect(
+      within(columnFor('BACKLOG')).getByRole('article', { name: 'Alpha task' }).getAttribute('aria-busy'),
+    ).toBe('true');
+    expect(within(columnFor('BACKLOG')).getByText('正在保存状态…')).toBeTruthy();
+
+    await act(async () => {
+      pending.reject(new Error('状态保存失败'));
+    });
+    const failedCard = within(columnFor('BACKLOG')).getByRole('article', { name: 'Alpha task' });
+    expect(failedCard.getAttribute('aria-busy')).toBe('false');
+    expect((await within(failedCard).findByRole('alert')).textContent).toContain(
+      '移动失败：状态保存失败',
+    );
+    expect(within(columnFor('TODO')).queryByRole('article', { name: 'Alpha task' })).toBeNull();
+
+    fireEvent.dragStart(failedCard);
+    fireEvent.dragOver(columnFor('TODO'));
+    fireEvent.drop(columnFor('TODO'));
+    await waitFor(() =>
+      expect(within(columnFor('TODO')).getByRole('article', { name: 'Alpha task' })).toBeTruthy(),
+    );
+    expect(setTaskStatus).toHaveBeenCalledTimes(2);
+  });
+
+  it('moves focus into the drawer, keeps Tab inside, closes on Escape and restores the trigger focus', async () => {
+    const api = makeApi({ listTasks: vi.fn().mockResolvedValue([makeTask()]) });
+    await renderLoaded(api);
+    const trigger = screen.getByRole('button', { name: '打开 Task 详情：Alpha task' });
+    trigger.focus();
+    fireEvent.click(trigger);
+    const drawer = screen.getByRole('dialog', { name: '任务详情：Alpha task' });
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        within(drawer).getByRole('button', { name: '关闭任务详情' }),
+      ),
+    );
+    fireEvent.keyDown(window, { key: 'Tab', shiftKey: true });
+    expect(drawer.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement).not.toBe(trigger);
+    fireEvent.keyDown(window, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(document.activeElement).toBe(trigger);
   });
 });
 
@@ -1307,11 +1624,10 @@ describe('Task soft delete, restore and history preservation (0008)', () => {
     const api = makeStatefulApi([doneTask, todoTask, backlogTask]);
     const view = render(<TasksPage api={api} />);
     await screen.findByRole('region', { name: 'Task 看板' });
-    expect(screen.getByText('共 3 个 Task · 已完成 1')).toBeTruthy();
+    expect(overviewCounts()).toMatchObject({ all: 3, completed: 1 });
     expect(screen.getByRole('button', { name: '已删除 Task…' })).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: '删除 Task「Todo task」' }));
-    let dialog = screen.getByRole('dialog', { name: '删除 Task？' });
+    let dialog = openTaskDelete('Todo task');
     expect(api.deleteTask).not.toHaveBeenCalled();
     expect(dialog.textContent).toContain('Todo task');
     expect(dialog.textContent).toContain('Activity 历史');
@@ -1326,14 +1642,13 @@ describe('Task soft delete, restore and history preservation (0008)', () => {
     expect(api.deleteTask).not.toHaveBeenCalled();
     expect(screen.getByRole('article', { name: 'Todo task' })).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: '删除 Task「Todo task」' }));
-    dialog = screen.getByRole('dialog', { name: '删除 Task？' });
+    dialog = openTaskDelete('Todo task');
     fireEvent.click(within(dialog).getByRole('button', { name: '删除 Task' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(api.deleteTask).toHaveBeenCalledWith('task-todo');
     expect(screen.queryByRole('article', { name: 'Todo task' })).toBeNull();
     expect(within(columnFor('TODO')).queryAllByRole('article')).toHaveLength(0);
-    expect(screen.getByText('共 2 个 Task · 已完成 1')).toBeTruthy();
+    expect(overviewCounts()).toMatchObject({ all: 2, completed: 1 });
     expect(screen.getByRole('status').textContent).toContain('已删除');
     // Deleting is not a status change: no status/completion mutation or other Task API ran.
     expect(api.setTaskStatus).not.toHaveBeenCalled();
@@ -1361,8 +1676,7 @@ describe('Task soft delete, restore and history preservation (0008)', () => {
     });
     await renderLoaded(api);
 
-    fireEvent.click(screen.getByRole('button', { name: '删除 Task「Keep on failure」' }));
-    const dialog = screen.getByRole('dialog', { name: '删除 Task？' });
+    const dialog = openTaskDelete('Keep on failure');
     fireEvent.click(within(dialog).getByRole('button', { name: '删除 Task' }));
     expect(deleteTask).toHaveBeenCalledWith('task-1');
     const pendingButton = within(dialog).getByRole('button', {
@@ -1383,7 +1697,7 @@ describe('Task soft delete, restore and history preservation (0008)', () => {
     const alert = await within(dialog).findByRole('alert');
     expect(alert.textContent).toContain('删除暂时失败');
     expect(screen.getByRole('article', { name: 'Keep on failure' })).toBeTruthy();
-    expect(screen.getByText('共 1 个 Task · 已完成 0')).toBeTruthy();
+    expect(overviewCounts()).toMatchObject({ all: 1, completed: 0 });
     expect(
       (within(dialog).getByRole('button', { name: '删除 Task' }) as HTMLButtonElement).disabled,
     ).toBe(false);
@@ -1401,7 +1715,7 @@ describe('Task soft delete, restore and history preservation (0008)', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(deleteTask).toHaveBeenCalledTimes(2);
     expect(screen.queryByRole('article', { name: 'Keep on failure' })).toBeNull();
-    expect(screen.getByText('共 0 个 Task · 已完成 0')).toBeTruthy();
+    expect(overviewCounts()).toMatchObject({ all: 0, completed: 0 });
   });
 
   it('opens the deleted-Task entry without navigation and shows honest loading then empty state', async () => {
@@ -1461,7 +1775,7 @@ describe('Task soft delete, restore and history preservation (0008)', () => {
     expect(cardTitlesIn('TODO')).toEqual(['Still visible']);
     expect(cardTitlesIn('REVIEW')).toEqual([]);
     expect(screen.queryByRole('article', { name: 'Hidden history' })).toBeNull();
-    expect(screen.getByText('共 1 个 Task · 已完成 0')).toBeTruthy();
+    expect(overviewCounts()).toMatchObject({ all: 1, completed: 0 });
 
     fireEvent.click(screen.getByRole('button', { name: '已删除 Task…' }));
     let dialog = screen.getByRole('dialog', { name: '已删除 Task' });
@@ -1530,12 +1844,11 @@ describe('Task soft delete, restore and history preservation (0008)', () => {
     await screen.findByRole('region', { name: 'Task 看板' });
     expect(cardTitlesIn('BACKLOG')).toEqual(['Urgent existing', 'High earlier', 'Restore me']);
 
-    fireEvent.click(screen.getByRole('button', { name: '删除 Task「Restore me」' }));
-    const confirm = screen.getByRole('dialog', { name: '删除 Task？' });
+    const confirm = openTaskDelete('Restore me');
     fireEvent.click(within(confirm).getByRole('button', { name: '删除 Task' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(cardTitlesIn('BACKLOG')).toEqual(['Urgent existing', 'High earlier']);
-    expect(screen.getByText('共 3 个 Task · 已完成 0')).toBeTruthy();
+    expect(overviewCounts()).toMatchObject({ all: 3, completed: 0 });
 
     fireEvent.click(screen.getByRole('button', { name: '已删除 Task…' }));
     const dialog = await screen.findByRole('dialog', { name: '已删除 Task' });
@@ -1567,9 +1880,9 @@ describe('Task soft delete, restore and history preservation (0008)', () => {
     expect(restoredCard.getAttribute('data-task-id')).toBe('task-restore');
     expect(restoredCard.closest('section')?.dataset.status).toBe('BACKLOG');
     expect(within(restoredCard).getByText('Description kept through delete and restore')).toBeTruthy();
-    expect(within(restoredCard).getByText('2024-03-01')).toBeTruthy();
+    expect(within(restoredCard).getByText('已逾期 · 3月1日').getAttribute('dateTime')).toBe('2024-03-01');
     expect(screen.queryByRole('button', { name: '恢复 Task「Restore me」' })).toBeNull();
-    expect(screen.getByText('共 4 个 Task · 已完成 0')).toBeTruthy();
+    expect(overviewCounts()).toMatchObject({ all: 4, completed: 0 });
     expect(screen.getAllByRole('article')).toHaveLength(4);
     expect(document.querySelector('.task-notice')?.textContent).toContain('恢复');
 
@@ -1578,7 +1891,7 @@ describe('Task soft delete, restore and history preservation (0008)', () => {
     render(<TasksPage api={api} />);
     await screen.findByRole('region', { name: 'Task 看板' });
     expect(cardTitlesIn('BACKLOG')).toEqual(['Urgent existing', 'High earlier', 'Restore me']);
-    expect(screen.getByText('共 4 个 Task · 已完成 0')).toBeTruthy();
+    expect(overviewCounts()).toMatchObject({ all: 4, completed: 0 });
     fireEvent.click(screen.getByRole('button', { name: '已删除 Task…' }));
     const reopenedDialog = await screen.findByRole('dialog', { name: '已删除 Task' });
     await waitFor(() =>
@@ -1636,7 +1949,7 @@ describe('Task soft delete, restore and history preservation (0008)', () => {
       within(dialog).getByRole('button', { name: '恢复 Task「Restore on retry」' }),
     ).toBeTruthy();
     expect(screen.queryByRole('article', { name: 'Restore on retry' })).toBeNull();
-    expect(screen.getByText('共 0 个 Task · 已完成 0')).toBeTruthy();
+    expect(overviewCounts()).toMatchObject({ all: 0, completed: 0 });
 
     restoreTask.mockResolvedValueOnce({
       task: { ...activeTask, updatedAt: T0 + 200 },
@@ -1649,7 +1962,7 @@ describe('Task soft delete, restore and history preservation (0008)', () => {
       name: 'Restore on retry',
     });
     expect(restoredCard.getAttribute('data-task-id')).toBe('task-1');
-    expect(screen.getByText('共 1 个 Task · 已完成 0')).toBeTruthy();
+    expect(overviewCounts()).toMatchObject({ all: 1, completed: 0 });
     expect(within(dialog).getByText('没有已删除的 Task')).toBeTruthy();
     expect(within(dialog).queryByRole('alert')).toBeNull();
 
