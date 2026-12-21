@@ -2134,6 +2134,12 @@ textarea:focus { border-color: var(--primary); }
   outline-offset: 2px;
 }
 
+/* The rounded .task-filter frame already draws :focus-within; outlining the transparent
+   native select inside it as well creates a double focus border. */
+.tasks-index-page .task-filter select:focus-visible {
+  outline: none;
+}
+
 .sort-option:focus-visible,
 .task-more-menu button:focus-visible {
   outline-offset: 0;

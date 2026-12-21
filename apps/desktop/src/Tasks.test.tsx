@@ -10,6 +10,7 @@ import type {
   TaskStatus,
 } from './api';
 import TasksPage from './pages/TasksPage';
+import stylesCss from './styles.css?raw';
 
 const T0 = 1_797_610_000_000;
 const STATUSES: TaskStatus[] = ['BACKLOG', 'TODO', 'IN_PROGRESS', 'REVIEW', 'DONE', 'CANCELLED'];
@@ -1848,6 +1849,18 @@ describe('Tasks redesign interactions', () => {
     }
     expect(setTaskStatus).toHaveBeenCalledTimes(1);
     expect(setTaskStatus).toHaveBeenCalledWith('task-1', 'IN_PROGRESS');
+  });
+});
+
+describe('Tasks filter dropdown focus styling (0051)', () => {
+  it('uses one focus ring on the filter frame and does not outline the native select too', () => {
+    const css = stylesCss.replace(/\s+/g, ' ');
+    // The rounded frame already becomes outlined via :focus-within when the select is focused.
+    // A second focus-visible outline directly on the select produces a double blue border.
+    expect(css).toMatch(/\.task-filter:focus-within\s*\{[^}]*outline:\s*2px solid var\(--ds-accent-hover\)/);
+    expect(css).toMatch(
+      /\.tasks-index-page \.task-filter select:focus-visible\s*\{[^}]*outline:\s*(?:0|none)/,
+    );
   });
 });
 
