@@ -1,6 +1,6 @@
 # DevDesk V1 本地工单
 
-本文件由任务看板从 issues/*.md 生成。共 5 个里程碑、50 个任务；已完成 38／进行中 1／待开始 11。初始 V1 范围为 35 项，0036 是本地任务看板工作流。状态由 pnpm board／pnpm board:build 维护，不要手工改这张表。
+本文件由任务看板从 issues/*.md 生成。共 5 个里程碑、50 个任务；已完成 39／进行中 0／待开始 11。初始 V1 范围为 35 项，0036 是本地任务看板工作流。状态由 pnpm board／pnpm board:build 维护，不要手工改这张表。
 
 范围以 [V1 基线决定](../README.md) 为准，术语以 [GLOSSARY](../GLOSSARY.md) 为准，阶段目标以 [开发计划](../DevDesk_Documentation/development/DEVELOPMENT_PLAN.md) 为准。
 
@@ -75,7 +75,7 @@
 | 0047 | [修复 Windows 原生拖放处理拦截 Tasks HTML5 拖拽](0047-windows-native-dragdrop-intercept.md) | M1 | HITL | done | 无 |
 | 0048 | [优化 Tasks 拖拽手感：完整卡片拖影与边缘自动横滚](0048-tasks-drag-polish.md) | M1 | AFK | done | 无 |
 | 0049 | [修复 Tasks 拖拽到边缘时页面震动：去除叠加自动滚动](0049-tasks-drag-scroll-jitter.md) | M1 | AFK | done | 无 |
-| 0050 | [Tasks 详情抽屉状态只读，移动入口收进更多菜单](0050-tasks-readonly-drawer-status.md) | M1 | AFK | in_progress | 无 |
+| 0050 | [Tasks 详情抽屉状态只读，移动入口收进更多菜单](0050-tasks-readonly-drawer-status.md) | M1 | AFK | done | 无 |
 
 ## 不在工单中
 

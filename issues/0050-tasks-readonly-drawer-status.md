@@ -4,9 +4,10 @@ title: "Tasks 详情抽屉状态只读，移动入口收进更多菜单"
 milestone: M1
 type: AFK
 label: ready-for-agent
-status: in_progress
+status: done
 blocked_by: []
 started_at: 2026-12-21T15:15:02.378Z
+completed_at: 2026-12-21T15:23:56.686Z
 ---
 
 # 0050 — Tasks 详情抽屉状态只读，移动入口收进更多菜单
