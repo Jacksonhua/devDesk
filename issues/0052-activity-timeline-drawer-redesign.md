@@ -4,9 +4,10 @@ title: "Activity：时间线与只读详情抽屉重构"
 milestone: M1
 type: AFK
 label: ready-for-agent
-status: in_progress
+status: done
 blocked_by: []
 started_at: 2026-12-21T15:37:03.739Z
+completed_at: 2026-12-21T16:05:41.064Z
 ---
 
 # 0052 — Activity：时间线与只读详情抽屉重构
