@@ -1,5 +1,7 @@
 # Task 活动时间线：只读 Activity 与本地日期范围（0009）
 
+> **0052 后记：** 0041 Graphite Ledger / 0042 Daylight Paper 之后，Activity 已按 [activity-graphite-ledger-0052.md](activity-graphite-ledger-0052.md) 重排视觉与交互：逐事件卡片改为日期分组平面时间线，Header 工具栏加入搜索/类型/项目展示层筛选，完整事件信息移入右侧只读详情抽屉。本文的只读边界、本地日历范围、`occurredAt`/`collectedAt` 语义、未知发生时间独立分区与排序规则保持不变；实现仍复用 `activityModel.ts` 与 `activityFormat.ts`。
+
 0009 在唯一 AppShell 内把 `/activity` 的诚实占位页替换为**只读** Activity 时间线：通过一个新的类型化 Tauri 命令读取 SQLite 中现有 `activity_events` 行，复用 0008 的可见性读取边界，按用户本机日历聚合展示发生时间已知的事件，并把发生时间未知的观察放在独立的“检测到”分区。依据为 [PRD Activity](../../DevDesk_Documentation/product/PRD.md)、[UI_UX_SPEC Activity](../../DevDesk_Documentation/design/UI_UX_SPEC.md)、[ADR-0008](../../DevDesk_Documentation/adr/0008-evidence-backed-activity.md) 与 [ADR-0017](../../DevDesk_Documentation/adr/0017-task-lifecycle-and-atomic-activity.md)。
 
 > 0008 后记：本文档描述的 `ActivityPage`、日期范围分桶与 `list_activity_events` IPC 由 0009 交付；0008 的 `activity::list_visible_activity_events` 查询仍是唯一的可见性／排序规则，未复制、未放宽。

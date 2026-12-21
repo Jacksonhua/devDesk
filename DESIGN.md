@@ -43,6 +43,7 @@
 - 所有业务页面使用 `apps/desktop/src/AppShell.tsx`、`pages/`、`ui.tsx` 和 `ui.css`；路由与文案元数据集中在 `navigation.ts`。不要为某个页面再建独立侧栏或复制一套 tokens。
 - 共用基础：`Button`（primary／quiet／ghost）、`StatusBadge`（neutral／success／attention／info）、`PageHeader`、`StatePanel`（loading／empty／error／unavailable／permission-denied）、`TextField`、`SearchField`、`SelectField`、`TextAreaField`、`Modal`。原生控件通过 shared 风格类和焦点环保持一致。
 - Overview 使用 `apps/desktop/src/overview/OverviewComponents.tsx` 的展示组件：`SectionHeader`、`StatusIndicator`、`ProjectItem`、`TaskItem`、`ActivityItem`、`EmptyState`、`SourceStatus`；只负责展示，不访问 API 或修改真实数据。完整规范见 [docs/design/overview-graphite-ledger-0041.md](docs/design/overview-graphite-ledger-0041.md)。
+- Activity 使用 `apps/desktop/src/activity/` 的展示组件：`ActivityEventIcon`、`ActivityTimeline`、`ActivityDetailDrawer` 与纯 helper `activityPresentation.ts`。页面为日期分组平面台账行 + 右侧只读详情抽屉；保留原 `activityModel.ts` / `activityFormat.ts` 的范围、排序和时间真实性。完整规范见 [docs/design/activity-graphite-ledger-0052.md](docs/design/activity-graphite-ledger-0052.md)。
 - 完整规范与扩展示例见 [docs/design/ui-foundation.md](docs/design/ui-foundation.md)。
 
 ## 外部设计参考
