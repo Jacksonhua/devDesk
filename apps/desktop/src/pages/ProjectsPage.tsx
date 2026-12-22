@@ -36,6 +36,11 @@ import {
   type ProjectCardModel,
   type ProjectCardWorkspaceState,
 } from './projectCardModel';
+import { ProjectGitHubGuides } from './ProjectGithubGuides';
+import {
+  useProjectGitHubGuides,
+  type ProjectGitHubGuideController,
+} from './useProjectGithubGuides';
 
 interface ProjectsPageProps {
   api?: DesktopApi;
@@ -185,11 +190,13 @@ function ConfirmedProjectCard({
   projects,
   activityEvents,
   nowMs,
+  githubGuides,
 }: {
   project: Project;
   projects: readonly Project[];
   activityEvents: readonly ActivityEvent[];
   nowMs: number;
+  githubGuides: ProjectGitHubGuideController;
 }) {
   const summary: ProjectCardModel = buildProjectCardModel(project, projects, activityEvents);
   const branchTitle =
@@ -199,84 +206,87 @@ function ConfirmedProjectCard({
 
   return (
     <li className="project-tile-item">
-      <Link
-        className="project-tile"
-        to={`/projects/${project.id}`}
-        aria-label={project.name}
-        title={`查看 ${project.name} 的详情`}
-      >
-        <div className="project-tile-top">
-          <span className="project-tile-icon" aria-hidden="true">
-            {summary.workspaceState === 'non-git' ? (
-              <Folder size={19} strokeWidth={1.75} />
-            ) : (
-              <FolderGit2 size={19} strokeWidth={1.75} />
-            )}
-          </span>
-          <div className="project-tile-body">
-            <div className="project-tile-title-row">
-              <h2 className="project-tile-title">{project.name}</h2>
-              <ArrowRight
-                className="project-tile-arrow"
-                size={15}
-                strokeWidth={1.7}
-                aria-hidden="true"
-              />
+      <div className="project-tile">
+        <Link
+          className="project-tile-link"
+          to={`/projects/${project.id}`}
+          aria-label={project.name}
+          title={`查看 ${project.name} 的详情`}
+        >
+          <div className="project-tile-top">
+            <span className="project-tile-icon" aria-hidden="true">
+              {summary.workspaceState === 'non-git' ? (
+                <Folder size={19} strokeWidth={1.75} />
+              ) : (
+                <FolderGit2 size={19} strokeWidth={1.75} />
+              )}
+            </span>
+            <div className="project-tile-body">
+              <div className="project-tile-title-row">
+                <h2 className="project-tile-title">{project.name}</h2>
+                <ArrowRight
+                  className="project-tile-arrow"
+                  size={15}
+                  strokeWidth={1.7}
+                  aria-hidden="true"
+                />
+              </div>
+              {summary.description !== null && (
+                <p className="project-tile-description">{summary.description}</p>
+              )}
+              {summary.alias ? (
+                <p className="project-tile-note">
+                  <span>归档别名</span>
+                  <span aria-hidden="true"> · </span>
+                  {summary.aliasRootName !== null ? (
+                    <span>已合并至「{summary.aliasRootName}」</span>
+                  ) : (
+                    <span>已合并的归档别名</span>
+                  )}
+                </p>
+              ) : summary.archived ? (
+                <p className="project-tile-note">
+                  <span>已归档</span>
+                  <span aria-hidden="true"> · </span>
+                  <span>打开详情可恢复</span>
+                </p>
+              ) : null}
             </div>
-            {summary.description !== null && (
-              <p className="project-tile-description">{summary.description}</p>
-            )}
-            {summary.alias ? (
-              <p className="project-tile-note">
-                <span>归档别名</span>
-                <span aria-hidden="true"> · </span>
-                {summary.aliasRootName !== null ? (
-                  <span>已合并至「{summary.aliasRootName}」</span>
-                ) : (
-                  <span>已合并的归档别名</span>
-                )}
-              </p>
-            ) : summary.archived ? (
-              <p className="project-tile-note">
-                <span>已归档</span>
-                <span aria-hidden="true"> · </span>
-                <span>打开详情可恢复</span>
-              </p>
-            ) : null}
           </div>
-        </div>
 
-        <div className="project-tile-meta">
-          {summary.branchLabel !== null && (
-            <span className="project-tile-branch" title={branchTitle}>
-              <GitBranch size={13} strokeWidth={1.7} aria-hidden="true" />
-              <code>{summary.branchLabel}</code>
-            </span>
-          )}
-          <span
-            className={`project-tile-workspace ${WORKSPACE_STATE_CLASS[summary.workspaceState]}`}
-          >
-            <i aria-hidden="true" />
-            {summary.workspaceLabel}
-          </span>
-          {summary.activityAt !== null ? (
+          <div className="project-tile-meta">
+            {summary.branchLabel !== null && (
+              <span className="project-tile-branch" title={branchTitle}>
+                <GitBranch size={13} strokeWidth={1.7} aria-hidden="true" />
+                <code>{summary.branchLabel}</code>
+              </span>
+            )}
             <span
-              className="project-tile-activity"
-              title={`最近活动：${localTimestamp(summary.activityAt)}`}
+              className={`project-tile-workspace ${WORKSPACE_STATE_CLASS[summary.workspaceState]}`}
             >
-              <Clock3 size={12} strokeWidth={1.7} aria-hidden="true" />
-              <time
-                dateTime={isoDateTime(summary.activityAt)}
-                aria-label={`最近活动：${localTimestamp(summary.activityAt)}`}
-              >
-                {compactTimestamp(summary.activityAt, nowMs)}
-              </time>
+              <i aria-hidden="true" />
+              {summary.workspaceLabel}
             </span>
-          ) : (
-            <span className="project-tile-activity is-empty">暂无活动</span>
-          )}
-        </div>
-      </Link>
+            {summary.activityAt !== null ? (
+              <span
+                className="project-tile-activity"
+                title={`最近活动：${localTimestamp(summary.activityAt)}`}
+              >
+                <Clock3 size={12} strokeWidth={1.7} aria-hidden="true" />
+                <time
+                  dateTime={isoDateTime(summary.activityAt)}
+                  aria-label={`最近活动：${localTimestamp(summary.activityAt)}`}
+                >
+                  {compactTimestamp(summary.activityAt, nowMs)}
+                </time>
+              </span>
+            ) : (
+              <span className="project-tile-activity is-empty">暂无活动</span>
+            )}
+          </div>
+        </Link>
+        <ProjectGitHubGuides project={project} controller={githubGuides} />
+      </div>
     </li>
   );
 }
@@ -472,6 +482,7 @@ export default function ProjectsPage({ api = tauriApi }: ProjectsPageProps) {
         ? archivedProjects
         : projects;
   const nowMs = Date.now();
+  const githubGuides = useProjectGitHubGuides(api, projects);
 
   return (
     <div className="page-frame projects-page projects-index-page">
@@ -743,6 +754,7 @@ export default function ProjectsPage({ api = tauriApi }: ProjectsPageProps) {
                   projects={projects}
                   activityEvents={activityEvents}
                   nowMs={nowMs}
+                  githubGuides={githubGuides}
                 />
               ))}
             </ul>

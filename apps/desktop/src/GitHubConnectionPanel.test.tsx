@@ -279,4 +279,41 @@ describe('GitHubConnectionPanel', () => {
     expect(await screen.findByText('尚未连接 GitHub')).toBeTruthy();
     expect(getGitHubConnection).toHaveBeenCalledTimes(2);
   });
+
+  it('keeps the public GitHub App install entry visible in error and empty-catalog states', async () => {
+    const failed = makeApi({
+      getGitHubConnection: vi.fn().mockRejectedValue(new Error('database locked')),
+    });
+    const first = render(<GitHubConnectionPanel api={failed} />);
+    expect(await screen.findByText('无法读取 GitHub 连接')).toBeTruthy();
+    const link = screen.getByRole('link', { name: '安装 / 配置 DevDesk GitHub App' });
+    expect(link.getAttribute('href')).toBe(
+      'https://github.com/apps/devdesk-jacksonhua/installations/new',
+    );
+    expect(link.getAttribute('target')).toBe('_blank');
+    expect(link.getAttribute('rel')).toBe('noreferrer');
+    expect(screen.getByText(/安装到你的 GitHub 账号或组织/)).toBeTruthy();
+    expect(screen.getByText(/不会修改 GitHub 上的安装范围/)).toBeTruthy();
+    expect(screen.queryByPlaceholderText(/token|PAT|访问令牌/i)).toBeNull();
+    first.unmount();
+
+    const connected = makeApi({
+      getGitHubConnection: vi.fn().mockResolvedValue(connectedConnection()),
+      listGithubAvailableRepositories: vi.fn().mockResolvedValue({
+        available: [],
+        problems: [],
+        fetchedAt: T0,
+      }),
+    });
+    render(<GitHubConnectionPanel api={connected} />);
+    expect(await screen.findByText('GitHub 已连接')).toBeTruthy();
+    expect(
+      await screen.findByText(
+        '未发现 App 已安装且当前账号可访问的仓库。请到 GitHub 检查 App 安装范围、仓库访问权限或组织审批，然后刷新。',
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole('link', { name: '安装 / 配置 DevDesk GitHub App' }),
+    ).toBeTruthy();
+  });
 });

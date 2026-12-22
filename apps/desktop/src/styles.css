@@ -844,11 +844,13 @@ textarea:focus { border-color: var(--primary); }
 .project-activity-error p { min-width: 0; margin: 0; color: var(--ds-amber); font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
 .project-activity-error .ghost-button { flex: none; min-height: 28px; padding: 4px 9px; font-size: 11.5px; }
 
-.project-tile-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: stretch; gap: 16px; margin: 0; padding: 0; list-style: none; }
+.project-tile-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; gap: 16px; margin: 0; padding: 0; list-style: none; }
 .project-tile-item { display: flex; min-width: 0; }
 .project-tile { display: flex; flex-direction: column; gap: 14px; width: 100%; min-height: 138px; overflow: hidden; border: 1px solid var(--ds-border); border-radius: 12px; background: var(--ds-surface); padding: 18px 18px 15px; color: inherit; text-decoration: none; transition: background-color var(--ds-motion-fast) ease; }
+.project-tile-link { display: flex; flex: 1; flex-direction: column; gap: 14px; min-width: 0; color: inherit; text-decoration: none; }
 .project-tile:hover { background: var(--ds-surface-raised); }
 .project-tile:focus-visible { outline: 2px solid var(--ds-accent-hover); outline-offset: 2px; }
+.project-tile-link:focus-visible { border-radius: 8px; outline: 2px solid var(--ds-accent-hover); outline-offset: 2px; }
 .project-tile-top { display: flex; align-items: flex-start; gap: 12px; min-width: 0; }
 .project-tile-icon { display: grid; flex: none; width: 38px; height: 38px; place-items: center; border: 1px solid var(--ds-border); border-radius: 10px; background: var(--ds-surface-raised); color: var(--ds-accent); }
 .project-tile-icon svg { flex: none; }
@@ -877,6 +879,55 @@ textarea:focus { border-color: var(--primary); }
 .project-tile-activity svg { flex: none; }
 .project-tile-activity time { color: inherit; font-family: inherit; }
 .project-tile-activity.is-empty { color: var(--ds-text-faint); font-family: var(--ds-font-sans); font-size: 12px; }
+
+/* 0053 — Projects-card GitHub next-step footer: repo + one action, no status prose. */
+.project-github-guide { display: flex; flex-direction: column; min-width: 0; margin: 0 -18px -15px; border-top: 1px solid var(--ds-border); background: var(--ds-surface-inset); padding: 10px 18px 11px; }
+.project-github-identity { display: flex; align-items: center; gap: 6px; min-width: 0; height: 17px; }
+.project-github-mark { flex: none; width: 14px; height: 14px; color: var(--ds-text-faint); }
+.project-github-word { flex: none; color: var(--ds-text-muted); font-size: 11px; font-weight: 600; line-height: 1.4; }
+.project-github-repo { min-width: 0; overflow: hidden; color: var(--ds-text-secondary); font-family: var(--ds-font-mono); font-size: 11px; line-height: 1.5; text-overflow: ellipsis; white-space: nowrap; }
+.project-github-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 10px; min-height: 29px; margin-top: 7px; }
+.project-github-guide .project-github-next { min-height: 29px; gap: 5px; border-color: var(--ds-border-strong); border-radius: 6px; background: var(--ds-accent-soft); padding: 4px 9px; color: var(--ds-accent-hover); font-size: 11.5px; font-weight: 600; line-height: 1.3; text-decoration: none; }
+.project-github-guide .project-github-next:hover:not(:disabled) { border-color: var(--ds-accent); background: var(--ds-accent-soft); color: var(--ds-accent-hover); }
+.project-github-guide .project-github-next:disabled { opacity: .55; cursor: not-allowed; }
+.project-github-guide .project-github-quiet { min-height: 29px; margin-top: 0; padding: 4px 2px; font-size: 11.5px; font-weight: 500; line-height: 1.3; }
+.project-github-guide .project-github-detail-link { display: inline-flex; align-items: center; gap: 4px; min-height: 29px; padding: 4px 2px; font-size: 11.5px; font-weight: 500; line-height: 1.3; }
+.project-github-short-state { color: var(--ds-text-muted); font-size: 11.5px; line-height: 1.5; }
+.project-github-action-error { display: flex; flex-wrap: wrap; gap: 3px 7px; margin: 7px 0 0; color: var(--ds-red); font-size: 11.5px; line-height: 1.55; overflow-wrap: anywhere; }
+.project-github-action-error code, .project-github-issue-details code, .project-github-problem-details code, .project-github-candidates + .form-message code { font-family: var(--ds-font-mono); font-size: 10.5px; line-height: 1.5; overflow-wrap: anywhere; }
+.project-github-issue-details { margin-top: 7px; color: var(--ds-text-muted); font-size: 11px; line-height: 1.55; }
+.project-github-issue-details summary { display: inline-flex; align-items: center; min-height: 22px; cursor: pointer; color: var(--ds-text-muted); font-size: 11px; }
+.project-github-issue-details p { margin: 4px 0 0; overflow-wrap: anywhere; }
+.project-github-issue-details code { display: inline-block; margin-left: 6px; }
+.project-github-problem-details { margin-top: 7px; color: var(--ds-amber); font-size: 11px; line-height: 1.55; }
+.project-github-problem-details summary { display: inline-flex; align-items: center; min-height: 22px; cursor: pointer; color: var(--ds-amber); font-weight: 500; }
+.project-github-problem-details ul { display: grid; gap: 5px; margin: 4px 0 0; padding: 0 0 0 16px; color: var(--ds-text-muted); }
+.project-github-problem-details li { overflow-wrap: anywhere; }
+.project-github-problem-details code { display: inline-block; margin-left: 6px; color: var(--ds-text-faint); }
+.project-github-multi { min-width: 0; margin: 0 -18px -15px; border-top: 1px solid var(--ds-border); background: var(--ds-surface-inset); }
+.project-github-multi > summary { display: flex; align-items: center; gap: 6px; min-height: 37px; padding: 9px 18px 8px; cursor: pointer; list-style: none; }
+.project-github-multi > summary::-webkit-details-marker { display: none; }
+.project-github-multi-count { color: var(--ds-text-secondary); font-size: 11.5px; font-weight: 500; line-height: 1.5; }
+.project-github-multi-pending { color: var(--ds-text-muted); font-size: 11px; line-height: 1.5; }
+.project-github-multi-chevron { flex: none; margin-left: auto; color: var(--ds-text-faint); transition: transform var(--ds-motion-fast) ease; }
+.project-github-multi[open] .project-github-multi-chevron { transform: rotate(180deg); }
+.project-github-multi-body { border-top: 1px solid var(--ds-border-soft); }
+.project-github-multi-body .project-github-guide { margin: 0; border-top: 1px solid var(--ds-border-soft); background: transparent; }
+.project-github-multi-body .project-github-guide:first-child { border-top: 0; }
+
+.project-github-dialog-copy { margin: 0 0 14px; color: var(--ds-text-muted); font-size: 13px; line-height: 1.65; }
+.project-github-candidates { display: grid; gap: 8px; margin: 0; border: 0; padding: 0; }
+.project-github-candidates legend { margin-bottom: 8px; padding: 0; color: var(--ds-text-muted); font-size: 12px; }
+.project-github-candidate { display: flex; align-items: flex-start; gap: 10px; margin: 0; border: 1px solid var(--ds-border); border-radius: 8px; background: var(--ds-surface); padding: 10px 11px; cursor: pointer; }
+.project-github-candidate.is-selected { border-color: var(--ds-accent); }
+.project-github-candidate input { flex: none; margin: 3px 0 0; accent-color: var(--ds-accent-solid); }
+.project-github-candidate-body { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.project-github-candidate-body strong { overflow-wrap: anywhere; color: var(--ds-text); font-family: var(--ds-font-mono); font-size: 12px; font-weight: 500; line-height: 1.45; }
+.project-github-candidate-body > span { color: var(--ds-text-faint); font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
+
+.github-app-install-entry { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px 10px; margin: 0 0 18px; border: 1px solid var(--ds-border); border-radius: 8px; background: var(--ds-surface-inset); padding: 9px 11px; color: var(--ds-text-muted); font-size: 12px; line-height: 1.6; }
+.github-app-install-link { display: inline-flex; flex: none; align-items: center; gap: 5px; color: var(--ds-accent-hover); font-size: 12px; font-weight: 600; line-height: 1.5; text-decoration: none; }
+.github-app-install-link:hover { color: var(--ds-accent-hover); text-decoration: underline; text-underline-offset: 3px; }
 
 @media (max-width: 1259px) {
   .project-tile-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
