@@ -1,5 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import {
+  ArrowUpRight,
+  ChevronDown,
+  CircleAlert,
+  GitPullRequest,
+  MoreHorizontal,
+} from 'lucide-react';
 
 import {
   errorMessage,
@@ -13,6 +20,7 @@ import {
 } from '../api';
 import { Button, StatusBadge } from '../ui';
 import { isoDateTime, localTimestamp } from './projectFormat';
+import type { ProjectGithubMatchesState } from './projectDetailModel';
 import {
   ConfirmRepoModal,
   CorrectRepoModal,
@@ -20,6 +28,11 @@ import {
   UnlinkRepoModal,
   type ProjectMutationTicket,
 } from './ProjectRepoModals';
+import type {
+  ProjectGithubWorkItemsState,
+  RepoWorkMetric,
+  RepoWorkSummary,
+} from './useProjectGithubWorkItems';
 
 type MatchAction =
   | { kind: 'link'; repoId: string; githubRepositoryId: string }
@@ -176,39 +189,45 @@ function ProjectRepoGithubMatchBlock({
             </Link>
           </div>
           {otherCandidates.length > 0 && (
-            <div className="project-repo-github-rematch">
-              <h4>其他候选 / 可改配</h4>
-              <p className="project-repo-match-note">
-                这些也是同一 remote 地址匹配到的已同步 GitHubRepo；选择后会显式改配，不会新建 ProjectRepo。
-              </p>
-              <ul
-                className="project-repo-github-candidates"
-                aria-label={`其他 GitHubRepo 候选：${repo.repoUrl}`}
-              >
-                {otherCandidates.map((candidate) => (
-                  <GitHubRepoCandidateRow
-                    key={candidate.repositoryId}
-                    candidate={candidate}
-                    actionText="改配到此 GitHubRepo"
-                    actionLabel={`改配到 GitHubRepo ${candidate.fullName}（ID ${candidate.repositoryId}）`}
-                    pending={pendingLinkId === candidate.repositoryId}
-                    disabled={busy}
-                    onSelect={() => onLink(candidate)}
-                  />
-                ))}
-              </ul>
-            </div>
+            <details className="pd-match-extra">
+              <summary>其他候选与改配</summary>
+              <div className="project-repo-github-rematch">
+                <h4>其他候选 / 可改配</h4>
+                <p className="project-repo-match-note">
+                  这些也是同一 remote 地址匹配到的已同步 GitHubRepo；选择后会显式改配，不会新建 ProjectRepo。
+                </p>
+                <ul
+                  className="project-repo-github-candidates"
+                  aria-label={`其他 GitHubRepo 候选：${repo.repoUrl}`}
+                >
+                  {otherCandidates.map((candidate) => (
+                    <GitHubRepoCandidateRow
+                      key={candidate.repositoryId}
+                      candidate={candidate}
+                      actionText="改配到此 GitHubRepo"
+                      actionLabel={`改配到 GitHubRepo ${candidate.fullName}（ID ${candidate.repositoryId}）`}
+                      pending={pendingLinkId === candidate.repositoryId}
+                      disabled={busy}
+                      onSelect={() => onLink(candidate)}
+                    />
+                  ))}
+                </ul>
+              </div>
+            </details>
           )}
-          <div className="project-repo-match-actions">
-            <Button
-              variant="ghost"
-              aria-label={`解除 GitHub 匹配：${repo.repoUrl}`}
-              disabled={busy}
-              onClick={onUnlink}
-            >
-              {unlinking ? '正在解除…' : '解除 GitHub 匹配'}
-            </Button>
-          </div>
+          <details className="pd-match-extra">
+            <summary>匹配操作</summary>
+            <div className="project-repo-match-actions">
+              <Button
+                variant="ghost"
+                aria-label={`解除 GitHub 匹配：${repo.repoUrl}`}
+                disabled={busy}
+                onClick={onUnlink}
+              >
+                {unlinking ? '正在解除…' : '解除 GitHub 匹配'}
+              </Button>
+            </div>
+          </details>
         </>
       )}
 
@@ -218,6 +237,56 @@ function ProjectRepoGithubMatchBlock({
         </p>
       )}
     </section>
+  );
+}
+
+function RepoWorkItem({
+  label,
+  metric,
+}: {
+  label: string;
+  metric: RepoWorkMetric;
+}) {
+  if (metric.kind === 'ready') {
+    return (
+      <span className="pd-repo-stat">
+        {label} <strong>{metric.openCount}</strong> 开启
+      </span>
+    );
+  }
+  return (
+    <span className={`pd-repo-stat${metric.kind === 'error' ? ' is-error' : ' is-muted'}`}>
+      {label} {metric.kind === 'error' ? '读取失败' : '未同步'}
+    </span>
+  );
+}
+
+function RepoWorkItemsMeta({
+  workItems,
+  repositoryId,
+}: {
+  workItems: ProjectGithubWorkItemsState | undefined;
+  repositoryId: string;
+}) {
+  if (workItems === undefined || workItems.status === 'idle') return null;
+  if (workItems.status === 'loading') {
+    return <span className="pd-repo-stat is-muted">Issues / Pull requests 读取中…</span>;
+  }
+  const summary: RepoWorkSummary | undefined = workItems.repositories[repositoryId];
+  if (summary === undefined) return null;
+  return (
+    <>
+      <RepoWorkItem label="Issues" metric={summary.issues} />
+      <RepoWorkItem label="Pull requests" metric={summary.pullRequests} />
+      {summary.syncedAt !== null && (
+        <span className="pd-repo-sync">
+          同步于{' '}
+          <time dateTime={isoDateTime(summary.syncedAt)}>
+            {localTimestamp(summary.syncedAt)}
+          </time>
+        </span>
+      )}
+    </>
   );
 }
 
@@ -239,10 +308,16 @@ export function ProjectRepoAssociations({
   project,
   api,
   onProjectUpdated,
+  onMatchesStateChange,
+  workItems,
+  onRetryWorkItems,
 }: {
   project: Project;
   api: DesktopApi;
   onProjectUpdated: (project: Project) => void;
+  onMatchesStateChange?: (state: ProjectGithubMatchesState) => void;
+  workItems?: ProjectGithubWorkItemsState;
+  onRetryWorkItems?: () => void;
 }) {
   const [notice, setNotice] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<ProjectRepoCandidate | null>(null);
@@ -452,6 +527,19 @@ export function ProjectRepoAssociations({
   }, [project.id]);
 
   useEffect(() => {
+    if (!onMatchesStateChange) return;
+    if (matchesLoading) {
+      onMatchesStateChange({ kind: 'loading' });
+    } else if (matchesError !== null) {
+      onMatchesStateChange({ kind: 'error', message: matchesError });
+    } else if (matches !== null) {
+      onMatchesStateChange({ kind: 'ready', matches });
+    } else {
+      onMatchesStateChange({ kind: 'loading' });
+    }
+  }, [matches, matchesLoading, matchesError, onMatchesStateChange]);
+
+  useEffect(() => {
     if (!focusMatchRepoId) return;
     const target = document.getElementById(`project-repo-match-${focusMatchRepoId}`);
     if (!target) return;
@@ -592,256 +680,377 @@ export function ProjectRepoAssociations({
   }
 
   return (
-    <section className="panel project-repo-panel" aria-labelledby="project-repo-title">
-      <header className="panel-heading">
-        <div>
-          <p className="eyebrow">PROJECT REPOS</p>
-          <h2 id="project-repo-title">ProjectRepo 关联</h2>
+    <section
+      id="project-github-section"
+      className="panel project-repo-panel pd-section pd-github-section"
+      aria-label="ProjectRepo 关联"
+    >
+      <div className="pd-section-head">
+        <div className="pd-section-title">
+          <h2 id="project-repo-title">GitHub 仓库</h2>
+          {project.repos.length > 0 && (
+            <span className="pd-count">{project.repos.length}</span>
+          )}
         </div>
-        <StatusBadge tone="info">GitHubRepo 匹配可用</StatusBadge>
-      </header>
-      <p className="panel-copy">
-        本地 Git 快照中的 remote URL 只是观察证据，确认后才会成为用户确认的 ProjectRepo
-        关联。已同步的 GitHubRepo 可在这里按规范化地址显示为候选，并由你显式确认、改配或解除；匹配操作只更新
-        DevDesk 内部元数据，不访问网络、不修改 GitHub。remote 观察仍只读取本地已存快照与本地 SQLite，不运行 fetch 或
-        ls-remote。
-      </p>
-      <p className="project-boundary-note">
-        规范化只用于把等价的 URL 形式归为同一个候选，绝不当作稳定的远程仓库身份，也不会据此合并 Project 或自动关联另一个
-        Project。GitHubRepo 候选同样不会自动成为匹配；远端地址没有被访问或核实。
-      </p>
+      </div>
+
       {notice && (
         <p className="form-message is-saved project-repo-notice" role="status">
           {notice}
         </p>
       )}
 
-      <div className="project-repo-group">
-        <h3>已确认的 ProjectRepo 关联</h3>
-        <div className="project-repo-match-load" aria-live="polite">
-          {matchesLoading && (
-            <p className="project-repo-match-loading" role="status">
-              正在读取 GitHubRepo 匹配…
+      {workItems !== undefined &&
+        workItems.status === 'loaded' &&
+        workItems.error !== null && (
+          <div className="pd-repo-work-error">
+            <span>仓库数据读取不完整：{workItems.error}</span>
+            {onRetryWorkItems && (
+              <button type="button" className="pd-inline-link" onClick={onRetryWorkItems}>
+                重试读取仓库数据
+              </button>
+            )}
+          </div>
+        )}
+
+      <div className="project-repo-match-load" aria-live="polite">
+        {matchesLoading && (
+          <p className="project-repo-match-loading" role="status">
+            正在读取 GitHubRepo 匹配…
+          </p>
+        )}
+        {matchesError && (
+          <div className="project-repo-match-load-error">
+            <p className="form-message is-error" role="alert">
+              {matchesError}
             </p>
-          )}
-          {matchesError && (
-            <div className="project-repo-match-load-error">
-              <p className="form-message is-error" role="alert">
-                {matchesError}
-              </p>
-              <Button
-                variant="ghost"
-                disabled={matchesLoading}
-                onClick={() => {
-                  retryMatchesRead();
-                }}
+            <Button
+              variant="ghost"
+              disabled={matchesLoading}
+              onClick={() => {
+                retryMatchesRead();
+              }}
+            >
+              重试加载 GitHub 匹配
+            </Button>
+          </div>
+        )}
+      </div>
+
+      {project.repos.length === 0 ? (
+        <p className="project-empty-line pd-empty-line">尚未确认任何 ProjectRepo 关联。</p>
+      ) : (
+        <ul className="project-repo-list pd-github-list">
+          {project.repos.map((repo) => {
+            const match = matches?.find(
+              (candidate) => candidate.projectRepoId === repo.id,
+            );
+            const linkedRepo = match?.state === 'CONFIRMED' ? match.linkedRepo : null;
+            const matchStatusLabel =
+              linkedRepo !== null
+                ? '已关联'
+                : match?.state === 'CANDIDATES'
+                  ? '待确认'
+                  : match?.state === 'UNLINKED'
+                    ? '未关联'
+                    : matchesLoading
+                      ? '核对中…'
+                      : matchesError !== null
+                        ? '状态未知'
+                        : '未核对';
+            const matchStatusTone =
+              linkedRepo !== null
+                ? 'sage'
+                : match?.state === 'CANDIDATES' || matchesError !== null
+                  ? 'amber'
+                  : 'muted';
+            const repoTitle = linkedRepo !== null ? linkedRepo.fullName : repo.repoUrl;
+            return (
+              <li
+                key={repo.id}
+                className="project-repo-item"
+                aria-label={`已确认 ProjectRepo 关联 ${LOCATOR_KIND_LABEL[repo.locatorKind]} ${repo.repoUrl}`}
               >
-                重试加载 GitHub 匹配
-              </Button>
-            </div>
-          )}
-        </div>
-        {project.repos.length === 0 ? (
-          <p className="project-empty-line">尚未确认任何 ProjectRepo 关联。</p>
-        ) : (
-          <ul className="project-repo-list">
-            {project.repos.map((repo) => {
-              const match = matches?.find(
-                (candidate) => candidate.projectRepoId === repo.id,
-              );
-              return (
-                <li
-                  key={repo.id}
-                  className="project-repo-item"
-                  aria-label={`已确认 ProjectRepo 关联 ${LOCATOR_KIND_LABEL[repo.locatorKind]} ${repo.repoUrl}`}
-                >
-                  <div className="project-repo-item-head">
-                    <code className="project-repo-url">{repo.repoUrl}</code>
-                    <div className="project-repo-badges">
+                <div className="pd-repo-top">
+                  <span className="pd-entity-icon is-accent" aria-hidden="true">
+                    <GitPullRequest size={16} strokeWidth={1.75} />
+                  </span>
+                  <div className="pd-repo-main">
+                    <div className="pd-repo-title-row">
+                      <h3>{repoTitle}</h3>
+                      {linkedRepo !== null && (
+                        <span className="pd-chip plain">
+                          {linkedRepo.private ? 'Private' : 'Public'}
+                        </span>
+                      )}
+                      {linkedRepo?.archived && <span className="pd-chip">已归档</span>}
+                      <span className={`pd-status-line is-${matchStatusTone}`}>
+                        <i className="pd-status-dot" aria-hidden="true" />
+                        {matchStatusLabel}
+                      </span>
+                    </div>
+                    <div className="pd-repo-meta">
+                      <span className="pd-repo-stat is-muted">ProjectRepo 已确认</span>
+                      <span className="pd-repo-stat is-muted">
+                        {LOCATOR_KIND_LABEL[repo.locatorKind]}
+                      </span>
+                      {linkedRepo !== null && (
+                        <RepoWorkItemsMeta
+                          workItems={workItems}
+                          repositoryId={linkedRepo.repositoryId}
+                        />
+                      )}
+                    </div>
+                  </div>
+                  <div className="pd-repo-side">
+                    {linkedRepo !== null && (
+                      <Link
+                        className="pd-repo-link"
+                        to={`/github/${linkedRepo.repositoryId}`}
+                      >
+                        仓库详情
+                        <ArrowUpRight size={13} strokeWidth={1.75} aria-hidden="true" />
+                      </Link>
+                    )}
+                    <details className="pd-row-menu">
+                      <summary className="pd-icon-button" aria-label={`更多操作：${repoTitle}`}>
+                        <MoreHorizontal size={16} strokeWidth={1.75} aria-hidden="true" />
+                      </summary>
+                      <div className="pd-row-menu-body">
+                        <Button
+                          variant="ghost"
+                          aria-label={`修正 ProjectRepo 关联：${LOCATOR_KIND_LABEL[repo.locatorKind]} ${repo.repoUrl}`}
+                          disabled={pendingMatch !== null}
+                          onClick={() => {
+                            if (projectRepoMutationsLocked()) return;
+                            setNotice(null);
+                            setCorrecting(repo);
+                          }}
+                        >
+                          修改关联…
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          aria-label={`解除 ProjectRepo 关联：${LOCATOR_KIND_LABEL[repo.locatorKind]} ${repo.repoUrl}`}
+                          disabled={pendingMatch !== null}
+                          onClick={() => {
+                            if (projectRepoMutationsLocked()) return;
+                            setNotice(null);
+                            setRemoving(repo);
+                          }}
+                        >
+                          解除关联…
+                        </Button>
+                      </div>
+                    </details>
+                  </div>
+                </div>
+
+                <details className="pd-repo-details">
+                  <summary className="pd-details-toggle">
+                    <ChevronDown
+                      className="pd-details-chevron"
+                      size={14}
+                      strokeWidth={1.75}
+                      aria-hidden="true"
+                    />
+                    <span>关联详情</span>
+                    <span className="pd-details-hint">ProjectRepo · GitHubRepo 证据</span>
+                  </summary>
+                  <div className="pd-details-body">
+                    <div className="pd-repo-details-status">
                       <StatusBadge tone="success">已确认</StatusBadge>
                       <StatusBadge tone="neutral">本地确认</StatusBadge>
                       <StatusBadge tone="neutral">
                         {LOCATOR_KIND_LABEL[repo.locatorKind]}
                       </StatusBadge>
                     </div>
-                  </div>
-                  {repo.normalizedRepoUrl !== repo.repoUrl && (
-                    <p className="project-repo-normalized">
-                      规范化地址（仅比较用）：<code>{repo.normalizedRepoUrl}</code>
+                    <dl className="pd-repo-facts">
+                      {linkedRepo !== null && (
+                        <div>
+                          <dt>ProjectRepo 地址</dt>
+                          <dd>
+                            <code>{repo.repoUrl}</code>
+                          </dd>
+                        </div>
+                      )}
+                      {repo.normalizedRepoUrl !== repo.repoUrl && (
+                        <div>
+                          <dt>规范化地址（比较用）</dt>
+                          <dd>
+                            <code>{repo.normalizedRepoUrl}</code>
+                          </dd>
+                        </div>
+                      )}
+                      <div>
+                        <dt>首次确认</dt>
+                        <dd>
+                          <time dateTime={isoDateTime(repo.createdAt)}>
+                            {localTimestamp(repo.createdAt)}
+                          </time>
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>最近更新</dt>
+                        <dd>
+                          <time dateTime={isoDateTime(repo.updatedAt)}>
+                            {localTimestamp(repo.updatedAt)}
+                          </time>
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>关联类别</dt>
+                        <dd>{LOCATOR_KIND_LABEL[repo.locatorKind]}</dd>
+                      </div>
+                    </dl>
+                    <p className="project-repo-note">
+                      {match?.state === 'CONFIRMED'
+                        ? '用户确认的当前显示地址，仅保存在本地 SQLite；地址本身不是稳定的远程仓库身份，已确认的匹配以上方 GitHubRepo ID 为准。'
+                        : '用户确认的当前显示地址，仅保存在本地 SQLite；地址本身不是稳定的远程仓库身份，也不代表远端已验证或已同步。'}
                     </p>
-                  )}
-                  <dl className="project-times">
-                    <div>
-                      <dt>首次确认</dt>
-                      <dd>
-                        <time dateTime={isoDateTime(repo.createdAt)}>
-                          {localTimestamp(repo.createdAt)}
-                        </time>
-                      </dd>
-                    </div>
-                    <div>
-                      <dt>最近更新</dt>
-                      <dd>
-                        <time dateTime={isoDateTime(repo.updatedAt)}>
-                          {localTimestamp(repo.updatedAt)}
-                        </time>
-                      </dd>
-                    </div>
-                  </dl>
-                  <p className="project-repo-note">
-                    {match?.state === 'CONFIRMED'
-                      ? '用户确认的当前显示地址，仅保存在本地 SQLite；地址本身不是稳定的远程仓库身份，已确认的匹配以上方 GitHubRepo ID 为准。'
-                      : '用户确认的当前显示地址，仅保存在本地 SQLite；地址本身不是稳定的远程仓库身份，也不代表远端已验证或已同步。'}
-                  </p>
-                  {match && (
-                    <ProjectRepoGithubMatchBlock
-                      repo={repo}
-                      match={match}
-                      pendingMatch={pendingMatch}
-                      actionError={
-                        matchActionError?.repoId === repo.id
-                          ? matchActionError.message
-                          : null
-                      }
-                      onLink={(candidate) => {
-                        void linkMatch(repo, candidate);
-                      }}
-                      onUnlink={() => {
-                        void unlinkMatch(repo);
-                      }}
-                    />
-                  )}
-                  <div className="project-repo-actions">
-                    <Button
-                      variant="ghost"
-                      aria-label={`修正 ProjectRepo 关联：${LOCATOR_KIND_LABEL[repo.locatorKind]} ${repo.repoUrl}`}
-                      disabled={pendingMatch !== null}
-                      onClick={() => {
-                        if (projectRepoMutationsLocked()) return;
-                        setNotice(null);
-                        setCorrecting(repo);
-                      }}
-                    >
-                      修正关联…
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      aria-label={`解除 ProjectRepo 关联：${LOCATOR_KIND_LABEL[repo.locatorKind]} ${repo.repoUrl}`}
-                      disabled={pendingMatch !== null}
-                      onClick={() => {
-                        if (projectRepoMutationsLocked()) return;
-                        setNotice(null);
-                        setRemoving(repo);
-                      }}
-                    >
-                      解除关联…
-                    </Button>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </div>
-
-      <div className="project-repo-group">
-        <h3>remote 候选证据</h3>
-        <p className="panel-copy">
-          候选只来自这个 Project 的 Git 工作副本最近一次成功快照里的 remote，按规范化地址分组并保留每条证据。确认前它们不是
-          ProjectRepo 关联；非 Git 根目录永远不会产生候选。
-        </p>
-        {project.repoCandidates.length === 0 ? (
-          <p className="project-empty-line">
-            没有 remote 候选。无 remote、没有成功观察或非 Git 根目录不会产生候选，也不会编造关联。
-          </p>
-        ) : (
-          <ul className="project-repo-list">
-            {project.repoCandidates.map((candidate) => (
-              <li
-                key={`${candidate.locatorKind}:${candidate.normalizedLocator}`}
-                className="project-repo-candidate"
-                aria-label={`remote 候选 ${LOCATOR_KIND_LABEL[candidate.locatorKind]} ${candidate.normalizedLocator}`}
-              >
-                <div className="project-repo-candidate-head">
-                  <div className="project-repo-badges">
-                    {candidate.confirmed ? (
-                      <StatusBadge tone="success">已确认关联</StatusBadge>
-                    ) : (
-                      <StatusBadge tone="attention">候选 · 未确认</StatusBadge>
+                    {match && (
+                      <ProjectRepoGithubMatchBlock
+                        repo={repo}
+                        match={match}
+                        pendingMatch={pendingMatch}
+                        actionError={
+                          matchActionError?.repoId === repo.id
+                            ? matchActionError.message
+                            : null
+                        }
+                        onLink={(candidate) => {
+                          void linkMatch(repo, candidate);
+                        }}
+                        onUnlink={() => {
+                          void unlinkMatch(repo);
+                        }}
+                      />
                     )}
-                    <StatusBadge tone="neutral">
-                      {LOCATOR_KIND_LABEL[candidate.locatorKind]}
-                    </StatusBadge>
                   </div>
-                  {!candidate.confirmed && (
-                    <Button
-                      aria-label={`确认 remote 候选 ${LOCATOR_KIND_LABEL[candidate.locatorKind]} ${candidate.normalizedLocator}`}
-                      disabled={pendingMatch !== null}
-                      onClick={() => {
-                        if (projectRepoMutationsLocked()) return;
-                        setNotice(null);
-                        setConfirming(candidate);
-                      }}
-                    >
-                      确认关联…
-                    </Button>
-                  )}
-                </div>
-                <p className="project-repo-normalized">
-                  规范化候选地址（仅用于分组和比较，不代表已核实的外部仓库身份）：
-                </p>
-                <code className="project-repo-url">{candidate.normalizedLocator}</code>
-                <div className="project-repo-evidence">
-                  <p className="project-repo-evidence-title">观察证据</p>
-                  <ul className="project-repo-evidence-list">
-                    {candidate.evidence.map((evidence) => (
-                      <li
-                        key={`${evidence.projectPathId}:${evidence.remoteName}:${evidence.observedUrl}`}
-                      >
-                        <div className="project-repo-evidence-row">
-                          <span className="project-repo-remote-name">
-                            remote {evidence.remoteName}
-                          </span>
-                          <code>{evidence.observedUrl}</code>
-                          {evidence.redacted && (
-                            <span className="project-redacted-note">
-                              （已移除 URL 中的凭据）
-                            </span>
-                          )}
-                        </div>
-                        <div className="project-repo-evidence-meta">
-                          <span>
-                            来源路径 <code>{evidence.rootPath}</code>
-                          </span>
-                          <span>
-                            最后成功观察{' '}
-                            <time
-                              data-testid="repo-evidence-observed-at"
-                              dateTime={isoDateTime(evidence.observedAt)}
-                            >
-                              {localTimestamp(evidence.observedAt)}
-                            </time>
-                          </span>
-                          {!evidence.pathAvailable && (
-                            <StatusBadge tone="attention">
-                              上次成功观察 · 路径当前不可访问
-                            </StatusBadge>
-                          )}
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-                {candidate.confirmed && (
-                  <p className="project-repo-note">
-                    已匹配本 Project 的某个已确认关联（按规范化地址匹配仅作提示，不是全局仓库身份）。
-                  </p>
-                )}
+                </details>
               </li>
-            ))}
-          </ul>
-        )}
-      </div>
+            );
+          })}
+        </ul>
+      )}
+
+      <details className="project-repo-candidates pd-candidate-details">
+        <summary className="pd-candidate-trigger">
+          <CircleAlert size={13} strokeWidth={1.75} aria-hidden="true" />
+          <span>remote 候选证据</span>
+          <span className="pd-candidate-trigger-count">
+            {project.repoCandidates.filter((candidate) => !candidate.confirmed).length} 待确认
+          </span>
+          <ChevronDown
+            className="pd-details-chevron"
+            size={14}
+            strokeWidth={1.75}
+            aria-hidden="true"
+          />
+        </summary>
+        <div className="pd-candidate-body">
+          <div className="project-repo-group">
+            <p className="panel-copy">
+              候选只来自这个 Project 的 Git 工作副本最近一次成功快照里的 remote，按规范化地址分组并保留每条证据。确认前它们不是
+              ProjectRepo 关联；非 Git 根目录永远不会产生候选。匹配操作只更新 DevDesk 内部元数据，不访问网络、不修改
+              GitHub。
+            </p>
+            {project.repoCandidates.length === 0 ? (
+              <p className="project-empty-line">
+                没有 remote 候选。无 remote、没有成功观察或非 Git 根目录不会产生候选，也不会编造关联。
+              </p>
+            ) : (
+              <ul className="project-repo-list">
+                {project.repoCandidates.map((candidate) => (
+                  <li
+                    key={`${candidate.locatorKind}:${candidate.normalizedLocator}`}
+                    className="project-repo-candidate"
+                    aria-label={`remote 候选 ${LOCATOR_KIND_LABEL[candidate.locatorKind]} ${candidate.normalizedLocator}`}
+                  >
+                    <div className="project-repo-candidate-head">
+                      <div className="project-repo-badges">
+                        {candidate.confirmed ? (
+                          <StatusBadge tone="success">已确认关联</StatusBadge>
+                        ) : (
+                          <StatusBadge tone="attention">候选 · 未确认</StatusBadge>
+                        )}
+                        <StatusBadge tone="neutral">
+                          {LOCATOR_KIND_LABEL[candidate.locatorKind]}
+                        </StatusBadge>
+                      </div>
+                      {!candidate.confirmed && (
+                        <Button
+                          aria-label={`确认 remote 候选 ${LOCATOR_KIND_LABEL[candidate.locatorKind]} ${candidate.normalizedLocator}`}
+                          disabled={pendingMatch !== null}
+                          onClick={() => {
+                            if (projectRepoMutationsLocked()) return;
+                            setNotice(null);
+                            setConfirming(candidate);
+                          }}
+                        >
+                          确认关联…
+                        </Button>
+                      )}
+                    </div>
+                    <p className="project-repo-normalized">
+                      规范化候选地址（仅用于分组和比较，不代表已核实的外部仓库身份）：
+                    </p>
+                    <code className="project-repo-url">{candidate.normalizedLocator}</code>
+                    <details className="project-repo-evidence pd-evidence-details">
+                      <summary>观察证据（{candidate.evidence.length}）</summary>
+                      <div className="pd-evidence-body">
+                        <ul className="project-repo-evidence-list">
+                          {candidate.evidence.map((evidence) => (
+                            <li
+                              key={`${evidence.projectPathId}:${evidence.remoteName}:${evidence.observedUrl}`}
+                            >
+                              <div className="project-repo-evidence-row">
+                                <span className="project-repo-remote-name">
+                                  remote {evidence.remoteName}
+                                </span>
+                                <code>{evidence.observedUrl}</code>
+                                {evidence.redacted && (
+                                  <span className="project-redacted-note">
+                                    （已移除 URL 中的凭据）
+                                  </span>
+                                )}
+                              </div>
+                              <div className="project-repo-evidence-meta">
+                                <span>
+                                  来源路径 <code>{evidence.rootPath}</code>
+                                </span>
+                                <span>
+                                  最后成功观察{' '}
+                                  <time
+                                    data-testid="repo-evidence-observed-at"
+                                    dateTime={isoDateTime(evidence.observedAt)}
+                                  >
+                                    {localTimestamp(evidence.observedAt)}
+                                  </time>
+                                </span>
+                                {!evidence.pathAvailable && (
+                                  <StatusBadge tone="attention">
+                                    上次成功观察 · 路径当前不可访问
+                                  </StatusBadge>
+                                )}
+                              </div>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    </details>
+                    {candidate.confirmed && (
+                      <p className="project-repo-note">
+                        已匹配本 Project 的某个已确认关联（按规范化地址匹配仅作提示，不是全局仓库身份）。
+                      </p>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </div>
+      </details>
 
       <ConfirmRepoModal
         project={project}

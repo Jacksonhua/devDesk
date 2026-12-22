@@ -878,7 +878,7 @@ describe('Archived aliases and ordinary archived Projects', () => {
     expect(screen.queryByRole('button', { name: '合并 Project…' })).toBeNull();
     expect(screen.queryByRole('button', { name: '拆分…' })).toBeNull();
 
-    const history = await screen.findByRole('region', { name: '活动历史' });
+    const history = await screen.findByRole('region', { name: '活动动态' });
     expect(await within(history).findByText('提交「keeper commit」')).toBeTruthy();
     expect(within(history).getByText('状态变更「Alias task」')).toBeTruthy();
     expect(within(history).getByText('原归因：Keeper')).toBeTruthy();
@@ -905,7 +905,7 @@ describe('Archived aliases and ordinary archived Projects', () => {
       await screen.findByText(/此 Project 已合并至「project-keeper」；它作为归档别名保留/),
     ).toBeTruthy();
     expect(screen.queryByRole('link', { name: /前往保留者/ })).toBeNull();
-    expect(screen.getByRole('heading', { name: '活动历史' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '活动动态' })).toBeTruthy();
   });
 });
 
@@ -964,14 +964,14 @@ describe('Project activity history', () => {
     });
     renderAt('/projects/project-keeper', api);
     await screen.findByRole('heading', { level: 1, name: 'Keeper' });
-    const history = await screen.findByRole('region', { name: '活动历史' });
+    const history = await screen.findByRole('region', { name: '活动动态' });
     expect(await within(history).findByText('提交「keeper commit」')).toBeTruthy();
 
     const articles = within(history).getAllByRole('article');
     expect(articles).toHaveLength(3);
     expect(articles[0].textContent).toContain('提交「keeper commit」');
-    expect(articles[1].textContent).toContain('状态变更「Alias task」');
-    expect(articles[2].textContent).toContain('Merged PR');
+    expect(articles[1].textContent).toContain('Merged PR');
+    expect(articles[2].textContent).toContain('状态变更「Alias task」');
 
     const ownArticle = articles[0];
     expect(within(ownArticle).getByText('原归因：Keeper')).toBeTruthy();
@@ -981,7 +981,7 @@ describe('Project activity history', () => {
     expect(within(ownArticle).queryByText('发生时间未知 · 仅检测到')).toBeNull();
     expect(ownArticle.querySelectorAll('time')).toHaveLength(2);
 
-    const aliasArticle = articles[1];
+    const aliasArticle = articles[2];
     expect(within(aliasArticle).getByText('IN_PROGRESS · 进行中 → DONE · 已完成')).toBeTruthy();
     expect(within(aliasArticle).getByText('原归因：Alpha（已合并别名）')).toBeTruthy();
     expect(within(aliasArticle).getByText('发生时间未知 · 仅检测到')).toBeTruthy();
@@ -990,7 +990,7 @@ describe('Project activity history', () => {
     expect(within(aliasArticle).queryByText('原归因：Keeper')).toBeNull();
     expect(aliasArticle.querySelectorAll('time')).toHaveLength(1);
 
-    const chainedArticle = articles[2];
+    const chainedArticle = articles[1];
     expect(within(chainedArticle).getByText('Merged PR')).toBeTruthy();
     expect(within(chainedArticle).getByText('原归因：Beta（已合并别名）')).toBeTruthy();
     expect(within(chainedArticle).getByText('GITHUB_PR_MERGED')).toBeTruthy();
@@ -1015,7 +1015,7 @@ describe('Project activity history', () => {
     renderAt('/projects/project-keeper', api);
     await screen.findByRole('heading', { level: 1, name: 'Keeper' });
     expect(screen.getByText('C:\\work\\k')).toBeTruthy();
-    const history = await screen.findByRole('region', { name: '活动历史' });
+    const history = await screen.findByRole('region', { name: '活动动态' });
     expect(await within(history).findByRole('alert')).toBeTruthy();
     expect(within(history).getByText('活动历史暂时无法读取。')).toBeTruthy();
     expect(screen.getByRole('heading', { level: 1, name: 'Keeper' })).toBeTruthy();
