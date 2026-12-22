@@ -53,7 +53,7 @@ Projects 首页已经展示每个项目的 Git 分支、工作区状态和最近
 - [x] 断开 / 清除凭据 / 重新授权 / 停用、同步失败或目录读取失败后，引导如实显示且不清除已确认匹配、历史快照或 ProjectRepo；保留重试与错误提示。
 - [x] 同一 Project 的多个 GitHub ProjectRepo 能汇总并展开逐项处理，不隐藏或丢失任何一项。
 - [x] 不新增 GitHub API、mutation、数据库结构 / migration、采集或指标，不改 Project 详情页、Scanner / Git 采集与 Project / ProjectRepo 身份规则。
-- [ ] 新增或更新前端测试覆盖：安装入口地址与空态可见性；所有状态推导、单 / 多候选、多 ProjectRepo、错误与重试、断连保留匹配、未连接不请求目录、无自动加入 / 同步 / 确认；聚焦测试、受影响旧测试、类型检查与 `pnpm --dir apps/desktop build` 通过，真实窗口检查桌面与窄屏无横向溢出且键盘可达。
+- [x] 新增或更新前端测试覆盖：安装入口地址与空态可见性；所有状态推导、单 / 多候选、多 ProjectRepo、错误与重试、断连保留匹配、未连接不请求目录、无自动加入 / 同步 / 确认；聚焦测试、受影响旧测试、类型检查与 `pnpm --dir apps/desktop build` 通过，真实窗口检查桌面与窄屏无横向溢出且键盘可达。
 
 ## Blocked by
 
