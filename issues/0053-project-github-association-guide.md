@@ -45,7 +45,7 @@ Projects 首页已经展示每个项目的 Git 分支、工作区状态和最近
 - [ ] Settings 的 GitHub 连接 / 同步仓库范围区域在连接、空态和问题态都提供可见的「安装 / 配置 DevDesk GitHub App」链接，指向公开安装页并在新窗口打开；不链接仅所有者可用的设置页，不出现 token 输入。
 - [x] Projects 只对规范化地址为 `github.com/<owner>/<repo>` 的已确认 ProjectRepo 显示引导；非 github.com remote、local / generic 或没有 remote 的 ProjectRepo 不显示。
 - [x] 正常引导带只含 GitHub 图标、`owner/repo` 和当前下一步，不显示状态标签或解释句；Project 信息区仍能进入详情，引导动作独立且键盘可达。
-- [ ] 未连接 / REAUTH_REQUIRED 时显示「连接 GitHub」/「重新授权」到 Settings 连接区，不请求可选仓库目录，不显示候选或自动确认；已确认的匹配仍保留。
+- [x] 未连接 / REAUTH_REQUIRED 时显示「连接 GitHub」/「重新授权」到 Settings 连接区，不请求可选仓库目录，不显示候选或自动确认；已确认的匹配仍保留。
 - [ ] 已连接但不在可选目录时显示安装 / 配置 App 与刷新动作，保留真实 problem 文案和错误码；目录读取失败显示错误和重试，不伪装成未安装。
 - [ ] 在可选目录但未加入同步范围时显示并只执行显式「加入同步范围」；成功后只进入「同步仓库信息」状态，不自动同步。
 - [ ] 已加入同步范围但无本地快照时显示并只执行显式「同步仓库信息」，展示进行中、成功或失败；页面加载、Project 扫描与刷新都不触发加入或同步。
