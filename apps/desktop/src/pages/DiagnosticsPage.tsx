@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { useLocation } from 'react-router-dom';
 
 import {
   errorMessage,
@@ -31,6 +32,7 @@ function localTimestamp(milliseconds: number): string {
 }
 
 export default function DiagnosticsPage({ api = tauriApi }: DiagnosticsPageProps) {
+  const location = useLocation();
   const [health, setHealth] = useState<HealthReport | null>(null);
   const [checks, setChecks] = useState<PersistenceCheck[]>([]);
   const [loading, setLoading] = useState(true);
@@ -63,6 +65,21 @@ export default function DiagnosticsPage({ api = tauriApi }: DiagnosticsPageProps
     // The API object is the boundary for this mount; explicit refresh is available after load.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Projects' "连接 GitHub" / "重新授权" links land on Settings with this intent; wait
+  // until the diagnostics content (and thus the GitHub panel) has rendered, then bring
+  // the existing connection section into view. No automatic connection is started.
+  useEffect(() => {
+    if (loading) return undefined;
+    const state = location.state as { scrollTo?: unknown } | null;
+    if (state?.scrollTo !== 'github-connection') return undefined;
+    const frame = window.requestAnimationFrame(() => {
+      document
+        .getElementById('github-connection-title')
+        ?.scrollIntoView?.({ block: 'start' });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [loading, location.key, location.state]);
 
   async function saveProbe(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

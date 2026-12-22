@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -8,12 +8,20 @@ import type {
   AddProjectPathResult,
   ConfirmProjectRepoResult,
   DesktopApi,
+  GitHubAvailableRepository,
+  GitHubConnection,
+  GitHubRepo,
+  GitHubRepoMatchInfo,
+  GitHubRepoSyncOutcome,
+  GitHubRepositoryCatalog,
+  GitHubSyncRepository,
   GitSnapshot,
   Project,
   ProjectCandidate,
   ProjectPath,
   ProjectRepo,
   ProjectRepoCandidate,
+  ProjectRepoGithubMatch,
   RemoteLocatorKind,
   ScanResult,
 } from './api';
@@ -2321,5 +2329,574 @@ describe('ProjectRepo associations from local remote evidence', () => {
       }),
     ).toBeTruthy();
     expect(confirmProjectRepo).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('Projects card GitHub guide', () => {
+  const GITHUB_APP_URL =
+    'https://github.com/apps/devdesk-jacksonhua/installations/new';
+
+  function githubConnection(state: GitHubConnection['state']): GitHubConnection {
+    return {
+      state,
+      connectedAt: state === 'CONNECTED' ? T0 : null,
+      accessExpiresAt: null,
+      refreshExpiresAt: null,
+      lastRefreshedAt: null,
+      lastError: null,
+      needsRefresh: false,
+    };
+  }
+
+  function availableRepo(
+    repositoryId = '101',
+    name = 'alpha',
+  ): GitHubAvailableRepository {
+    return {
+      repositoryId,
+      installationId: 'inst-1',
+      ownerLogin: 'acme',
+      name,
+      fullName: `acme/${name}`,
+      htmlUrl: `https://github.com/acme/${name}`,
+      private: false,
+    };
+  }
+
+  function selectedRepo(repositoryId = '101', name = 'alpha'): GitHubSyncRepository {
+    return {
+      repositoryId,
+      installationId: 'inst-1',
+      ownerLogin: 'acme',
+      name,
+      fullName: `acme/${name}`,
+      htmlUrl: `https://github.com/acme/${name}`,
+      private: false,
+      selectedAt: T0 - 1000,
+    };
+  }
+
+  function syncedRepo(repositoryId = '101', name = 'alpha'): GitHubRepo {
+    return {
+      repositoryId,
+      installationId: 'inst-1',
+      ownerLogin: 'acme',
+      name,
+      fullName: `acme/${name}`,
+      htmlUrl: `https://github.com/acme/${name}`,
+      description: null,
+      private: false,
+      fork: false,
+      archived: false,
+      visibility: 'public',
+      defaultBranch: 'main',
+      sourceCreatedAt: null,
+      sourceUpdatedAt: null,
+      sourcePushedAt: null,
+      firstSeenAt: T0,
+      lastSyncedAt: T0,
+      lastConfirmedAt: T0,
+      freshness: 'FRESH',
+      lastSyncResult: null,
+      lastSyncError: null,
+    };
+  }
+
+  function matchInfo(
+    repositoryId = '101',
+    name = 'alpha',
+  ): GitHubRepoMatchInfo {
+    return {
+      repositoryId,
+      ownerLogin: 'acme',
+      name,
+      fullName: `acme/${name}`,
+      htmlUrl: `https://github.com/acme/${name}`,
+      private: false,
+      archived: false,
+      lastConfirmedAt: T0,
+    };
+  }
+
+  function repoMatch(
+    state: ProjectRepoGithubMatch['state'] = 'UNLINKED',
+    overrides: Partial<ProjectRepoGithubMatch> = {},
+  ): ProjectRepoGithubMatch {
+    return {
+      projectRepoId: 'repo-alpha',
+      state,
+      linkedRepo: state === 'CONFIRMED' ? matchInfo() : null,
+      candidates: state === 'CANDIDATES' ? [matchInfo()] : [],
+      ...overrides,
+    };
+  }
+
+  function catalog(
+    available: GitHubAvailableRepository[] = [availableRepo()],
+    problems: GitHubRepositoryCatalog['problems'] = [],
+  ): GitHubRepositoryCatalog {
+    return { available, problems, fetchedAt: T0 };
+  }
+
+  function githubProjectRepo(
+    name = 'alpha',
+    overrides: Partial<ProjectRepo> = {},
+  ): ProjectRepo {
+    return makeRepo(name, {
+      provider: 'github',
+      externalRepoId: '101',
+      repoUrl: `https://github.com/acme/${name}.git`,
+      normalizedRepoUrl: `github.com/acme/${name}`,
+      ...overrides,
+    });
+  }
+
+  function githubProject(repos: ProjectRepo[]): Project {
+    return makeProject('demo', { repos });
+  }
+
+  function syncOutcome(repos: GitHubRepo[], failed = 0): GitHubRepoSyncOutcome {
+    return {
+      source: { latestSync: null } as unknown as GitHubRepoSyncOutcome['source'],
+      repos,
+      refreshed: repos.length,
+      failed,
+    };
+  }
+
+  function guideApi(project: Project, overrides: Partial<DesktopApi> = {}): DesktopApi {
+    return makeApi({
+      listProjects: vi.fn().mockResolvedValue([project]),
+      getGitHubConnection: vi.fn().mockResolvedValue(githubConnection('CONNECTED')),
+      listGithubSyncRepositories: vi.fn().mockResolvedValue([]),
+      listGithubAvailableRepositories: vi.fn().mockResolvedValue(catalog()),
+      listGithubRepos: vi.fn().mockResolvedValue([]),
+      listProjectRepoGithubMatches: vi.fn().mockResolvedValue([repoMatch()]),
+      addGithubSyncRepositories: vi.fn().mockResolvedValue({ selected: [], problems: [] }),
+      syncGithubRepos: vi.fn(),
+      linkProjectRepoGithubRepo: vi.fn(),
+      ...overrides,
+    });
+  }
+
+  function cardFor(name = 'demo'): HTMLElement {
+    const link = screen.getByRole('link', { name });
+    const card = link.closest('.project-tile');
+    if (!(card instanceof HTMLElement)) throw new Error('找不到项目卡片');
+    return card;
+  }
+
+  it('does not show the guide or call GitHub reads for non-github ProjectRepos', async () => {
+    const project = githubProject([
+      makeRepo('alpha', {
+        provider: 'local',
+        repoUrl: 'https://gitlab.com/acme/alpha.git',
+        normalizedRepoUrl: 'gitlab.com/acme/alpha',
+      }),
+    ]);
+    const api = guideApi(project);
+    renderAt('/projects', api);
+
+    await screen.findByRole('link', { name: 'demo' });
+    const card = cardFor();
+    expect(card.querySelector('.project-github-guide')).toBeNull();
+    expect(api.getGitHubConnection).not.toHaveBeenCalled();
+    expect(api.listGithubAvailableRepositories).not.toHaveBeenCalled();
+  });
+
+  it('asks to connect without requesting the catalog, and keeps confirmed links when disconnected', async () => {
+    const project = githubProject([githubProjectRepo()]);
+    const listCatalog = vi.fn().mockResolvedValue(catalog());
+    const api = guideApi(project, {
+      getGitHubConnection: vi.fn().mockResolvedValue(githubConnection('DISCONNECTED')),
+      listGithubAvailableRepositories: listCatalog,
+    });
+    renderAt('/projects', api);
+
+    await screen.findByRole('link', { name: 'demo' });
+    const card = cardFor();
+    const connect = await within(card).findByRole('link', { name: '连接 GitHub' });
+    expect(connect.getAttribute('href')).toBe('/settings');
+    expect(listCatalog).not.toHaveBeenCalled();
+    expect(within(card).queryByRole('button', { name: /加入同步范围|同步仓库信息|确认匹配/ })).toBeNull();
+    const guide = card.querySelector('.project-github-guide');
+    expect(guide?.textContent).toContain('acme/alpha');
+    expect(guide?.textContent).not.toContain('未连接');
+    expect(guide?.textContent).not.toContain('连接后才能');
+
+    cleanup();
+    const confirmedApi = guideApi(project, {
+      getGitHubConnection: vi.fn().mockResolvedValue(githubConnection('REAUTH_REQUIRED')),
+      listGithubAvailableRepositories: listCatalog,
+      listProjectRepoGithubMatches: vi.fn().mockResolvedValue([
+        repoMatch('CONFIRMED', { linkedRepo: matchInfo() }),
+      ]),
+    });
+    renderAt('/projects', confirmedApi);
+    await screen.findByRole('link', { name: 'demo' });
+    const matched = await within(cardFor()).findByRole('link', {
+      name: '查看 GitHubRepo 详情',
+    });
+    expect(matched.getAttribute('href')).toBe('/github/101');
+    expect(listCatalog).not.toHaveBeenCalled();
+    expect(within(cardFor()).queryByRole('link', { name: '重新授权' })).toBeNull();
+  });
+
+  it('shows the reauthorize action when the connection needs reauthorization', async () => {
+    const project = githubProject([githubProjectRepo()]);
+    const api = guideApi(project, {
+      getGitHubConnection: vi.fn().mockResolvedValue(githubConnection('REAUTH_REQUIRED')),
+    });
+    renderAt('/projects', api);
+
+    await screen.findByRole('link', { name: 'demo' });
+    expect(await within(cardFor()).findByRole('link', { name: '重新授权' })).toBeTruthy();
+    expect(api.listGithubAvailableRepositories).not.toHaveBeenCalled();
+  });
+
+  it('opens the public install page, keeps real problems on demand, and refreshes without adding scope', async () => {
+    const problem = {
+      code: 'github-installation-error',
+      message: 'GitHub App 安装令牌无效',
+      installationId: 'inst-1',
+    };
+    const listCatalog = vi
+      .fn()
+      .mockResolvedValueOnce(catalog([], [problem]))
+      .mockResolvedValue(catalog());
+    const api = guideApi(githubProject([githubProjectRepo()]), {
+      listGithubAvailableRepositories: listCatalog,
+    });
+    renderAt('/projects', api);
+
+    await screen.findByRole('link', { name: 'demo' });
+    const card = cardFor();
+    const install = await within(card).findByRole('link', {
+      name: '安装 / 配置 DevDesk GitHub App',
+    });
+    expect(install.getAttribute('href')).toBe(GITHUB_APP_URL);
+    expect(install.getAttribute('target')).toBe('_blank');
+    expect(install.getAttribute('rel')).toBe('noreferrer');
+    expect(within(card).queryByRole('button', { name: /加入同步范围/ })).toBeNull();
+
+    const summary = within(card).getByText('1 条访问问题');
+    const details = summary.closest('details') as HTMLDetailsElement;
+    expect(details.open).toBe(false);
+    fireEvent.click(summary);
+    expect(details.open).toBe(true);
+    expect(within(details).getByText('GitHub App 安装令牌无效')).toBeTruthy();
+    expect(within(details).getByText('github-installation-error')).toBeTruthy();
+
+    fireEvent.click(
+      within(card).getByRole('button', { name: '刷新可用仓库' }),
+    );
+    await within(card).findByRole('button', { name: '加入同步范围' });
+    expect(listCatalog).toHaveBeenCalledTimes(2);
+    expect(api.addGithubSyncRepositories).not.toHaveBeenCalled();
+    expect(api.syncGithubRepos).not.toHaveBeenCalled();
+    expect(api.linkProjectRepoGithubRepo).not.toHaveBeenCalled();
+  });
+
+  it('explicitly adds to scope, then stops at the sync step without auto-syncing', async () => {
+    const selected = selectedRepo();
+    const addPending = deferred<Awaited<ReturnType<DesktopApi['addGithubSyncRepositories']>>>();
+    const add = vi.fn().mockReturnValue(addPending.promise);
+    const listSelected = vi.fn().mockResolvedValueOnce([]).mockResolvedValue([selected]);
+    const sync = vi.fn();
+    const link = vi.fn();
+    const api = guideApi(githubProject([githubProjectRepo()]), {
+      listGithubSyncRepositories: listSelected,
+      addGithubSyncRepositories: add,
+      syncGithubRepos: sync,
+      linkProjectRepoGithubRepo: link,
+    });
+    renderAt('/projects', api);
+
+    await screen.findByRole('link', { name: 'demo' });
+    const card = cardFor();
+    const addButton = await within(card).findByRole('button', { name: '加入同步范围' });
+    expect(sync).not.toHaveBeenCalled();
+    expect(link).not.toHaveBeenCalled();
+    fireEvent.click(addButton);
+    expect(await within(card).findByRole('button', { name: '正在加入…' })).toBeTruthy();
+    expect(
+      (within(card).getByRole('button', { name: '正在加入…' }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+
+    await act(async () => {
+      addPending.resolve({ selected: [selected], problems: [] });
+    });
+    expect(await within(card).findByRole('button', { name: '同步仓库信息' })).toBeTruthy();
+    expect(add).toHaveBeenCalledWith(['101']);
+    expect(listSelected).toHaveBeenCalledTimes(2);
+    expect(sync).not.toHaveBeenCalled();
+    expect(link).not.toHaveBeenCalled();
+  });
+
+  it('explicitly syncs with progress, then offers explicit candidate confirmation', async () => {
+    const selected = selectedRepo();
+    const synced = syncedRepo();
+    const pendingSync = deferred<GitHubRepoSyncOutcome>();
+    const sync = vi.fn().mockReturnValue(pendingSync.promise);
+    const link = vi.fn();
+    const api = guideApi(githubProject([githubProjectRepo()]), {
+      listGithubSyncRepositories: vi.fn().mockResolvedValue([selected]),
+      listGithubAvailableRepositories: vi.fn().mockResolvedValue(catalog()),
+      listGithubRepos: vi.fn().mockResolvedValueOnce([]).mockResolvedValue([synced]),
+      listProjectRepoGithubMatches: vi
+        .fn()
+        .mockResolvedValueOnce([repoMatch()])
+        .mockResolvedValue([repoMatch('CANDIDATES')]),
+      syncGithubRepos: sync,
+      linkProjectRepoGithubRepo: link,
+    });
+    renderAt('/projects', api);
+
+    await screen.findByRole('link', { name: 'demo' });
+    const card = cardFor();
+    fireEvent.click(await within(card).findByRole('button', { name: '同步仓库信息' }));
+    expect(await within(card).findByRole('button', { name: '正在同步…' })).toBeTruthy();
+    expect(link).not.toHaveBeenCalled();
+    await act(async () => {
+      pendingSync.resolve(syncOutcome([synced]));
+    });
+
+    expect(await within(card).findByRole('button', { name: '确认匹配 GitHubRepo' })).toBeTruthy();
+    expect(sync).toHaveBeenCalledOnce();
+    expect(link).not.toHaveBeenCalled();
+  });
+
+  it('confirms a single candidate only after clicking, then links to the matched repository', async () => {
+    const candidate = matchInfo();
+    const link = vi.fn().mockResolvedValue({ project: null, matches: [] });
+    const api = guideApi(githubProject([githubProjectRepo()]), {
+      listProjectRepoGithubMatches: vi
+        .fn()
+        .mockResolvedValueOnce([
+          repoMatch('CANDIDATES', { candidates: [candidate] }),
+        ])
+        .mockResolvedValue([
+          repoMatch('CONFIRMED', { linkedRepo: candidate }),
+        ]),
+      listGithubSyncRepositories: vi.fn().mockResolvedValue([selectedRepo()]),
+      listGithubRepos: vi.fn().mockResolvedValue([syncedRepo()]),
+      linkProjectRepoGithubRepo: link,
+    });
+    renderAt('/projects', api);
+
+    await screen.findByRole('link', { name: 'demo' });
+    const card = cardFor();
+    const confirm = await within(card).findByRole('button', {
+      name: '确认匹配 GitHubRepo',
+    });
+    expect(link).not.toHaveBeenCalled();
+    fireEvent.click(confirm);
+    await waitFor(() => expect(link).toHaveBeenCalledOnce());
+    expect(link).toHaveBeenCalledWith('project-demo', 'repo-alpha', '101');
+    const detail = await within(card).findByRole('link', {
+      name: '查看 GitHubRepo 详情',
+    });
+    expect(detail.getAttribute('href')).toBe('/github/101');
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('lists every candidate for a multi-candidate match without preselecting or auto-confirming', async () => {
+    const candidateA = matchInfo('101', 'alpha');
+    const candidateB = matchInfo('202', 'alpha-fork');
+    const link = vi.fn().mockResolvedValue({ project: null, matches: [] });
+    const api = guideApi(githubProject([githubProjectRepo()]), {
+      listProjectRepoGithubMatches: vi
+        .fn()
+        .mockResolvedValueOnce([
+          repoMatch('CANDIDATES', { candidates: [candidateA, candidateB] }),
+        ])
+        .mockResolvedValue([
+          repoMatch('CONFIRMED', { linkedRepo: candidateB }),
+        ]),
+      listGithubSyncRepositories: vi.fn().mockResolvedValue([selectedRepo()]),
+      listGithubRepos: vi.fn().mockResolvedValue([syncedRepo()]),
+      linkProjectRepoGithubRepo: link,
+    });
+    renderAt('/projects', api);
+
+    await screen.findByRole('link', { name: 'demo' });
+    const card = cardFor();
+    fireEvent.click(
+      await within(card).findByRole('button', { name: '确认匹配 GitHubRepo' }),
+    );
+    const dialog = await screen.findByRole('dialog', { name: '确认匹配 GitHubRepo' });
+    const radios = within(dialog).getAllByRole('radio');
+    expect(radios).toHaveLength(2);
+    expect(radios.every((radio) => !(radio as HTMLInputElement).checked)).toBe(true);
+    expect(within(dialog).getByText(/Repository ID 202/)).toBeTruthy();
+    expect(link).not.toHaveBeenCalled();
+    const confirm = within(dialog).getByRole('button', { name: '确认匹配' }) as HTMLButtonElement;
+    expect(confirm.disabled).toBe(true);
+
+    fireEvent.click(within(dialog).getByRole('radio', { name: /acme\/alpha-fork/ }));
+    expect(confirm.disabled).toBe(false);
+    fireEvent.click(confirm);
+    await waitFor(() => expect(link).toHaveBeenCalledOnce());
+    expect(link).toHaveBeenCalledWith('project-demo', 'repo-alpha', '202');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('shows an honest catalog read failure and retries the read without claiming the App is missing', async () => {
+    const listCatalog = vi
+      .fn()
+      .mockRejectedValueOnce({
+        code: 'github-rate-limited',
+        message: '读取可用仓库失败，请稍后重试。',
+      })
+      .mockResolvedValue(catalog());
+    const api = guideApi(githubProject([githubProjectRepo()]), {
+      listGithubAvailableRepositories: listCatalog,
+    });
+    renderAt('/projects', api);
+
+    await screen.findByRole('link', { name: 'demo' });
+    const card = cardFor();
+    expect(await within(card).findByText('读取失败')).toBeTruthy();
+    expect(within(card).queryByText(/未安装/)).toBeNull();
+    expect(
+      within(card).queryByRole('link', { name: '安装 / 配置 DevDesk GitHub App' }),
+    ).toBeNull();
+    const errorSummary = within(card).getByText('查看错误');
+    fireEvent.click(errorSummary);
+    expect(within(card).getByText('github-rate-limited')).toBeTruthy();
+
+    fireEvent.click(within(card).getByRole('button', { name: '重试' }));
+    expect(await within(card).findByRole('button', { name: '加入同步范围' })).toBeTruthy();
+    expect(listCatalog).toHaveBeenCalledTimes(2);
+    expect(api.addGithubSyncRepositories).not.toHaveBeenCalled();
+  });
+
+  it('keeps the action available and shows a real error when adding to scope fails', async () => {
+    const add = vi.fn().mockRejectedValue({
+      code: 'github-repository-not-available',
+      message: '该仓库当前不可访问，未加入同步。',
+    });
+    const api = guideApi(githubProject([githubProjectRepo()]), {
+      addGithubSyncRepositories: add,
+    });
+    renderAt('/projects', api);
+
+    await screen.findByRole('link', { name: 'demo' });
+    const card = cardFor();
+    fireEvent.click(await within(card).findByRole('button', { name: '加入同步范围' }));
+    const alert = await within(card).findByRole('alert');
+    expect(alert.textContent).toContain('该仓库当前不可访问，未加入同步。');
+    expect(alert.textContent).toContain('github-repository-not-available');
+    expect(within(card).getByRole('button', { name: '加入同步范围' })).toBeTruthy();
+    expect(api.syncGithubRepos).not.toHaveBeenCalled();
+    expect(api.linkProjectRepoGithubRepo).not.toHaveBeenCalled();
+  });
+
+  it('summarizes multiple GitHub ProjectRepos and expands to every one', async () => {
+    const project = githubProject([
+      githubProjectRepo('alpha'),
+      githubProjectRepo('beta', { id: 'repo-beta', externalRepoId: '202' }),
+    ]);
+    const api = guideApi(project, {
+      listGithubAvailableRepositories: vi.fn().mockResolvedValue(
+        catalog([availableRepo('101', 'alpha'), availableRepo('202', 'beta')]),
+      ),
+      listProjectRepoGithubMatches: vi.fn().mockResolvedValue([
+        repoMatch('UNLINKED'),
+        repoMatch('UNLINKED', { projectRepoId: 'repo-beta' }),
+      ]),
+    });
+    renderAt('/projects', api);
+
+    await screen.findByRole('link', { name: 'demo' });
+    const card = cardFor();
+    const details = (await within(card).findByText('2 个仓库')).closest(
+      'details',
+    ) as HTMLDetailsElement;
+    expect(details.open).toBe(false);
+    expect(within(details).getByText('2 个待处理')).toBeTruthy();
+    fireEvent.click(within(details).getByText('2 个仓库'));
+    expect(details.open).toBe(true);
+    expect(within(details).getByRole('group', { name: 'GitHub：acme/alpha' })).toBeTruthy();
+    expect(within(details).getByRole('group', { name: 'GitHub：acme/beta' })).toBeTruthy();
+    expect(within(details).getAllByRole('button', { name: '加入同步范围' })).toHaveLength(2);
+  });
+
+  it('shows a short no-match state and lets the user recheck explicitly', async () => {
+    const matches = vi.fn().mockResolvedValue([repoMatch()]);
+    const api = guideApi(githubProject([githubProjectRepo()]), {
+      listGithubSyncRepositories: vi.fn().mockResolvedValue([selectedRepo()]),
+      listGithubRepos: vi.fn().mockResolvedValue([syncedRepo()]),
+      listProjectRepoGithubMatches: matches,
+    });
+    renderAt('/projects', api);
+
+    await screen.findByRole('link', { name: 'demo' });
+    const card = cardFor();
+    expect(await within(card).findByText('没有匹配的已同步仓库')).toBeTruthy();
+    expect(within(card).queryByRole('button', { name: '确认匹配 GitHubRepo' })).toBeNull();
+    fireEvent.click(within(card).getByRole('button', { name: '重新检查' }));
+    await waitFor(() => expect(matches).toHaveBeenCalledTimes(2));
+    expect(api.addGithubSyncRepositories).not.toHaveBeenCalled();
+    expect(api.syncGithubRepos).not.toHaveBeenCalled();
+    expect(api.linkProjectRepoGithubRepo).not.toHaveBeenCalled();
+  });
+
+  it('reports a failed sync with the real reason and keeps the sync action for retry', async () => {
+    const selected = selectedRepo();
+    const failure = {
+      source: {
+        latestSync: {
+          error: { code: 'github-repo-rate-limited', message: 'GitHub 请求被限流。' },
+        },
+      } as unknown as GitHubRepoSyncOutcome['source'],
+      repos: [],
+      refreshed: 0,
+      failed: 1,
+    } satisfies GitHubRepoSyncOutcome;
+    const sync = vi.fn().mockResolvedValue(failure);
+    const link = vi.fn();
+    const api = guideApi(githubProject([githubProjectRepo()]), {
+      listGithubSyncRepositories: vi.fn().mockResolvedValue([selected]),
+      syncGithubRepos: sync,
+      linkProjectRepoGithubRepo: link,
+    });
+    renderAt('/projects', api);
+
+    await screen.findByRole('link', { name: 'demo' });
+    const card = cardFor();
+    fireEvent.click(await within(card).findByRole('button', { name: '同步仓库信息' }));
+    const alert = await within(card).findByRole('alert');
+    expect(alert.textContent).toContain('同步未完成：1 个仓库失败。');
+    expect(alert.textContent).toContain('GitHub 请求被限流。');
+    expect(alert.textContent).toContain('github-repo-rate-limited');
+    expect(within(card).getByRole('button', { name: '同步仓库信息' })).toBeTruthy();
+    expect(link).not.toHaveBeenCalled();
+  });
+
+  it('shows a read failure for connection checks and retries without inventing a state', async () => {
+    const getConnection = vi
+      .fn()
+      .mockRejectedValueOnce({
+        code: 'database-locked',
+        message: '数据库暂时被占用。',
+      })
+      .mockResolvedValue(githubConnection('DISCONNECTED'));
+    const api = guideApi(githubProject([githubProjectRepo()]), {
+      getGitHubConnection: getConnection,
+    });
+    renderAt('/projects', api);
+
+    await screen.findByRole('link', { name: 'demo' });
+    const card = cardFor();
+    expect(await within(card).findByText('检查失败')).toBeTruthy();
+    const summary = within(card).getByText('查看错误');
+    fireEvent.click(summary);
+    expect(within(card).getByText('database-locked')).toBeTruthy();
+    expect(within(card).queryByRole('link', { name: '连接 GitHub' })).toBeNull();
+    fireEvent.click(within(card).getByRole('button', { name: '重试' }));
+    expect(await within(card).findByRole('link', { name: '连接 GitHub' })).toBeTruthy();
+    expect(getConnection).toHaveBeenCalledTimes(2);
+    expect(api.listGithubAvailableRepositories).not.toHaveBeenCalled();
   });
 });

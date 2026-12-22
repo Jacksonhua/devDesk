@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { ExternalLink } from 'lucide-react';
 
 import {
   errorMessage,
@@ -10,6 +11,10 @@ import {
 } from '../api';
 import { Button, StatePanel, StatusBadge } from '../ui';
 import { GitHubRepositorySelection } from './GitHubRepositorySelection';
+import {
+  GITHUB_APP_INSTALL_LABEL,
+  GITHUB_APP_INSTALL_URL,
+} from './projectGithubGuideModel';
 import { isoDateTime, localTimestamp } from './projectFormat';
 
 interface GitHubConnectionPanelProps {
@@ -216,6 +221,21 @@ export function GitHubConnectionPanel({ api = tauriApi }: GitHubConnectionPanelP
           </p>
         </div>
       </div>
+
+      <p className="github-app-install-entry">
+        <a
+          className="github-app-install-link"
+          href={GITHUB_APP_INSTALL_URL}
+          target="_blank"
+          rel="noreferrer"
+        >
+          {GITHUB_APP_INSTALL_LABEL}
+          <ExternalLink size={13} strokeWidth={1.9} aria-hidden="true" />
+        </a>
+        <span>
+          安装到你的 GitHub 账号或组织，在 GitHub 只勾选要授权的仓库；DevDesk 不会修改 GitHub 上的安装范围。
+        </span>
+      </p>
 
       {loadError && (
         <StatePanel
