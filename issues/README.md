@@ -78,7 +78,7 @@
 | 0050 | [Tasks 详情抽屉状态只读，移动入口收进更多菜单](0050-tasks-readonly-drawer-status.md) | M1 | AFK | done | 无 |
 | 0051 | [修复 Tasks 筛选下拉双重焦点框](0051-tasks-filter-double-focus-ring.md) | M1 | AFK | done | 无 |
 | 0052 | [Activity：时间线与只读详情抽屉重构](0052-activity-timeline-drawer-redesign.md) | M1 | AFK | done | 无 |
-| 0053 | [Project 的 GitHub 关联引导与 App 安装入口](0053-project-github-association-guide.md) | M3 | AFK | open | 0024, 0025, 0026, 0027 |
+| 0053 | [Projects 的 GitHub 关联引导与 App 安装入口](0053-project-github-association-guide.md) | M3 | AFK | open | 0024, 0025, 0026, 0027 |
 | 0054 | [Tasks：中屏六列自适应看板](0054-tasks-medium-six-column-board.md) | M1 | AFK | done | 无 |
 
 ## 不在工单中
