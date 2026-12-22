@@ -4,8 +4,9 @@ title: "Projects 的 GitHub 关联引导与 App 安装入口"
 milestone: M3
 type: AFK
 label: ready-for-agent
-status: open
+status: in_progress
 blocked_by: [24, 25, 26, 27]
+started_at: 2026-12-22T15:03:52.043Z
 ---
 
 # 0053 — Projects 的 GitHub 关联引导与 App 安装入口
