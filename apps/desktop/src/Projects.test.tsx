@@ -883,14 +883,14 @@ describe('Project detail', () => {
     expect(getProject).toHaveBeenCalledWith('project-demo');
     expect(screen.getByText('已确认 · ACTIVE')).toBeTruthy();
     expect(screen.getByText('C:\\work\\demo')).toBeTruthy();
-    expect(screen.getByText('main')).toBeTruthy();
-    expect(screen.getByText(/已暂存 1/)).toBeTruthy();
-    expect(screen.getByText(/已修改 2/)).toBeTruthy();
-    expect(screen.getByText(/未跟踪 3/)).toBeTruthy();
-    expect(screen.getByText(/冲突 1/)).toBeTruthy();
-    expect(screen.getByText('有未提交变更')).toBeTruthy();
-    expect(screen.getByText('aaaaaaa')).toBeTruthy();
-    expect(screen.getByText('initial commit')).toBeTruthy();
+    expect(screen.getAllByText('main').length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/已暂存 1/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/已修改 2/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/未跟踪 3/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/冲突 1/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText('有未提交变更').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('aaaaaaa').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('initial commit').length).toBeGreaterThan(0);
     expect(screen.getByTestId('commit-time').getAttribute('datetime')).toBe(
       new Date(T0 - 60_000).toISOString(),
     );
@@ -934,7 +934,7 @@ describe('Project detail', () => {
     expect(screen.getByText(/工作副本目录不存在或当前不可访问。/)).toBeTruthy();
     expect(screen.getByText(/不代表当前状态/)).toBeTruthy();
     // The last successful snapshot stays visible, with its own older observed time.
-    expect(screen.getByText('main')).toBeTruthy();
+    expect(screen.getAllByText('main').length).toBeGreaterThan(0);
     expect(screen.getByText('initial commit')).toBeTruthy();
     expect(screen.getByTestId('observed-at').getAttribute('datetime')).toBe(new Date(T0).toISOString());
     expect(screen.getByTestId('path-last-scanned').getAttribute('datetime')).toBe(
@@ -988,8 +988,8 @@ describe('Project detail', () => {
     renderAt('/projects/project-demo', api);
     expect(await screen.findByRole('heading', { level: 1, name: 'demo' })).toBeTruthy();
 
-    expect(screen.getByText('main（尚无提交）')).toBeTruthy();
-    expect(screen.getByText('尚无提交')).toBeTruthy();
+    expect(screen.getAllByText('main（尚无提交）').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('尚无提交').length).toBeGreaterThan(0);
     expect(screen.queryByTestId('commit-time')).toBeNull();
     expect(screen.getByText('未观察到 Git remote。')).toBeTruthy();
 
@@ -1006,9 +1006,9 @@ describe('Project detail', () => {
     const secondApi = makeApi({ getProject: vi.fn().mockResolvedValue(detached) });
     renderAt('/projects/project-detached', secondApi);
     expect(await screen.findByRole('heading', { level: 1, name: 'detached' })).toBeTruthy();
-    expect(screen.getByText('分离 HEAD')).toBeTruthy();
+    expect(screen.getAllByText('分离 HEAD').length).toBeGreaterThan(0);
     expect(screen.getAllByText('bbbbbbb').length).toBeGreaterThan(0);
-    expect(screen.getByText('detached work')).toBeTruthy();
+    expect(screen.getAllByText('detached work').length).toBeGreaterThan(0);
   });
 
   it('refreshes the observation explicitly and preserves data when a refresh fails', async () => {
@@ -1052,8 +1052,8 @@ describe('Project detail', () => {
       pending.resolve(updated);
     });
     expect(await screen.findByText('已刷新 Git 观察。')).toBeTruthy();
-    expect(screen.getByText('feature/new')).toBeTruthy();
-    expect(screen.getByText('new work')).toBeTruthy();
+    expect(screen.getAllByText('feature/new').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('new work').length).toBeGreaterThan(0);
     expect(screen.getByTestId('observed-at').getAttribute('datetime')).toBe(
       new Date(T0 + 6_000).toISOString(),
     );
@@ -1062,8 +1062,8 @@ describe('Project detail', () => {
     fireEvent.click(screen.getByRole('button', { name: '刷新观察' }));
     expect(await screen.findByText('Git 读取超时，本次没有更新观察。')).toBeTruthy();
     // The failed refresh does not erase the previously displayed good data.
-    expect(screen.getByText('feature/new')).toBeTruthy();
-    expect(screen.getByText('new work')).toBeTruthy();
+    expect(screen.getAllByText('feature/new').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('new work').length).toBeGreaterThan(0);
     expect(screen.getByTestId('observed-at').getAttribute('datetime')).toBe(
       new Date(T0 + 6_000).toISOString(),
     );
@@ -1184,8 +1184,8 @@ describe('Project lifecycle: archive, restore, paths and sharing', () => {
     expect(screen.getByText(/此 Project 已归档：默认列表隐藏/)).toBeTruthy();
     // Archive keeps the path, evidence and times visible; nothing is hidden as deleted.
     expect(screen.getByText('C:\\work\\demo')).toBeTruthy();
-    expect(screen.getByText('main')).toBeTruthy();
-    expect(screen.getByText('initial commit')).toBeTruthy();
+    expect(screen.getAllByText('main').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('initial commit').length).toBeGreaterThan(0);
     expect(screen.getByRole('button', { name: '恢复为活跃 Project' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: '归档 Project' })).toBeNull();
     expect(screen.queryByText('已确认 · ACTIVE')).toBeNull();
@@ -1671,9 +1671,9 @@ describe('ProjectRepo associations from local remote evidence', () => {
     await screen.findByRole('heading', { level: 1, name: 'demo' });
 
     const section = screen.getByRole('region', { name: 'ProjectRepo 关联' });
-    expect(within(section).getByText('GitHubRepo 匹配可用')).toBeTruthy();
-    expect(within(section).getByText(/已同步的 GitHubRepo 可在这里按规范化地址显示为候选/)).toBeTruthy();
-    expect(within(section).getByText(/显式确认、改配或解除/)).toBeTruthy();
+    expect(within(section).getByRole('heading', { name: 'GitHub 仓库' })).toBeTruthy();
+    expect(within(section).getByText(/确认前它们不是/)).toBeTruthy();
+    expect(within(section).getByText(/匹配操作只更新 DevDesk 内部元数据/)).toBeTruthy();
     expect(within(section).getByText(/不访问网络、不修改 GitHub/)).toBeTruthy();
     expect(within(section).getByText('尚未确认任何 ProjectRepo 关联。')).toBeTruthy();
 

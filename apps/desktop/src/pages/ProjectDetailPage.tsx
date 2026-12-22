@@ -1,5 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
+import {
+  ChevronLeft,
+  Clock3,
+  GitPullRequest,
+  MoreHorizontal,
+  RefreshCw,
+} from 'lucide-react';
 
 import {
   errorMessage,
@@ -12,148 +19,33 @@ import {
   type ProjectPathKind,
   type ProjectSplitOutcome,
 } from '../api';
-import { Button, PageHeader, StatePanel, StatusBadge } from '../ui';
-import { CommitValue, HeadValue, RemotesValue, WorkingTreeBadge } from './ProjectEvidence';
-import { isoDateTime, localTimestamp } from './projectFormat';
+import { Button, StatePanel, StatusBadge } from '../ui';
+import {
+  githubAssociationLabel,
+  latestLocalObservation,
+  observationLabel,
+  summarizeGithub,
+  type ProjectActivityState,
+  type ProjectGithubMatchesState,
+} from './projectDetailModel';
+import { localTimestamp } from './projectFormat';
 import {
   AddPathModal,
   ArchiveProjectModal,
   RemovePathModal,
   SharePathModal,
 } from './ProjectLifecycleModals';
+import { ProjectDetailOverview } from './ProjectDetailOverview';
+import { ProjectWorkspaces } from './ProjectWorkspaces';
 import { ProjectRepoAssociations } from './ProjectRepoSection';
 import { ProjectActivityHistory } from './ProjectActivityHistory';
 import { MergeProjectModal, SplitProjectModal } from './ProjectGroupingModals';
 import { resolveProjectAlias } from './projectAlias';
+import { useProjectGithubWorkItems } from './useProjectGithubWorkItems';
+import './projectDetail.css';
 
 interface ProjectDetailPageProps {
   api?: DesktopApi;
-}
-
-function ProjectPathDetail({ path, onRemove }: { path: ProjectPath; onRemove: () => void }) {
-  const titleId = `project-path-title-${path.id}`;
-  const unavailable = path.availability !== 'available';
-  const isGit = path.kind === 'git';
-  return (
-    <section
-      className={`panel project-path-detail${unavailable ? ' is-unavailable' : ''}`}
-      aria-labelledby={titleId}
-    >
-      <header className="project-path-head">
-        <div>
-          <p className="eyebrow">PROJECT PATH</p>
-          <h2 id={titleId}>{isGit ? '工作副本根' : '非 Git 根目录'}</h2>
-        </div>
-        <div className="project-path-badges">
-          <StatusBadge tone={isGit ? 'info' : 'neutral'}>
-            {isGit ? 'Git 工作树' : '非 Git 根'}
-          </StatusBadge>
-          {path.isPrimary && <StatusBadge tone="neutral">主路径</StatusBadge>}
-          <StatusBadge tone={unavailable ? 'attention' : 'success'}>
-            {unavailable ? '暂不可访问' : '可访问'}
-          </StatusBadge>
-        </div>
-      </header>
-      <code className="project-root project-root-large">{path.rootPath}</code>
-      <dl className="project-times">
-        <div>
-          <dt>最近扫描</dt>
-          <dd>
-            {path.lastScannedAt === null ? (
-              '尚未扫描'
-            ) : (
-              <time data-testid="path-last-scanned" dateTime={isoDateTime(path.lastScannedAt)}>
-                {localTimestamp(path.lastScannedAt)}
-              </time>
-            )}
-          </dd>
-        </div>
-        <div>
-          <dt>最近成功验证</dt>
-          <dd>
-            {path.lastVerifiedAt === null ? (
-              '尚未成功验证'
-            ) : (
-              <time data-testid="path-last-verified" dateTime={isoDateTime(path.lastVerifiedAt)}>
-                {localTimestamp(path.lastVerifiedAt)}
-              </time>
-            )}
-          </dd>
-        </div>
-      </dl>
-
-      {unavailable && (
-        <p className="path-unavailable-note" role="note">
-          当前无法访问此路径：
-          {path.availabilityIssue
-            ? `${path.availabilityIssue.message}（${path.availabilityIssue.code}）`
-            : '未提供具体原因。'}
-          {isGit
-            ? path.snapshot
-              ? ' 以下是上一次成功读取的观察，不代表当前状态。'
-              : ' 还没有成功读取过的 Git 观察。'
-            : ' 这只是路径可访问性观察，不会改变 Project 的活跃／归档状态。'}
-        </p>
-      )}
-
-      {!isGit ? (
-        <p className="project-non-git-note">
-          这是一个非 Git 根目录：DevDesk 只验证它是否存在并可访问，不读取、不显示也不编造分支、提交或 remote。
-        </p>
-      ) : path.snapshot ? (
-        <>
-          <dl className="project-evidence">
-            <div>
-              <dt>当前分支</dt>
-              <dd><HeadValue head={path.snapshot.head} /></dd>
-            </div>
-            <div>
-              <dt>工作区状态</dt>
-              <dd><WorkingTreeBadge status={path.snapshot.workingTree} /></dd>
-            </div>
-            <div>
-              <dt>最近提交</dt>
-              <dd><CommitValue commit={path.snapshot.recentCommit} timeTestId="commit-time" /></dd>
-            </div>
-            <div>
-              <dt>观察时间</dt>
-              <dd>
-                <time data-testid="observed-at" dateTime={isoDateTime(path.snapshot.observedAt)}>
-                  {localTimestamp(path.snapshot.observedAt)}
-                </time>
-              </dd>
-            </div>
-          </dl>
-          <div className="project-remotes">
-            <h3>观察到的 Git remotes</h3>
-            <RemotesValue remotes={path.snapshot.remotes} />
-            <p className="project-boundary-note">
-              remote URL 只是本地观察证据；不会自动创建 ProjectRepo 关联，也不会连接或同步
-              GitHub。可在本页下方显式确认 remote 候选。
-            </p>
-          </div>
-        </>
-      ) : (
-        <StatePanel
-          kind="unavailable"
-          title="没有可显示的 Git 观察"
-          description="当前无法读取此工作副本，因此不会显示或编造分支、提交或 remote。"
-        />
-      )}
-      <footer className="project-path-footer">
-        <span className="project-card-note">
-          移除只解除关联，不会删除 Project 或已有记录，也不会触碰磁盘上的目录。
-        </span>
-        <Button
-          variant="ghost"
-          aria-label={`移除 ${path.rootPath} 的关联`}
-          onClick={onRemove}
-        >
-          移除关联…
-        </Button>
-      </footer>
-    </section>
-  );
 }
 
 export default function ProjectDetailPage({ api = tauriApi }: ProjectDetailPageProps) {
@@ -177,17 +69,34 @@ export default function ProjectDetailPage({ api = tauriApi }: ProjectDetailPageP
   const [splitOpen, setSplitOpen] = useState(false);
   const [historyReload, setHistoryReload] = useState(0);
   const [aliasProjects, setAliasProjects] = useState<Project[]>([]);
+  const [githubMatchesState, setGithubMatchesState] = useState<ProjectGithubMatchesState>({
+    kind: 'loading',
+  });
+  const [activityState, setActivityState] = useState<ProjectActivityState>({ kind: 'loading' });
   const requestRef = useRef(0);
   const activeRouteProjectIdRef = useRef(projectId);
   activeRouteProjectIdRef.current = projectId;
   const displayedProjectIdRef = useRef<string | null>(null);
   displayedProjectIdRef.current = project?.id ?? null;
+  const moreMenuRef = useRef<HTMLDetailsElement>(null);
+
+  const linkedRepositoryIdsKey =
+    project !== null && githubMatchesState.kind === 'ready'
+      ? summarizeGithub(project, githubMatchesState.matches).linkedRepositoryIds.join('|')
+      : '';
+  const { state: repoWorkItems, reload: reloadRepoWorkItems } = useProjectGithubWorkItems(
+    api,
+    project?.id ?? '',
+    linkedRepositoryIdsKey,
+  );
 
   async function loadProject() {
     const request = ++requestRef.current;
     setLoading(true);
     setLoadError(null);
     setAliasProjects([]);
+    setGithubMatchesState({ kind: 'loading' });
+    setActivityState({ kind: 'loading' });
     try {
       const loaded = await api.getProject(projectId);
       if (request === requestRef.current) {
@@ -257,6 +166,30 @@ export default function ProjectDetailPage({ api = tauriApi }: ProjectDetailPageP
       active = false;
     };
   }, [project?.id, project?.mergedIntoProjectId, api]);
+
+  useEffect(() => {
+    const closeOutside = (event: PointerEvent) => {
+      const menu = moreMenuRef.current;
+      if (menu?.open && event.target instanceof Node && !menu.contains(event.target)) {
+        menu.open = false;
+      }
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && moreMenuRef.current?.open) {
+        moreMenuRef.current.open = false;
+      }
+    };
+    document.addEventListener('pointerdown', closeOutside);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('pointerdown', closeOutside);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
+  }, []);
+
+  function closeMoreMenu() {
+    if (moreMenuRef.current) moreMenuRef.current.open = false;
+  }
 
   async function refresh() {
     if (refreshing) return;
@@ -376,15 +309,22 @@ export default function ProjectDetailPage({ api = tauriApi }: ProjectDetailPageP
     setHistoryReload((value) => value + 1);
   }
 
+  function openArchiveDialog() {
+    closeMoreMenu();
+    setArchiveError(null);
+    setArchiveOpen(true);
+  }
+
   const backLink = (
-    <Link className="ui-link-button project-back-link" to="/projects">
-      ← 返回 Projects
+    <Link className="pd-back-link" to="/projects" aria-label="返回 Projects">
+      <ChevronLeft size={15} strokeWidth={1.75} aria-hidden="true" />
+      <span>Projects</span>
     </Link>
   );
 
   if (loading) {
     return (
-      <div className="page-frame projects-page project-detail-page">
+      <div className="page-frame projects-page project-detail-page pd-page">
         {backLink}
         <StatePanel
           kind="loading"
@@ -397,7 +337,7 @@ export default function ProjectDetailPage({ api = tauriApi }: ProjectDetailPageP
 
   if (loadError || !project) {
     return (
-      <div className="page-frame projects-page project-detail-page">
+      <div className="page-frame projects-page project-detail-page pd-page">
         {backLink}
         <StatePanel
           kind="error"
@@ -414,125 +354,189 @@ export default function ProjectDetailPage({ api = tauriApi }: ProjectDetailPageP
   const aliasResolution = isAlias ? resolveProjectAlias(aliasProjects, project.id) : null;
   const aliasRoot = aliasResolution?.state === 'resolved' ? aliasResolution.root : null;
   const aliasTargetName = aliasRoot?.name ?? project.mergedIntoProjectId ?? project.id;
+  const observation = latestLocalObservation(project);
+  const hasDescription = project.description !== null && project.description.trim() !== '';
+  const githubLabel = githubAssociationLabel(project, githubMatchesState);
+  const githubTone =
+    githubMatchesState.kind === 'error'
+      ? 'is-amber'
+      : project.repos.length > 0 && githubMatchesState.kind === 'ready'
+        ? summarizeGithub(project, githubMatchesState.matches).linkedRepositoryCount > 0
+          ? 'is-sage'
+          : 'is-amber'
+        : githubLabel.includes('候选') || githubLabel.includes('核对') || githubLabel.includes('未知')
+          ? 'is-amber'
+          : 'is-muted';
 
   return (
-    <div className="page-frame projects-page project-detail-page">
+    <div className="page-frame projects-page project-detail-page pd-page">
       {backLink}
-      <PageHeader
-        eyebrow="WORKSPACE / PROJECTS / PROJECT"
-        title={project.name}
-        description="用户已确认的工作流容器。下面的 Git 字段来自最近一次真实的本地只读观察。"
-        actions={(
-          <>
-            <Button variant="quiet" disabled={refreshing} onClick={() => { void refresh(); }}>
+      <header className="pd-header">
+        <div className="pd-header-main">
+          <div className="pd-title-row">
+            <h1>{project.name}</h1>
+            <span className="pd-status-inline">
+              <span
+                className={`pd-status-visible${project.status === 'active' ? ' is-sage' : ''}`}
+                aria-hidden="true"
+              >
+                <i className="pd-status-dot" aria-hidden="true" />
+                {project.status === 'active' ? '活跃' : '已归档'}
+              </span>
+              <span className="pd-sr-only">
+                {project.status === 'active' ? '已确认 · ACTIVE' : '已确认 · ARCHIVED'}
+              </span>
+            </span>
+          </div>
+          <p className={`pd-description${hasDescription ? '' : ' is-empty'}`}>
+            {hasDescription ? project.description : '暂无项目描述'}
+          </p>
+          <div className="pd-header-meta">
+            <span className="pd-meta-item">
+              <Clock3 size={13} strokeWidth={1.75} aria-hidden="true" />
+              <span>{observationLabel(observation.kind)}</span>
+              {observation.at !== null && (
+                <span className="pd-mono-time">{localTimestamp(observation.at)}</span>
+              )}
+            </span>
+            <a className="pd-meta-item pd-meta-link" href="#project-github-section">
+              <GitPullRequest size={13} strokeWidth={1.75} aria-hidden="true" />
+              <span className={`pd-status-line ${githubTone}`}>
+                <i className="pd-status-dot" aria-hidden="true" />
+                {githubLabel}
+              </span>
+            </a>
+          </div>
+        </div>
+        <div className="pd-header-side">
+          <div className="pd-actions">
+            <Button
+              variant="primary"
+              className="pd-primary-button"
+              disabled={refreshing}
+              onClick={() => { void refresh(); }}
+            >
+              <RefreshCw
+                className={refreshing ? 'pd-spin' : undefined}
+                size={14}
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
               {refreshing ? '正在刷新…' : '刷新观察'}
             </Button>
-            {isActiveRoot && (
-              <>
-                <Button
-                  variant="quiet"
-                  onClick={() => setMergeOpen(true)}
-                >
-                  合并 Project…
-                </Button>
-                <Button
-                  variant="quiet"
-                  onClick={() => setSplitOpen(true)}
-                >
-                  拆分…
-                </Button>
-              </>
-            )}
             {!isAlias && (
-              <Button
-                variant="ghost"
-                onClick={() => {
-                  setArchiveError(null);
-                  setArchiveOpen(true);
-                }}
-              >
-                {project.status === 'active' ? '归档 Project' : '恢复为活跃 Project'}
-              </Button>
+              <details className="pd-more-menu" ref={moreMenuRef}>
+                <summary className="pd-icon-button pd-more-trigger" aria-label="更多操作">
+                  <MoreHorizontal size={17} strokeWidth={1.75} aria-hidden="true" />
+                </summary>
+                <div className="pd-more-menu-body">
+                  {isActiveRoot && (
+                    <>
+                      <button
+                        type="button"
+                        className="pd-menu-item"
+                        onClick={() => {
+                          closeMoreMenu();
+                          setMergeOpen(true);
+                        }}
+                      >
+                        合并 Project…
+                      </button>
+                      <button
+                        type="button"
+                        className="pd-menu-item"
+                        onClick={() => {
+                          closeMoreMenu();
+                          setSplitOpen(true);
+                        }}
+                      >
+                        拆分…
+                      </button>
+                      <div className="pd-menu-separator" />
+                    </>
+                  )}
+                  {project.status === 'active' ? (
+                    <button
+                      type="button"
+                      className="pd-menu-item"
+                      aria-label="归档 Project"
+                      onClick={openArchiveDialog}
+                    >
+                      归档 Project…
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="pd-menu-item"
+                      onClick={openArchiveDialog}
+                    >
+                      恢复为活跃 Project
+                    </button>
+                  )}
+                </div>
+              </details>
             )}
-          </>
-        )}
-      />
-      <div className="project-detail-meta">
-        <StatusBadge tone={project.status === 'active' ? 'success' : 'neutral'}>
-          {project.status === 'active' ? '已确认 · ACTIVE' : '已确认 · ARCHIVED'}
-        </StatusBadge>
-        <span>
-          确认时间{' '}
-          <time dateTime={isoDateTime(project.createdAt)}>{localTimestamp(project.createdAt)}</time>
-        </span>
-      </div>
+          </div>
+          <div className="pd-actions-note">仅读取本地 Git · 不请求 GitHub</div>
+        </div>
+      </header>
+
       {isAlias ? (
-        <div className="project-alias-banner" role="note">
+        <div className="pd-notice pd-alias-note" role="note">
           <StatusBadge tone="attention">归档别名</StatusBadge>
           <p>
             此 Project 已合并至「{aliasTargetName}」；它作为归档别名保留，关联与当前工作项已转入保留者，历史归因仍保留。
           </p>
           {aliasRoot !== null ? (
-            <Link className="project-alias-keeper-link" to={`/projects/${aliasRoot.id}`}>
+            <Link className="pd-alias-keeper-link" to={`/projects/${aliasRoot.id}`}>
               前往保留者「{aliasRoot.name}」
             </Link>
           ) : (
-            <span className="project-alias-fallback">
+            <span className="pd-alias-fallback">
               无法解析保留者链接（合并指向：{project.mergedIntoProjectId}）
             </span>
           )}
         </div>
-      ) : project.status === 'archived' && (
-        <p className="project-archived-note" role="note">
+      ) : project.status === 'archived' ? (
+        <p className="pd-notice pd-archived-note" role="note">
           此 Project 已归档：默认列表隐藏，路径、观察与历史仍完整保留。可在上方恢复为活跃。
         </p>
-      )}
-      {notice && <p className="form-message is-saved" role="status">{notice}</p>}
-      {refreshError && <p className="form-message is-error" role="alert">{refreshError}</p>}
-      <section className="panel project-path-actions" aria-labelledby="project-path-actions-title">
-        <div className="panel-heading">
-          <div>
-            <p className="eyebrow">PATHS &amp; SHARING</p>
-            <h2 id="project-path-actions-title">管理路径</h2>
-          </div>
-        </div>
-        <p className="panel-copy">
-          路径是这个 Project 的显式关联。Git 根只读解析并登记工作树顶层；非 Git
-          根只在你明确确认后登记。共享只新增这个 Project 的关联，不会移动原关联或修改磁盘上的目录。
-        </p>
-        <div className="project-detail-actions">
-          <Button onClick={() => setAddOpen(true)}>添加路径…</Button>
-          <Button variant="ghost" onClick={() => setShareOpen(true)}>共享已登记的路径…</Button>
-        </div>
-      </section>
-      <div className="project-paths">
-        {project.paths.length === 0 ? (
-          <StatePanel
-            kind="empty"
-            title="这个 Project 暂无关联路径"
-            description="Project 与已有历史仍然保留，状态不会被自动修改。可以添加 Git 工作副本根、明确确认一个非 Git 根，或共享其他 Project 已登记的路径。"
-          />
-        ) : (
-          project.paths.map((path) => (
-            <ProjectPathDetail
-              key={path.id}
-              path={path}
-              onRemove={() => {
-                setRemoveError(null);
-                setRemovingPath(path);
-              }}
-            />
-          ))
-        )}
-      </div>
-      <p className="project-boundary-note">
-        Git 字段来自本机 Git 的只读命令；非 Git 根只验证目录可访问性，不读取也不编造 Git
-        数据。无法读取时只显示原因，不会用猜测覆盖上一次成功观察。DevDesk 不会修改你的仓库。
-      </p>
+      ) : null}
 
-      <ProjectRepoAssociations project={project} api={api} onProjectUpdated={setProject} />
+      {notice && <p className="form-message is-saved pd-flash" role="status">{notice}</p>}
+      {refreshError && <p className="form-message is-error pd-flash" role="alert">{refreshError}</p>}
 
-      <ProjectActivityHistory project={project} api={api} refreshKey={historyReload} />
+      <ProjectDetailOverview
+        project={project}
+        githubState={githubMatchesState}
+        activityState={activityState}
+      />
+
+      <ProjectWorkspaces
+        project={project}
+        onAdd={() => setAddOpen(true)}
+        onShare={() => setShareOpen(true)}
+        onRemove={(path) => {
+          setRemoveError(null);
+          setRemovingPath(path);
+        }}
+      />
+
+      <ProjectRepoAssociations
+        project={project}
+        api={api}
+        onProjectUpdated={setProject}
+        onMatchesStateChange={setGithubMatchesState}
+        workItems={repoWorkItems}
+        onRetryWorkItems={reloadRepoWorkItems}
+      />
+
+      <ProjectActivityHistory
+        project={project}
+        api={api}
+        refreshKey={historyReload}
+        onStateChange={setActivityState}
+      />
 
       <MergeProjectModal
         project={project}
