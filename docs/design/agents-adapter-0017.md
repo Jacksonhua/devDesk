@@ -65,6 +65,25 @@
 - 最终 main 合并树全量 Rust 测试通过；受控前端全量 `--maxWorkers=2 --testTimeout=20000`
   为 33 文件 / 469 项通过；`pnpm --dir apps/desktop build` 通过。用真实本机 Codex 目录做只读
   探测：Health = `AVAILABLE`、CLI = `0.180.0-alpha.5`，`files=70 parsed=70 failed=0`。
-- 尚未进行单独的真实窗口截图走查；当前环境没有 `0.180.0-alpha.5` 实际生成的会话，只有
-  已验证旧版本结构、真实目录解析结果和脱敏 fixture。真实窗口/当前版本新样本属于后续验收
+- 真实窗口复核见下节；当前环境没有 `0.180.0-alpha.5` 实际生成的会话，只有
+  已验证旧版本结构、真实目录解析结果和脱敏 fixture。当前版本新样本仍属于后续验收
   限制，不应被误报为已经完成。
+
+## 真实窗口复核（2026-12-23 22:42）
+
+使用隔离 QA 配置（identifier `com.devdesk.desktop.qa0017`、
+`appDirectoriesOverride=<TEMP>\devdesk-0017-qa-app`）构建 debug Tauri exe，QA 数据库由
+生产库的 SQLite backup 复制；生产数据库未被本次复核写入。
+
+- 在真实 WebView2 窗口点击侧栏 `Agents`，初始显示 Provider 健康 `UNKNOWN`、鲜度
+  `UNVERIFIED`、0 个会话，并明确提示来源尚待检查。
+- 点击真实 `刷新来源` 后，页面变为 `AVAILABLE / FRESH / SUCCEEDED`，显示 70 个会话；
+  会话行使用真实元数据，全部为 `UNKNOWN`、标题空，来源时间与工作目录来自来源数据。
+- 关闭并重新打开 QA 窗口后，Health/Freshness/70 个会话仍从数据库中恢复，不需要再次
+  刷新即显示已确认来源；再次点击刷新也只推进确认时间，没有新增重复会话。
+- 窄屏 760px 首次复核发现 Provider 操作区（启用/刷新）与标题挤在同一行；已加宽布局
+  换行规则并重新构建复查，操作区独占一行、标题与状态不再重叠。
+- 脱敏截图：[1280 宽屏顶部（保留来源状态与计数）](evidence/agents-0017-real-window-wide.png) ·
+  [760 窄屏顶部（修复后）](evidence/agents-0017-real-window-narrow.png)。截图裁剪在会话
+  明细行之前，避免把真实 Session ID／工作目录写入仓库；未脱敏原始截图只保存在本机
+  `F:\AI_space\devdesk-targets\0017-real-window-evidence\` 供人工复核，不提交。
