@@ -61,5 +61,10 @@
   通过（只有既有 chunk size warning）。
 - `cargo fmt --all -- --check` 通过；`cargo clippy --all-targets -- -D warnings` 通过。
 - 使用独立 `CARGO_TARGET_DIR=F:\AI_space\devdesk-targets\0017`（不在 `%TEMP%`），
-  `CARGO_PROFILE_DEV_DEBUG=0`。未做最终 main 合并后的全量门禁与真实窗口验收，由 controller
-  收尾时执行。
+  `CARGO_PROFILE_DEV_DEBUG=0`。
+- 最终 main 合并树全量 Rust 测试通过；受控前端全量 `--maxWorkers=2 --testTimeout=20000`
+  为 33 文件 / 469 项通过；`pnpm --dir apps/desktop build` 通过。用真实本机 Codex 目录做只读
+  探测：Health = `AVAILABLE`、CLI = `0.180.0-alpha.5`，`files=70 parsed=70 failed=0`。
+- 尚未进行单独的真实窗口截图走查；当前环境没有 `0.180.0-alpha.5` 实际生成的会话，只有
+  已验证旧版本结构、真实目录解析结果和脱敏 fixture。真实窗口/当前版本新样本属于后续验收
+  限制，不应被误报为已经完成。
