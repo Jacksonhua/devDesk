@@ -6,6 +6,8 @@ import { ApplicationRoutes } from './App';
 import type {
   ActivityEvent,
   AddProjectPathResult,
+  AgentProvider,
+  AgentSession,
   ConfirmProjectRepoResult,
   DesktopApi,
   GitHubAvailableRepository,
@@ -565,6 +567,118 @@ describe('Projects list and scanning', () => {
     expect(await screen.findByText('已确认 Project「alpha」。它已移入已确认项目列表。')).toBeTruthy();
     expect(confirmProjectCandidate).toHaveBeenCalledTimes(2);
     expect(screen.getByRole('link', { name: 'alpha' })).toBeTruthy();
+  });
+});
+
+function agentSessionFixture(overrides: Partial<AgentSession> = {}): AgentSession {
+  return {
+    id: 'agent-session-1',
+    providerId: 'codex',
+    externalSessionId: 'external-session-1',
+    projectId: null,
+    project: null,
+    projectAssociation: 'UNASSOCIATED',
+    candidateProjects: [],
+    sourceGroupKey: null,
+    sourceGroupLabel: null,
+    title: null,
+    workingDirectory: 'C:\\work\\demo',
+    sourceReference: null,
+    status: 'UNKNOWN',
+    startedAt: T0,
+    endedAt: null,
+    lastActivityAt: null,
+    collectedAt: T0,
+    createdAt: T0,
+    updatedAt: T0,
+    ...overrides,
+  };
+}
+
+function agentProviderFixture(sessions: AgentSession[]): AgentProvider {
+  return {
+    id: 'codex',
+    providerKey: 'codex',
+    displayName: 'Codex',
+    adapterKey: 'codex',
+    source: {} as AgentProvider['source'],
+    sessions,
+  };
+}
+
+describe('AgentSession project visibility', () => {
+  it('marks Projects list cards with only AUTO/USER associated session counts', async () => {
+    const project = makeProject('demo');
+    const other = makeProject('other', { id: 'project-other' });
+    const visibleForDemo = agentSessionFixture({
+      id: 'auto',
+      externalSessionId: 'auto-session',
+      projectId: 'project-demo',
+      projectAssociation: 'AUTO',
+    });
+    const userForDemo = agentSessionFixture({
+      id: 'user',
+      externalSessionId: 'user-session',
+      projectId: 'project-demo',
+      projectAssociation: 'USER',
+    });
+    const candidate = agentSessionFixture({
+      id: 'candidate',
+      externalSessionId: 'candidate-session',
+      projectAssociation: 'CANDIDATE',
+      candidateProjects: [{ id: 'project-demo', name: 'demo' }],
+    });
+    const otherProjectSession = agentSessionFixture({
+      id: 'other',
+      externalSessionId: 'other-session',
+      projectId: 'project-other',
+      projectAssociation: 'AUTO',
+    });
+    const api = makeApi({
+      listProjects: vi.fn().mockResolvedValue([project, other]),
+      listAgents: vi.fn().mockResolvedValue([
+        agentProviderFixture([visibleForDemo, userForDemo, candidate, otherProjectSession]),
+      ]),
+    });
+    renderAt('/projects', api);
+    const demoCard = (await screen.findByRole('link', { name: 'demo' })).closest('.project-tile');
+    const otherCard = screen.getByRole('link', { name: 'other' }).closest('.project-tile');
+    expect(demoCard).toBeTruthy();
+    expect(otherCard).toBeTruthy();
+    expect(await within(demoCard as HTMLElement).findByText('2 个会话')).toBeTruthy();
+    expect(within(demoCard as HTMLElement).getByTitle('已关联 2 个 Agent 会话')).toBeTruthy();
+    expect(within(otherCard as HTMLElement).getByText('1 个会话')).toBeTruthy();
+    expect(within(demoCard as HTMLElement).queryByText('candidate-session')).toBeNull();
+  });
+
+  it('shows only confirmed linked sessions in Project detail, with metadata and no candidates', async () => {
+    const project = makeProject('demo');
+    const linked = agentSessionFixture({
+      id: 'linked',
+      externalSessionId: 'linked-session',
+      projectId: 'project-demo',
+      projectAssociation: 'USER',
+      workingDirectory: 'C:\\work\\demo',
+    });
+    const candidate = agentSessionFixture({
+      id: 'candidate',
+      externalSessionId: 'candidate-session',
+      projectAssociation: 'CANDIDATE',
+      candidateProjects: [{ id: 'project-demo', name: 'demo' }],
+    });
+    const api = makeApi({
+      getProject: vi.fn().mockResolvedValue(project),
+      refreshProject: vi.fn().mockResolvedValue(project),
+      listAgents: vi.fn().mockResolvedValue([agentProviderFixture([linked, candidate])]),
+    });
+    renderAt('/projects/project-demo', api);
+    expect(await screen.findByRole('heading', { level: 1, name: 'demo' })).toBeTruthy();
+    const section = await screen.findByRole('region', { name: 'Agent 会话' });
+    expect(await within(section).findByText('linked-session')).toBeTruthy();
+    expect(within(section).getByText('未提供显式标题')).toBeTruthy();
+    expect(within(section).getByText('C:\\work\\demo')).toBeTruthy();
+    expect(within(section).queryByText('candidate-session')).toBeNull();
+    expect(within(section).getByRole('link', { name: '在 Agents 中管理' })).toBeTruthy();
   });
 });
 

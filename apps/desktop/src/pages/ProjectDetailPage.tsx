@@ -39,6 +39,7 @@ import { ProjectDetailOverview } from './ProjectDetailOverview';
 import { ProjectWorkspaces } from './ProjectWorkspaces';
 import { ProjectRepoAssociations } from './ProjectRepoSection';
 import { ProjectActivityHistory } from './ProjectActivityHistory';
+import { ProjectAgentSessions } from './ProjectAgentSessions';
 import { MergeProjectModal, SplitProjectModal } from './ProjectGroupingModals';
 import { resolveProjectAlias } from './projectAlias';
 import { useProjectGithubWorkItems } from './useProjectGithubWorkItems';
@@ -560,6 +561,8 @@ export default function ProjectDetailPage({ api = tauriApi }: ProjectDetailPageP
           setRemovingPath(path);
         }}
       />
+
+      <ProjectAgentSessions api={api} projectId={project.id} />
 
       <ProjectRepoAssociations
         project={project}

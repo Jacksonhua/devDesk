@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Bot, Folder, FolderKanban, Info, Lock, RefreshCw } from 'lucide-react';
+import { Bot, ChevronDown, Folder, FolderKanban, Info, Lock, RefreshCw } from 'lucide-react';
 
 import {
   errorMessage,
@@ -203,6 +203,19 @@ function ProviderBlock({
   const latestSync = source.latestSync;
   const unavailable = source.enabled && !healthReady;
   const emptyAfterSuccess = source.enabled && healthReady && sessions.length === 0;
+  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => new Set());
+
+  function toggleGroup(key: string) {
+    setCollapsedGroups((current) => {
+      const next = new Set(current);
+      if (next.has(key)) {
+        next.delete(key);
+      } else {
+        next.add(key);
+      }
+      return next;
+    });
+  }
 
   return (
     <section className="agents-provider" aria-labelledby={`agent-provider-${provider.id}`}>
@@ -381,39 +394,56 @@ function ProviderBlock({
               <span>来源时间</span>
               <span>状态</span>
             </div>
-            {groupSessionsBySourceProject(sessions).map((group) => (
-              <section
-                key={group.key}
-                className="agents-source-group"
-                aria-labelledby={`agents-group-${provider.id}-${group.key}`}
-              >
-                <header className="agents-source-group-head">
-                  <span className="agents-source-group-title">
-                    <FolderKanban size={14} strokeWidth={1.8} aria-hidden="true" />
-                    <h3 id={`agents-group-${provider.id}-${group.key}`}>{group.label}</h3>
-                  </span>
-                  <span className="agents-source-group-count">
-                    {group.sessions.length} 个会话
-                  </span>
-                </header>
-                <div
-                  className="agents-session-list"
-                  role="list"
-                  aria-label={`${provider.displayName} · ${group.label} 会话`}
-                >
-                  {group.sessions.map((session) => (
-                    <SessionRow
-                      key={session.id}
-                      session={session}
-                      projects={projects}
-                      busy={busySessionId === session.id}
-                      error={sessionErrors[session.id]}
-                      onAssign={onAssign}
-                    />
-                  ))}
-                </div>
-              </section>
-            ))}
+            {groupSessionsBySourceProject(sessions).map((group) => {
+              const collapsed = collapsedGroups.has(group.key);
+              const listId = `agents-group-list-${provider.id}-${group.key}`;
+              return (
+                <section key={group.key} className="agents-source-group">
+                  <header className="agents-source-group-head">
+                    <h3 className="agents-source-group-title">
+                      <button
+                        type="button"
+                        className="agents-source-group-toggle"
+                        aria-expanded={!collapsed}
+                        aria-controls={listId}
+                        onClick={() => toggleGroup(group.key)}
+                      >
+                        <ChevronDown
+                          size={14}
+                          strokeWidth={1.8}
+                          aria-hidden="true"
+                          className={`agents-source-group-chevron${collapsed ? ' is-collapsed' : ''}`}
+                        />
+                        <FolderKanban size={14} strokeWidth={1.8} aria-hidden="true" />
+                        <span>{group.label}</span>
+                      </button>
+                    </h3>
+                    <span className="agents-source-group-count">
+                      {group.sessions.length} 个会话
+                    </span>
+                  </header>
+                  {!collapsed && (
+                    <div
+                      id={listId}
+                      className="agents-session-list"
+                      role="list"
+                      aria-label={`${provider.displayName} · ${group.label} 会话`}
+                    >
+                      {group.sessions.map((session) => (
+                        <SessionRow
+                          key={session.id}
+                          session={session}
+                          projects={projects}
+                          busy={busySessionId === session.id}
+                          error={sessionErrors[session.id]}
+                          onAssign={onAssign}
+                        />
+                      ))}
+                    </div>
+                  )}
+                </section>
+              );
+            })}
           </>
         )}
       </section>

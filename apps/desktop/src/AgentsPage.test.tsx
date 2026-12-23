@@ -237,6 +237,21 @@ describe('AgentsPage', () => {
     expect(
       screen.getByRole('list', { name: 'Codex · 未归类 会话' }).textContent,
     ).toContain('unclassified-session');
+
+    const alphaToggle = screen.getByRole('button', { name: 'Alpha' });
+    const unclassifiedToggle = screen.getByRole('button', { name: '未归类' });
+    expect(alphaToggle.getAttribute('aria-expanded')).toBe('true');
+    expect(unclassifiedToggle.getAttribute('aria-expanded')).toBe('true');
+    fireEvent.click(alphaToggle);
+    expect(alphaToggle.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByRole('list', { name: 'Codex · Alpha 会话' })).toBeNull();
+    expect(screen.getByRole('list', { name: 'Codex · 未归类 会话' })).toBeTruthy();
+    fireEvent.click(alphaToggle);
+    expect(alphaToggle.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByRole('list', { name: 'Codex · Alpha 会话' })).toBeTruthy();
+    fireEvent.click(unclassifiedToggle);
+    expect(screen.queryByRole('list', { name: 'Codex · 未归类 会话' })).toBeNull();
+    expect(screen.getByRole('list', { name: 'Codex · Alpha 会话' })).toBeTruthy();
   });
 
   it('distinguishes auto, user, candidate and unassociated states and persists a user choice', async () => {
