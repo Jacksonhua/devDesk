@@ -17,7 +17,7 @@ started_at: 2026-12-23T18:25:03.740Z
 
 ## Acceptance criteria
 
-- [ ] 只允许链接到已存在的内部 GitHubPullRequest／GitHubIssue 对象身份，按所属仓库＋外部 ID 等稳定引用，不以仓库内 number 或标题作全局键。
+- [x] 只允许链接到已存在的内部 GitHubPullRequest／GitHubIssue 对象身份，按所属仓库＋外部 ID 等稳定引用，不以仓库内 number 或标题作全局键。
 - [ ] 用户可从 Task 详情建立、查看、解除链接；重复同目标幂等；可跨 Project 并显示目标 Project／仓库上下文。
 - [ ] PR／Issue 改名、转移、授权撤销、同步失败或来源不可见时不静默删链接，仍显示关联与不可用／目标缺失；链接本身可被用户明确解除。
 - [ ] 与 AgentSession 共用 TaskLink 模型、约束和 UI；不设 Branch 目标、Review 对象或其他可变名称，不迁移为多个直接 Project 归属。
