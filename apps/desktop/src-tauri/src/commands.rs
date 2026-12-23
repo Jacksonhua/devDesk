@@ -853,6 +853,44 @@ pub async fn restore_task(
     tasks::restore_task(&database, &task_id, application::unix_time_ms()).await
 }
 
+#[tauri::command]
+pub async fn list_task_links(
+    task_id: String,
+    state: tauri::State<'_, AppState>,
+) -> Result<Vec<crate::task_links::TaskLinkView>, TaskError> {
+    let database = state.database().map_err(|_| tasks_database_unavailable())?;
+    crate::task_links::list_task_links(&database, &task_id, application::unix_time_ms()).await
+}
+
+#[tauri::command]
+pub async fn create_task_link(
+    task_id: String,
+    target_type: String,
+    target_id: String,
+    state: tauri::State<'_, AppState>,
+) -> Result<Vec<crate::task_links::TaskLinkView>, TaskError> {
+    let database = state.database().map_err(|_| tasks_database_unavailable())?;
+    crate::task_links::create_task_link(
+        &database,
+        &task_id,
+        &target_type,
+        &target_id,
+        application::unix_time_ms(),
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn unlink_task_link(
+    task_id: String,
+    link_id: String,
+    state: tauri::State<'_, AppState>,
+) -> Result<Vec<crate::task_links::TaskLinkView>, TaskError> {
+    let database = state.database().map_err(|_| tasks_database_unavailable())?;
+    crate::task_links::unlink_task_link(&database, &task_id, &link_id, application::unix_time_ms())
+        .await
+}
+
 fn activity_database_unavailable() -> TaskError {
     TaskError::new(
         "database-unavailable",
