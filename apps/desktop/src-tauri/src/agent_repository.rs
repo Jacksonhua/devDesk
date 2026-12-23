@@ -261,6 +261,18 @@ impl<'a> AgentRepository<'a> {
         rows.iter().map(session_from_row).collect()
     }
 
+    pub async fn get_session(
+        &self,
+        session_id: &str,
+    ) -> Result<Option<AgentSessionRow>, sqlx::Error> {
+        let query = format!("SELECT {SESSION_COLUMNS} FROM agent_sessions WHERE id = ?");
+        let row = sqlx::query(&query)
+            .bind(session_id)
+            .fetch_optional(self.pool)
+            .await?;
+        row.as_ref().map(session_from_row).transpose()
+    }
+
     pub(crate) async fn list_all_sessions_in(
         connection: &mut SqliteConnection,
     ) -> Result<Vec<AgentSessionRow>, sqlx::Error> {

@@ -155,6 +155,10 @@ impl CodexAdapter {
         Self { home, executable }
     }
 
+    pub(crate) fn executable_path(&self) -> &Path {
+        &self.executable
+    }
+
     fn scan_error(code: &str, message: &str) -> SourceReason {
         SourceReason::new(code, message)
     }

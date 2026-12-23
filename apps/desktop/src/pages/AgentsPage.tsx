@@ -1,5 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
-import { Bot, ChevronDown, Folder, FolderKanban, Info, Lock, RefreshCw } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import {
+  AppWindow,
+  Bot,
+  ChevronDown,
+  ExternalLink,
+  Folder,
+  FolderKanban,
+  Info,
+  Lock,
+  RefreshCw,
+} from 'lucide-react';
 
 import {
   errorMessage,
@@ -8,7 +19,10 @@ import {
   type AgentProvider,
   type AgentSession,
   type AgentSessionStatus,
+  type CodexOpenReadiness,
+  type CodexSessionOpenReadiness,
   type DesktopApi,
+  type OpenAvailability,
   type Project,
   type Source,
   type SourceHealthStatus,
@@ -67,28 +81,87 @@ const NATIVE_STATUS_LABEL: Record<string, string> = {
   'idle:interrupted': 'idle:interrupted · 中断',
 };
 
+function projectDetailPath(session: AgentSession): string | null {
+  if (
+    session.projectId !== null &&
+    session.project !== null &&
+    session.project.id === session.projectId &&
+    session.project.status === 'active' &&
+    (session.projectAssociation === 'AUTO' || session.projectAssociation === 'USER')
+  ) {
+    return `/projects/${session.project.id}`;
+  }
+  return null;
+}
+
 function SessionRow({
   session,
   projects,
   busy,
   error,
   onAssign,
+  providerKey,
+  codexOpenReadiness,
+  codexOpenReadinessMessage,
+  openBusy,
+  openErrors,
+  onOpenSession,
+  onOpenDirectory,
 }: {
   session: AgentSession;
   projects: Project[];
   busy: boolean;
   error?: string;
   onAssign: (sessionId: string, projectId: string | null) => void;
+  providerKey: string;
+  codexOpenReadiness?: CodexSessionOpenReadiness;
+  codexOpenReadinessMessage: string | null;
+  openBusy: 'session' | 'directory' | null;
+  openErrors: { session?: string; directory?: string };
+  onOpenSession: (sessionId: string) => void;
+  onOpenDirectory: (sessionId: string) => void;
 }) {
   const associationLabel = ASSOCIATION_LABEL[session.projectAssociation];
+  const codex = providerKey === 'codex';
+  const openFallback: OpenAvailability = {
+    available: false,
+    code: null,
+    message: codexOpenReadinessMessage ?? '正在检查 Codex 打开条件…',
+  };
+  const sessionOpen = codexOpenReadiness?.session ?? openFallback;
+  const directoryOpen = codexOpenReadiness?.directory ?? openFallback;
+  const projectHref = projectDetailPath(session);
   return (
     <article className="agents-session-row" role="listitem">
       <div className="agents-session-ident">
         {session.title && <span className="agents-session-title">{session.title}</span>}
-        <span className={`agents-session-id${session.title ? ' is-secondary' : ''}`}>
+        {!session.title && <span className="agents-session-title-empty">未提供显式标题</span>}
+        <span className="agents-session-id is-secondary" title="Session ID">
           {session.externalSessionId}
         </span>
-        {!session.title && <span className="agents-session-title-empty">未提供显式标题</span>}
+        {codex && (
+          <div className="agents-open-actions">
+            <button
+              type="button"
+              className="agents-open-button"
+              aria-label="在 Codex 中打开会话"
+              disabled={openBusy !== null || !sessionOpen.available}
+              title={sessionOpen.available ? undefined : sessionOpen.message ?? undefined}
+              onClick={() => onOpenSession(session.id)}
+            >
+              <ExternalLink size={12} strokeWidth={1.8} aria-hidden="true" />
+              {openBusy === 'session' ? '正在打开会话…' : '在 Codex 中打开会话'}
+            </button>
+            {!sessionOpen.available && (
+              <span className="agents-open-reason">{sessionOpen.message ?? '当前无法打开这个会话。'}</span>
+            )}
+            {openErrors.session && (
+              <span className="agents-open-error" role="alert">
+                {openErrors.session}
+              </span>
+            )}
+          </div>
+        )}
       </div>
       <div className="agents-dir-cell">
         <Folder size={13} strokeWidth={1.8} aria-hidden="true" />
@@ -97,6 +170,42 @@ function SessionRow({
         ) : (
           <span className="agents-missing-value">未提供</span>
         )}
+        <div className="agents-dir-with-actions">
+          {projectHref && (
+            <Link
+              className="agents-project-detail-link"
+              to={projectHref}
+              aria-label={`查看 Project 详情：${session.project?.name ?? ''}`}
+            >
+              Project 详情
+            </Link>
+          )}
+          {codex && (
+            <div className="agents-open-actions">
+              <button
+                type="button"
+                className="agents-open-button"
+                aria-label="用 Codex 打开目录"
+                disabled={openBusy !== null || !directoryOpen.available}
+                title={directoryOpen.available ? undefined : directoryOpen.message ?? undefined}
+                onClick={() => onOpenDirectory(session.id)}
+              >
+                <AppWindow size={12} strokeWidth={1.8} aria-hidden="true" />
+                {openBusy === 'directory' ? '正在打开目录…' : '用 Codex 打开目录'}
+              </button>
+              {!directoryOpen.available && (
+                <span className="agents-open-reason">
+                  {directoryOpen.message ?? '当前无法用 Codex 打开目录。'}
+                </span>
+              )}
+              {openErrors.directory && (
+                <span className="agents-open-error" role="alert">
+                  {openErrors.directory}
+                </span>
+              )}
+            </div>
+          )}
+        </div>
       </div>
       <div
         className="agents-project-cell"
@@ -222,9 +331,16 @@ function ProviderBlock({
   projects,
   busySessionId,
   sessionErrors,
+  codexOpenReadiness,
+  codexOpenReadinessMessage,
+  openBusyKey,
+  openErrors,
   onToggle,
   onRefresh,
   onAssign,
+  onOpenApp,
+  onOpenSession,
+  onOpenDirectory,
 }: {
   provider: AgentProvider;
   busy: boolean;
@@ -232,9 +348,16 @@ function ProviderBlock({
   projects: Project[];
   busySessionId: string | null;
   sessionErrors: Record<string, string>;
+  codexOpenReadiness: CodexOpenReadiness | null;
+  codexOpenReadinessMessage: string | null;
+  openBusyKey: string | null;
+  openErrors: Record<string, string>;
   onToggle: (source: Source, enabled: boolean) => void;
   onRefresh: (source: Source) => void;
   onAssign: (sessionId: string, projectId: string | null) => void;
+  onOpenApp: (providerId: string) => void;
+  onOpenSession: (sessionId: string) => void;
+  onOpenDirectory: (sessionId: string) => void;
 }) {
   const { source, sessions } = provider;
   const healthReady = source.health.status === 'AVAILABLE';
@@ -242,6 +365,14 @@ function ProviderBlock({
   const latestSync = source.latestSync;
   const unavailable = source.enabled && !healthReady;
   const emptyAfterSuccess = source.enabled && healthReady && sessions.length === 0;
+  const codex = provider.providerKey === 'codex';
+  const appAvailability: OpenAvailability = codexOpenReadiness?.app ?? {
+    available: false,
+    code: null,
+    message: codexOpenReadinessMessage ?? '正在检查 Codex 打开条件…',
+  };
+  const appBusy = openBusyKey === `app:${provider.id}`;
+  const appError = openErrors[`app:${provider.id}`];
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => new Set());
 
   function toggleGroup(key: string) {
@@ -302,12 +433,43 @@ function ProviderBlock({
               />
               {busy ? '正在刷新…' : '刷新来源'}
             </Button>
+            {codex && (
+              <Button
+                variant="ghost"
+                className="agents-open-app-button"
+                aria-label="打开 Codex 应用"
+                disabled={busy || openBusyKey !== null || !appAvailability.available}
+                title={
+                  busy
+                    ? '来源操作进行中…'
+                    : appAvailability.available
+                      ? undefined
+                      : appAvailability.message ?? undefined
+                }
+                onClick={() => onOpenApp(provider.id)}
+              >
+                <AppWindow size={14} strokeWidth={1.8} aria-hidden="true" />
+                {appBusy ? '正在打开…' : '打开 Codex 应用'}
+              </Button>
+            )}
+            {codex && (
+              <span className="agents-open-reason agents-open-reason-provider">
+                {appAvailability.available
+                  ? '仅在点击时启动 Codex；不会发送提示词'
+                  : appAvailability.message ?? '当前无法打开 Codex 应用。'}
+              </span>
+            )}
           </div>
         </header>
 
         {actionError && (
           <p className="agents-action-error" role="alert">
             {actionError}
+          </p>
+        )}
+        {appError && (
+          <p className="agents-action-error" role="alert">
+            {appError}
           </p>
         )}
 
@@ -476,6 +638,24 @@ function ProviderBlock({
                           busy={busySessionId === session.id}
                           error={sessionErrors[session.id]}
                           onAssign={onAssign}
+                          providerKey={provider.providerKey}
+                          codexOpenReadiness={
+                            codex ? codexOpenReadiness?.sessions[session.id] : undefined
+                          }
+                          codexOpenReadinessMessage={codexOpenReadinessMessage}
+                          openBusy={
+                            openBusyKey === `session:${session.id}`
+                              ? 'session'
+                              : openBusyKey === `directory:${session.id}`
+                                ? 'directory'
+                                : null
+                          }
+                          openErrors={{
+                            session: openErrors[`session:${session.id}`],
+                            directory: openErrors[`directory:${session.id}`],
+                          }}
+                          onOpenSession={onOpenSession}
+                          onOpenDirectory={onOpenDirectory}
                         />
                       ))}
                     </div>
@@ -504,18 +684,50 @@ export default function AgentsPage({ api = tauriApi }: { api?: DesktopApi }) {
   const [busySessionId, setBusySessionId] = useState<string | null>(null);
   const [actionErrors, setActionErrors] = useState<Record<string, string>>({});
   const [sessionErrors, setSessionErrors] = useState<Record<string, string>>({});
+  const [codexOpenReadiness, setCodexOpenReadiness] = useState<CodexOpenReadiness | null>(null);
+  const [codexOpenReadinessMessage, setCodexOpenReadinessMessage] = useState<string | null>(null);
+  const [openBusyKey, setOpenBusyKey] = useState<string | null>(null);
+  const [openErrors, setOpenErrors] = useState<Record<string, string>>({});
   const [lastLoadedAt, setLastLoadedAt] = useState<number | null>(null);
   const requestRef = useRef(0);
+
+  async function readCodexReadiness(): Promise<
+    { ok: true; value: CodexOpenReadiness } | { ok: false; error: string }
+  > {
+    try {
+      return { ok: true, value: await api.getCodexOpenReadiness() };
+    } catch (error) {
+      return { ok: false, error: errorMessage(error) };
+    }
+  }
+
+  function applyCodexReadiness(
+    readiness: { ok: true; value: CodexOpenReadiness } | { ok: false; error: string },
+  ) {
+    if (readiness.ok) {
+      setCodexOpenReadiness(readiness.value);
+      setCodexOpenReadinessMessage(null);
+    } else {
+      setCodexOpenReadiness(null);
+      setCodexOpenReadinessMessage(`无法检查 Codex 打开条件：${readiness.error}`);
+    }
+  }
 
   async function loadAgents() {
     const requestId = ++requestRef.current;
     setLoading(true);
     setLoadError(null);
     try {
-      const [next, nextProjects] = await Promise.all([api.listAgents(), api.listProjects()]);
+      const [next, nextProjects, readiness] = await Promise.all([
+        api.listAgents(),
+        api.listProjects(),
+        readCodexReadiness(),
+      ]);
       if (requestId !== requestRef.current) return;
       setProviders(next);
       setProjects(nextProjects);
+      applyCodexReadiness(readiness);
+      setOpenErrors({});
       setLastLoadedAt(Date.now());
     } catch (error) {
       if (requestId !== requestRef.current) return;
@@ -567,22 +779,26 @@ export default function AgentsPage({ api = tauriApi }: { api?: DesktopApi }) {
     });
     try {
       await api.refreshSource(source.id);
-      const [next, nextProjects] = await Promise.all([
+      const [next, nextProjects, readiness] = await Promise.all([
         api.listAgents(),
         api.listProjects(),
+        readCodexReadiness(),
       ]);
       setProviders(next);
       setProjects(nextProjects);
+      applyCodexReadiness(readiness);
       setLastLoadedAt(Date.now());
     } catch (error) {
       setActionErrors((current) => ({ ...current, [source.id]: errorMessage(error) }));
       try {
-        const [next, nextProjects] = await Promise.all([
+        const [next, nextProjects, readiness] = await Promise.all([
           api.listAgents(),
           api.listProjects(),
+          readCodexReadiness(),
         ]);
         setProviders(next);
         setProjects(nextProjects);
+        applyCodexReadiness(readiness);
       } catch {
         // The original refresh error is the actionable message; keep the last real view if
         // the follow-up read also fails.
@@ -612,6 +828,37 @@ export default function AgentsPage({ api = tauriApi }: { api?: DesktopApi }) {
     }
   }
 
+  async function runOpenAction(key: string, action: () => Promise<void>) {
+    setOpenBusyKey(key);
+    setOpenErrors((current) => {
+      if (!(key in current)) return current;
+      const next = { ...current };
+      delete next[key];
+      return next;
+    });
+    try {
+      await action();
+    } catch (error) {
+      setOpenErrors((current) => ({ ...current, [key]: errorMessage(error) }));
+    } finally {
+      setOpenBusyKey((current) => (current === key ? null : current));
+    }
+  }
+
+  function openCodexApp(providerId: string) {
+    void runOpenAction(`app:${providerId}`, () => api.openCodexApp());
+  }
+
+  function openCodexSession(sessionId: string) {
+    void runOpenAction(`session:${sessionId}`, () => api.openCodexSession(sessionId));
+  }
+
+  function openCodexSessionDirectory(sessionId: string) {
+    void runOpenAction(`directory:${sessionId}`, () =>
+      api.openCodexSessionDirectory(sessionId),
+    );
+  }
+
   const latestSuccess = providers
     ?.map((provider) => provider.source.lastSuccessAt)
     .filter((value): value is number => value !== null)
@@ -619,7 +866,10 @@ export default function AgentsPage({ api = tauriApi }: { api?: DesktopApi }) {
   const activeProjects = projects.filter((project) => project.status === 'active');
 
   return (
-    <main className="agents-page" aria-busy={loading || busySourceId !== null}>
+    <main
+      className="agents-page"
+      aria-busy={loading || busySourceId !== null || openBusyKey !== null}
+    >
       <header className="agents-head">
         <div>
           <h1>Agents</h1>
@@ -667,9 +917,16 @@ export default function AgentsPage({ api = tauriApi }: { api?: DesktopApi }) {
           projects={activeProjects}
           busySessionId={busySessionId}
           sessionErrors={sessionErrors}
+          codexOpenReadiness={codexOpenReadiness}
+          codexOpenReadinessMessage={codexOpenReadinessMessage}
+          openBusyKey={openBusyKey}
+          openErrors={openErrors}
           onToggle={(source, enabled) => { void toggleSource(source, enabled); }}
           onRefresh={(source) => { void refreshSource(source); }}
           onAssign={(sessionId, projectId) => { void assignProject(sessionId, projectId); }}
+          onOpenApp={openCodexApp}
+          onOpenSession={openCodexSession}
+          onOpenDirectory={openCodexSessionDirectory}
         />
       ))}
 
