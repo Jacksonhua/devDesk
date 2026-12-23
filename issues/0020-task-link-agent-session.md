@@ -4,9 +4,10 @@ title: TaskLink 到 AgentSession
 milestone: M2
 type: AFK
 label: ready-for-agent
-status: in_progress
+status: done
 blocked_by: [6, 8, 17]
 started_at: 2026-12-23T17:08:21.730Z
+completed_at: 2026-12-23T17:26:02.121Z
 ---
 
 # 0020 — TaskLink 到 AgentSession
