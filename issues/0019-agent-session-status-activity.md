@@ -4,8 +4,9 @@ title: AgentSession 状态与 Activity 证据
 milestone: M2
 type: AFK
 label: ready-for-agent
-status: open
+status: in_progress
 blocked_by: [9, 17]
+started_at: 2026-12-23T16:43:20.257Z
 ---
 
 # 0019 — AgentSession 状态与 Activity 证据
