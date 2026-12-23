@@ -1546,9 +1546,10 @@ async fn schema_contains_no_out_of_scope_future_entities() {
             "source_sync_coverage",
             "source_sync_records",
             "sources",
+            "task_links",
             "tasks"
         ],
-        "0006 adds Task and ActivityEvent tables, 0026 adds github_repos, 0028 adds the PR tables, 0029 adds the Issue tables; TaskLink, Review and notification tables remain absent"
+        "0006 adds Task and ActivityEvent tables, 0026 adds github_repos, 0028 adds the PR tables, 0029 adds the Issue tables, 0020 adds TaskLink; Review and notification tables remain absent"
     );
     // Foreign keys stay enabled with the existing RESTRICT boundary: the schema has no
     // Project hard-delete cascade. (project_path_git_snapshots keeps its 0002 per-path
