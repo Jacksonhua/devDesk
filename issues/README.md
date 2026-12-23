@@ -1,6 +1,6 @@
 # DevDesk V1 本地工单
 
-本文件由任务看板从 issues/*.md 生成。共 5 个里程碑、58 个任务；已完成 48／进行中 1／待开始 9。初始 V1 范围为 35 项，0036 是本地任务看板工作流。状态由 pnpm board／pnpm board:build 维护，不要手工改这张表。
+本文件由任务看板从 issues/*.md 生成。共 5 个里程碑、58 个任务；已完成 49／进行中 0／待开始 9。初始 V1 范围为 35 项，0036 是本地任务看板工作流。状态由 pnpm board／pnpm board:build 维护，不要手工改这张表。
 
 范围以 [V1 基线决定](../README.md) 为准，术语以 [GLOSSARY](../GLOSSARY.md) 为准，阶段目标以 [开发计划](../DevDesk_Documentation/development/DEVELOPMENT_PLAN.md) 为准。
 
@@ -44,7 +44,7 @@
 | 0016 | [Git 分支与工作区变化接入 Activity](0016-git-branch-worktree-activity.md) | M1 | AFK | done | 0010, 0015 |
 | 0017 | [Codex Adapter 完整纵向切片](0017-codex-agent-metadata-slice.md) | M2 | AFK | done | 0003, 0011 |
 | 0018 | [AgentSession 项目关联与歧义确认](0018-agent-session-project-association.md) | M2 | AFK | done | 0004, 0017 |
-| 0019 | [AgentSession 状态与 Activity 证据](0019-agent-session-status-activity.md) | M2 | AFK | in_progress | 0009, 0017 |
+| 0019 | [AgentSession 状态与 Activity 证据](0019-agent-session-status-activity.md) | M2 | AFK | done | 0009, 0017 |
 | 0020 | [TaskLink 到 AgentSession](0020-task-link-agent-session.md) | M2 | AFK | open | 0006, 0008, 0017 |
 | 0021 | [OpenCode Adapter](0021-opencode-adapter.md) | M2 | AFK | open | 0017, 0018, 0019 |
 | 0022 | [Claude Code Adapter](0022-claude-code-adapter.md) | M2 | AFK | open | 0021 |
