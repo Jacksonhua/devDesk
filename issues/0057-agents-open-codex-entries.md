@@ -4,8 +4,9 @@ title: "Agents 外部打开入口：会话、工作目录与项目"
 milestone: M2
 type: AFK
 label: ready-for-agent
-status: open
+status: in_progress
 blocked_by: [17, 18]
+started_at: 2026-12-23T18:06:23.677Z
 ---
 
 # 0057 — Agents 外部打开入口：会话、工作目录与项目
