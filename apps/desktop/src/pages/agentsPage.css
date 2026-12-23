@@ -51,7 +51,9 @@
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 20px;
+  row-gap: 10px;
   padding: 18px 20px 15px;
 }
 .agents-provider-identity {
