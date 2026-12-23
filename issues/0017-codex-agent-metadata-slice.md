@@ -22,7 +22,7 @@ started_at: 2026-12-23T13:19:17.721Z
 - [x] 显式 Session ID、标题、工作目录、可可靠映射的时间被保存；缺失字段保持空，不编造状态、起止时间或 Project 关联。Provider 的 UNKNOWN 不是失败。
 - [x] 重复扫描按 provider＋外部 Session ID 幂等，不产生重复 Session；未变化只推进确认信息，成功提交的同步结果／覆盖可追溯。
 - [x] Agents 页面按 Provider 列出真实已同步 Session 与来源，显示最近成功确认、Source Health、同步结果和鲜度且不互相覆盖；无数据与不可用分别表达。
-- [ ] Codex 的 Source 有唯一运行实例并由 Source 持有 enabled 与健康；代码不针对页面堆特例，核心可与后续 Adapter 复用。
+- [x] Codex 的 Source 有唯一运行实例并由 Source 持有 enabled 与健康；代码不针对页面堆特例，核心可与后续 Adapter 复用。
 - [ ] 脱敏 fixture 与解析／去重／不支持版本测试包含正文和工具输出探针：确认它们没有进入数据库、日志或 UI；不提交真实 Token、个人数据或完整对话。
 - [ ] 首次采集只建立基线，不生成历史活动；本工单不实现 Project 关联确认 UI（0018）或状态变化事件（0019）。
 
