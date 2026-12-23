@@ -70,7 +70,12 @@
 - `pnpm --dir apps/desktop exec tsc --noEmit`：通过。
 - 前端全量 `vitest run --maxWorkers=2 --testTimeout=20000`：**32 文件 / 464 项通过**。
 - `pnpm --dir apps/desktop build`：通过（既有 >500kB chunk 提示）。
-- 无 Rust 源码修改：未新增命令/migration；沿用 0053 的 Rust 能力。最终在 main 再跑一次 Rust 相关检查。
+- 无 Rust 源码修改：未新增命令/migration；沿用 0053 的 Rust 能力。
+- Rust 全量（main 合并后）：初次复用 `%TEMP%\devdesk-targets\0056-test`（profile `test`）时
+  `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml` 因既有 `libsqlite3-sys`
+  bindgen 缺失失败（20:17:59，`debug\build\libsqlite3-sys\f8011f626ea2d1bb\out\bindgen.rs`）。
+  未清理或复用坏缓存，改用全新独立 `CARGO_TARGET_DIR=%TEMP%\devdesk-targets\0056-rust-final`
+  与 `CARGO_PROFILE_TEST_DEBUG=0` 重跑，**22 个测试 binary／298 项通过**（405.6s，20:25:02）。
 - 测试覆盖：未确认 remote 确认流程、无 GitHub remote 不显示、账号登录、权限缺失、限流/网络失败、焦点重查（focus+visibility 合并为一次）、自动加入→读取→单候选免确认、读取中只显示「正在读取…」、读取失败重试、多候选不预选、无候选重新检查、已关联在断开/权限失效/后续读取失败时仍保留入口、多仓库汇总、关键字禁用词与单个动作。
 
 ### 真实窗口抽查（隔离 QA exe）
