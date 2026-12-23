@@ -114,6 +114,8 @@ Provider 健康与兼容状态归属其唯一 Source 实例，只取：
 ### Claude Code
 **第三验证目标。** 先确认本机数据位置、会话记录格式和项目关联字段。其记录可能把正文与元数据交织，需严格限制读取和立即丢弃正文；只提取会话元数据，只有来源显式状态才映射到标准状态，否则为 UNKNOWN。
 
+**0022 实现（已固定到 Claude Code 2.1.185）：** 读取 `~/.claude/projects/**/*.jsonl`，仅顶层白名单 `type/sessionId/cwd/version/timestamp/aiTitle`；message/tool/attachment/lastPrompt/error 文本瞬时读出后丢弃，不入库/日志/UI。`sessionId` 为外部身份，不取文件名；`ai-title.aiTitle` 是唯一标题来源，缺失为空；`cwd` → working_directory 并用显式 cwd 路径键/basename 做来源分组标签；最早时间戳 → started_at，最新 → last_activity_at，无可靠结束时间。已验证记录不含会话级显式状态，因此一律 UNKNOWN（`stop_reason`、`turn_duration`、`isApiErrorMessage` 均非会话状态）；缺失版本或未验证版本跳过并报告 PARTIAL。损坏/截断行跳过但保留有效记录、8 MiB 行上限、权限/不可读走 Source 独立失败。详见 [Claude Code Adapter（0022）](../../docs/design/claude-code-adapter-0022.md)。
+
 ### DSH
 DSH 在本产品语境中指 DeepSeek Harness。**待确认项：** 已验证的版本范围、数据存储位置、数据格式、只读读取方式和脱敏样本。确认前只保留候选 Adapter 插槽，DSH 不进入 V1 验收，界面不得显示为已支持或可用。
 

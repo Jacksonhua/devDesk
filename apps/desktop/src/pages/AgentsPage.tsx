@@ -678,7 +678,8 @@ export default function AgentsPage({ api = tauriApi }: { api?: DesktopApi }) {
           <Info size={13} strokeWidth={1.8} aria-hidden="true" />
           <span>
             状态只按已验证来源的显式生命周期映射；Codex 的 task_started／task_complete／turn_aborted 与
-            OpenCode 的 time_busy／time_idle + idle_outcome 各有固定映射与脱敏测试。无证据保持{' '}
+            OpenCode 的 time_busy／time_idle + idle_outcome 各有固定映射与脱敏测试；Claude
+            Code 当前没有可验证的会话级状态，保持{' '}
             <span className="agents-mono">UNKNOWN</span>（不是失败）；来源新鲜度单独显示，不会从静默、时长或正文推断。
           </span>
         </p>

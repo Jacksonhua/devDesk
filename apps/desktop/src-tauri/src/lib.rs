@@ -4,6 +4,7 @@ pub mod agent_projects;
 pub mod agent_repository;
 pub mod agents;
 pub mod application;
+pub mod claude_code;
 pub mod commands;
 pub mod credential_store;
 pub mod database;
