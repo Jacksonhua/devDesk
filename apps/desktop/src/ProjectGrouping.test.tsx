@@ -126,6 +126,7 @@ function makeApi(overrides: Partial<DesktopApi> = {}): DesktopApi {
   });
   return {
     listProjects: vi.fn().mockResolvedValue([]),
+    listAgents: vi.fn().mockResolvedValue([]),
     openProjectPathInExplorer: vi.fn().mockResolvedValue(undefined),
     setProjectArchived: vi.fn(),
     mergeProjects: vi.fn(),
