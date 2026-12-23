@@ -5,6 +5,7 @@ pub mod commands;
 pub mod credential_store;
 pub mod database;
 pub mod domain;
+pub mod explorer;
 pub mod git;
 pub mod git_change;
 mod git_change_repository;
@@ -169,6 +170,7 @@ pub fn run() {
             commands::add_non_git_project_root,
             commands::share_project_path,
             commands::remove_project_path,
+            commands::open_project_path_in_explorer,
             commands::list_sources,
             commands::set_source_enabled,
             commands::refresh_source,

@@ -29,6 +29,7 @@ function makeApi(): DesktopApi {
     confirmProjectCandidate: vi.fn(),
     getProject: vi.fn(),
     refreshProject: vi.fn(),
+    openProjectPathInExplorer: vi.fn(),
     setProjectArchived: vi.fn(),
     mergeProjects: vi.fn(),
     splitProject: vi.fn(),

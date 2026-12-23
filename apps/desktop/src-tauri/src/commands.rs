@@ -5,6 +5,7 @@ use crate::domain::{
     ActivityEvent, HealthReport, PersistenceCheck, Project, ProjectError, RemoteLocatorKind,
     ScanResult, Task, TaskError, TaskLifecycleResult, TaskStatus,
 };
+use crate::explorer;
 use crate::github_auth::{
     cancel_device_flow, GitHubAuthService, GitHubConnectionView, GitHubDeviceFlowPoll,
     GitHubDeviceFlowView, HttpGitHubTransport,
@@ -166,6 +167,16 @@ pub async fn refresh_project(
         application::unix_time_ms().saturating_sub(started_at),
     );
     outcome
+}
+
+#[tauri::command]
+pub async fn open_project_path_in_explorer(
+    project_id: String,
+    path_id: String,
+    state: tauri::State<'_, AppState>,
+) -> Result<(), ProjectError> {
+    let database = state.database().map_err(|_| database_unavailable())?;
+    explorer::open_project_path_in_explorer(&database, &project_id, &path_id).await
 }
 
 #[tauri::command]

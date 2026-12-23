@@ -74,6 +74,7 @@ export default function ProjectDetailPage({ api = tauriApi }: ProjectDetailPageP
   });
   const [activityState, setActivityState] = useState<ProjectActivityState>({ kind: 'loading' });
   const requestRef = useRef(0);
+  const refreshAttemptRef = useRef(0);
   const activeRouteProjectIdRef = useRef(projectId);
   activeRouteProjectIdRef.current = projectId;
   const displayedProjectIdRef = useRef<string | null>(null);
@@ -92,29 +93,43 @@ export default function ProjectDetailPage({ api = tauriApi }: ProjectDetailPageP
 
   async function loadProject() {
     const request = ++requestRef.current;
+    // Entering (or switching) a Project starts one automatic local observation. Any older
+    // observation attempt must not update this newer page.
+    refreshAttemptRef.current += 1;
     setLoading(true);
+    setRefreshing(false);
+    setRefreshError(null);
     setLoadError(null);
     setAliasProjects([]);
     setGithubMatchesState({ kind: 'loading' });
     setActivityState({ kind: 'loading' });
     try {
       const loaded = await api.getProject(projectId);
-      if (request === requestRef.current) {
-        setProject(loaded);
-        setRefreshError(null);
-        setNotice(null);
-        setArchiveOpen(false);
-        setRemovingPath(null);
-        setAddOpen(false);
-        setShareOpen(false);
-        setMergeOpen(false);
-        setSplitOpen(false);
+      if (request !== requestRef.current) return;
+      let observed = loaded;
+      let observationError: string | null = null;
+      try {
+        // Same local-only read as the manual "刷新观察" action: re-observes this Project's
+        // local Git paths. It does not sync GitHub data or re-run repository matching.
+        observed = await api.refreshProject(projectId);
+      } catch (error) {
+        if (request !== requestRef.current) return;
+        observationError = errorMessage(error);
       }
+      if (request !== requestRef.current) return;
+      setProject(observed);
+      setRefreshError(observationError);
+      setNotice(null);
+      setArchiveOpen(false);
+      setRemovingPath(null);
+      setAddOpen(false);
+      setShareOpen(false);
+      setMergeOpen(false);
+      setSplitOpen(false);
     } catch (error) {
-      if (request === requestRef.current) {
-        setProject(null);
-        setLoadError(errorMessage(error));
-      }
+      if (request !== requestRef.current) return;
+      setProject(null);
+      setLoadError(errorMessage(error));
     } finally {
       if (request === requestRef.current) setLoading(false);
     }
@@ -192,19 +207,25 @@ export default function ProjectDetailPage({ api = tauriApi }: ProjectDetailPageP
   }
 
   async function refresh() {
-    if (refreshing) return;
+    if (refreshing || loading) return;
+    const request = requestRef.current;
+    const attempt = ++refreshAttemptRef.current;
     setRefreshing(true);
     setRefreshError(null);
     setNotice(null);
     try {
       const updated = await api.refreshProject(projectId);
+      if (request !== requestRef.current || attempt !== refreshAttemptRef.current) return;
       setProject(updated);
       setNotice('已刷新 Git 观察。');
     } catch (error) {
+      if (request !== requestRef.current || attempt !== refreshAttemptRef.current) return;
       // Keep the previously loaded confirmed details visible and report the failed refresh.
       setRefreshError(errorMessage(error));
     } finally {
-      setRefreshing(false);
+      if (request === requestRef.current && attempt === refreshAttemptRef.current) {
+        setRefreshing(false);
+      }
     }
   }
 
@@ -329,7 +350,7 @@ export default function ProjectDetailPage({ api = tauriApi }: ProjectDetailPageP
         <StatePanel
           kind="loading"
           title="正在读取 Project…"
-          description="从本地数据库读取已确认的 Project 与最近一次 Git 观察。"
+          description="正在读取 Project，并自动刷新本地 Git 观察与路径状态。"
         />
       </div>
     );
@@ -504,7 +525,24 @@ export default function ProjectDetailPage({ api = tauriApi }: ProjectDetailPageP
       ) : null}
 
       {notice && <p className="form-message is-saved pd-flash" role="status">{notice}</p>}
-      {refreshError && <p className="form-message is-error pd-flash" role="alert">{refreshError}</p>}
+      {refreshing && (
+        <p className="pd-refresh-progress" role="status">
+          正在刷新本地观察… 页面当前显示的是上次成功观察。
+        </p>
+      )}
+      {refreshError && (
+        <div className="form-message is-error pd-flash pd-refresh-error" role="alert">
+          <span>{refreshError}</span>
+          <button
+            type="button"
+            className="pd-refresh-retry"
+            aria-label="重试刷新观察"
+            onClick={() => { void refresh(); }}
+          >
+            重试
+          </button>
+        </div>
+      )}
 
       <ProjectDetailOverview
         project={project}
@@ -513,6 +551,7 @@ export default function ProjectDetailPage({ api = tauriApi }: ProjectDetailPageP
       />
 
       <ProjectWorkspaces
+        api={api}
         project={project}
         onAdd={() => setAddOpen(true)}
         onShare={() => setShareOpen(true)}

@@ -181,7 +181,23 @@ function makeActivity(
 }
 
 function makeApi(overrides: Partial<DesktopApi> = {}): DesktopApi {
-  return {
+  const providedGetProject = overrides.getProject ?? vi.fn();
+  const loadedProjects = new Map<string, Project>();
+  // Project detail automatically re-observes on entry. Unless a test overrides the
+  // observation result, the default returns the just-loaded Project without re-reading it.
+  const getProject = vi.fn(async (projectId: string) => {
+    const project = await providedGetProject(projectId);
+    if (project) loadedProjects.set(projectId, project);
+    return project;
+  });
+  const refreshProject = overrides.refreshProject ?? vi.fn(async (projectId: string) => {
+    const project = loadedProjects.get(projectId);
+    if (!project) {
+      throw { code: 'project-not-found', message: '找不到这个已确认的 Project。' };
+    }
+    return project;
+  });
+  const api: DesktopApi = {
     getStartupStatus: vi.fn().mockResolvedValue({ state: 'ready' }),
     retryStartup: vi.fn(),
     getHealth: vi.fn(),
@@ -191,8 +207,7 @@ function makeApi(overrides: Partial<DesktopApi> = {}): DesktopApi {
     pickProjectDirectory: vi.fn().mockResolvedValue(null),
     scanProjectDirectory: vi.fn(),
     confirmProjectCandidate: vi.fn(),
-    getProject: vi.fn(),
-    refreshProject: vi.fn(),
+    openProjectPathInExplorer: vi.fn().mockResolvedValue(undefined),
     setProjectArchived: vi.fn(),
     mergeProjects: vi.fn(),
     splitProject: vi.fn(),
@@ -237,7 +252,10 @@ function makeApi(overrides: Partial<DesktopApi> = {}): DesktopApi {
     restoreTask: vi.fn(),
     listActivityEvents: vi.fn().mockResolvedValue([]),
     ...overrides,
+    getProject,
+    refreshProject,
   };
+  return api;
 }
 
 function renderAt(path: string, api: DesktopApi) {
@@ -908,7 +926,9 @@ describe('Project detail', () => {
     ).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Projects' }).getAttribute('aria-current')).toBe('page');
     expect(api.listProjects).not.toHaveBeenCalled();
-    expect(api.refreshProject).not.toHaveBeenCalled();
+    // Entering the detail page automatically re-observes the local Project once.
+    expect(api.refreshProject).toHaveBeenCalledWith('project-demo');
+    expect(api.refreshProject).toHaveBeenCalledTimes(1);
     expect(api.getHealth).not.toHaveBeenCalled();
   });
 
@@ -1034,6 +1054,7 @@ describe('Project detail', () => {
     });
     const refreshProject = vi
       .fn()
+      .mockResolvedValueOnce(initial)
       .mockReturnValueOnce(pending.promise)
       .mockRejectedValueOnce({ code: 'git-timeout', message: 'Git 读取超时，本次没有更新观察。' });
     const api = makeApi({
@@ -1042,16 +1063,23 @@ describe('Project detail', () => {
     });
     renderAt('/projects/project-demo', api);
     expect(await screen.findByRole('heading', { level: 1, name: 'demo' })).toBeTruthy();
+    // The entry observation already ran once and did not claim a manual refresh happened.
+    expect(refreshProject).toHaveBeenCalledWith('project-demo');
+    expect(refreshProject).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText('已刷新 Git 观察。')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: '刷新观察' }));
     expect(refreshProject).toHaveBeenCalledWith('project-demo');
+    expect(refreshProject).toHaveBeenCalledTimes(2);
     const refreshing = screen.getByRole('button', { name: '正在刷新…' });
     expect((refreshing as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText(/页面当前显示的是上次成功观察/)).toBeTruthy();
 
     await act(async () => {
       pending.resolve(updated);
     });
     expect(await screen.findByText('已刷新 Git 观察。')).toBeTruthy();
+    expect(screen.queryByText(/页面当前显示的是上次成功观察/)).toBeNull();
     expect(screen.getAllByText('feature/new').length).toBeGreaterThan(0);
     expect(screen.getAllByText('new work').length).toBeGreaterThan(0);
     expect(screen.getByTestId('observed-at').getAttribute('datetime')).toBe(
@@ -1068,7 +1096,266 @@ describe('Project detail', () => {
       new Date(T0 + 6_000).toISOString(),
     );
     expect(screen.getByRole('button', { name: '刷新观察' })).toBeTruthy();
+    expect(refreshProject).toHaveBeenCalledTimes(3);
+  });
+
+  it('automatically observes once on entry and reveals only the fresh snapshot after success', async () => {
+    const stale = makeProject('demo');
+    const fresh = makeProject('demo', {
+      updatedAt: T0 + 6_000,
+      paths: [
+        makePath('demo', {
+          lastScannedAt: T0 + 6_000,
+          lastVerifiedAt: T0 + 6_000,
+          snapshot: snapshot({
+            head: { kind: 'branch', name: 'feature/auto', unborn: false, oid: DETACHED_HASH },
+            recentCommit: {
+              hash: DETACHED_HASH,
+              subject: 'entry observation',
+              committedAt: T0 + 5_000,
+            },
+            observedAt: T0 + 6_000,
+          }),
+        }),
+      ],
+    });
+    const pending = deferred<Project>();
+    const refreshProject = vi.fn().mockReturnValueOnce(pending.promise);
+    const api = makeApi({ getProject: vi.fn().mockResolvedValue(stale), refreshProject });
+    renderAt('/projects/project-demo', api);
+
+    expect(screen.getByText('正在读取 Project…')).toBeTruthy();
+    await waitFor(() => expect(refreshProject).toHaveBeenCalledWith('project-demo'));
+    expect(refreshProject).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(/自动刷新本地 Git 观察/)).toBeTruthy();
+    // The old persisted snapshot is not presented as current while the entry observation is
+    // still running: the loading panel stays until the fresh result is ready.
+    expect(screen.queryByRole('heading', { level: 1, name: 'demo' })).toBeNull();
+    expect(screen.queryByText('initial commit')).toBeNull();
+
+    await act(async () => {
+      pending.resolve(fresh);
+    });
+    expect(await screen.findByRole('heading', { level: 1, name: 'demo' })).toBeTruthy();
+    expect(screen.getAllByText('feature/auto').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('entry observation').length).toBeGreaterThan(0);
+    expect(screen.getByTestId('observed-at').getAttribute('datetime')).toBe(
+      new Date(T0 + 6_000).toISOString(),
+    );
+    expect(screen.queryByText('已刷新 Git 观察。')).toBeNull();
+    expect(refreshProject).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the last good snapshot with an explicit retry when the entry observation fails', async () => {
+    const initial = makeProject('demo');
+    const recovered = makeProject('demo', {
+      updatedAt: T0 + 8_000,
+      paths: [
+        makePath('demo', {
+          lastScannedAt: T0 + 8_000,
+          lastVerifiedAt: T0 + 8_000,
+          snapshot: snapshot({
+            head: { kind: 'branch', name: 'feature/recovered', unborn: false, oid: DETACHED_HASH },
+            recentCommit: {
+              hash: DETACHED_HASH,
+              subject: 'recovered observation',
+              committedAt: T0 + 7_000,
+            },
+            observedAt: T0 + 8_000,
+          }),
+        }),
+      ],
+    });
+    const refreshProject = vi
+      .fn()
+      .mockRejectedValueOnce({ code: 'git-timeout', message: 'Git 读取超时，本次没有更新观察。' })
+      .mockResolvedValueOnce(recovered);
+    const api = makeApi({
+      getProject: vi.fn().mockResolvedValue(initial),
+      refreshProject,
+    });
+    renderAt('/projects/project-demo', api);
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'demo' })).toBeTruthy();
+    expect(screen.getByText('Git 读取超时，本次没有更新观察。')).toBeTruthy();
+    expect(screen.getAllByText('initial commit').length).toBeGreaterThan(0);
+    expect(screen.getByTestId('observed-at').getAttribute('datetime')).toBe(
+      new Date(T0).toISOString(),
+    );
+    expect(refreshProject).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: '重试刷新观察' }));
     expect(refreshProject).toHaveBeenCalledTimes(2);
+    expect(await screen.findByText('已刷新 Git 观察。')).toBeTruthy();
+    expect(screen.getAllByText('feature/recovered').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('recovered observation').length).toBeGreaterThan(0);
+    expect(screen.queryByText('Git 读取超时，本次没有更新观察。')).toBeNull();
+    expect(screen.getByRole('button', { name: '刷新观察' })).toBeTruthy();
+  });
+
+  it('keeps entry and manual observation local-only', async () => {
+    const project = makeProject('demo');
+    const refreshProject = vi.fn().mockResolvedValue(project);
+    const api = makeApi({ getProject: vi.fn().mockResolvedValue(project), refreshProject });
+    renderAt('/projects/project-demo', api);
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'demo' })).toBeTruthy();
+    expect(refreshProject).toHaveBeenCalledTimes(1);
+
+    const expectNoGithubSyncOrMatchingWrites = () => {
+      expect(api.syncGithubRepos).not.toHaveBeenCalled();
+      expect(api.syncGithubPullRequests).not.toHaveBeenCalled();
+      expect(api.syncGithubIssues).not.toHaveBeenCalled();
+      expect(api.refreshSource).not.toHaveBeenCalled();
+      expect(api.linkProjectRepoGithubRepo).not.toHaveBeenCalled();
+      expect(api.unlinkProjectRepoGithubRepo).not.toHaveBeenCalled();
+      expect(api.confirmProjectRepo).not.toHaveBeenCalled();
+      expect(api.updateProjectRepo).not.toHaveBeenCalled();
+      expect(api.removeProjectRepo).not.toHaveBeenCalled();
+    };
+    expectNoGithubSyncOrMatchingWrites();
+
+    fireEvent.click(screen.getByRole('button', { name: '刷新观察' }));
+    await waitFor(() => expect(refreshProject).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText('已刷新 Git 观察。')).toBeTruthy();
+    expectNoGithubSyncOrMatchingWrites();
+  });
+
+  it('does not schedule polling while the detail page stays open', async () => {
+    const project = makeProject('demo');
+    const refreshProject = vi.fn().mockResolvedValue(project);
+    const api = makeApi({ getProject: vi.fn().mockResolvedValue(project), refreshProject });
+    renderAt('/projects/project-demo', api);
+    expect(await screen.findByRole('heading', { level: 1, name: 'demo' })).toBeTruthy();
+    expect(refreshProject).toHaveBeenCalledTimes(1);
+    // Testing Library's waitFor above uses setInterval internally, so install the spy only
+    // after the page has settled.
+    const interval = vi.spyOn(window, 'setInterval');
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      expect(refreshProject).toHaveBeenCalledTimes(1);
+      expect(interval).not.toHaveBeenCalled();
+    } finally {
+      interval.mockRestore();
+    }
+  });
+
+  it('does not start the entry observation after leaving before the snapshot loads', async () => {
+    const pending = deferred<Project>();
+    const getProject = vi.fn().mockReturnValue(pending.promise);
+    const api = makeApi({ getProject });
+    const view = render(
+      <MemoryRouter initialEntries={['/projects/project-demo']}>
+        <ApplicationRoutes api={api} />
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(getProject).toHaveBeenCalledWith('project-demo'));
+    view.unmount();
+
+    await act(async () => {
+      pending.resolve(makeProject('demo'));
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(api.refreshProject).not.toHaveBeenCalled();
+  });
+
+  it('offers Explorer on every accessible workspace and opens exactly that root without refreshing', async () => {
+    const gitPath = makePath('demo', { id: 'path-git', rootPath: 'C:\\work\\demo' });
+    const plainPath = makePath('notes', {
+      id: 'path-plain',
+      rootPath: 'C:\\work\\notes',
+      kind: 'nonGit',
+      isPrimary: false,
+      snapshot: null,
+    });
+    const project = makeProject('demo', { paths: [gitPath, plainPath] });
+    const openProjectPathInExplorer = vi.fn().mockResolvedValue(undefined);
+    const refreshProject = vi.fn().mockResolvedValue(project);
+    const api = makeApi({
+      getProject: vi.fn().mockResolvedValue(project),
+      refreshProject,
+      openProjectPathInExplorer,
+    });
+    renderAt('/projects/project-demo', api);
+    expect(await screen.findByRole('heading', { level: 1, name: 'demo' })).toBeTruthy();
+
+    const gitButton = screen.getByRole('button', {
+      name: '在资源管理器中打开 C:\\work\\demo',
+    });
+    const plainButton = screen.getByRole('button', {
+      name: '在资源管理器中打开 C:\\work\\notes',
+    });
+    expect((gitButton as HTMLButtonElement).disabled).toBe(false);
+    expect((plainButton as HTMLButtonElement).disabled).toBe(false);
+
+    fireEvent.click(gitButton);
+    await waitFor(() =>
+      expect(openProjectPathInExplorer).toHaveBeenCalledWith('project-demo', 'path-git'),
+    );
+    fireEvent.click(plainButton);
+    await waitFor(() =>
+      expect(openProjectPathInExplorer).toHaveBeenLastCalledWith('project-demo', 'path-plain'),
+    );
+    expect(openProjectPathInExplorer).toHaveBeenCalledTimes(2);
+    expect(refreshProject).toHaveBeenCalledTimes(1);
+    expect(api.setProjectArchived).not.toHaveBeenCalled();
+    expect(api.syncGithubRepos).not.toHaveBeenCalled();
+    expect(api.syncGithubPullRequests).not.toHaveBeenCalled();
+    expect(api.syncGithubIssues).not.toHaveBeenCalled();
+  });
+
+  it('disables Explorer with a reason for an unavailable workspace and never calls the backend', async () => {
+    const gonePath = makePath('gone', {
+      id: 'path-gone',
+      rootPath: 'C:\\work\\gone',
+      isPrimary: false,
+      availability: 'unavailable',
+      availabilityIssue: { code: 'path-unavailable', message: '路径不存在或当前不可访问。' },
+      snapshot: null,
+    });
+    const project = makeProject('demo', { paths: [gonePath] });
+    const openProjectPathInExplorer = vi.fn().mockResolvedValue(undefined);
+    const api = makeApi({
+      getProject: vi.fn().mockResolvedValue(project),
+      refreshProject: vi.fn().mockResolvedValue(project),
+      openProjectPathInExplorer,
+    });
+    renderAt('/projects/project-demo', api);
+    expect(await screen.findByRole('heading', { level: 1, name: 'demo' })).toBeTruthy();
+
+    const button = screen.getByRole('button', {
+      name: '在资源管理器中打开 C:\\work\\gone',
+    }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    expect(button.getAttribute('aria-describedby')).toBe('project-workspace-warning-path-gone');
+    const warning = document.getElementById('project-workspace-warning-path-gone');
+    expect(warning?.textContent).toContain('路径不存在或当前不可访问。');
+    fireEvent.click(button);
+    expect(openProjectPathInExplorer).not.toHaveBeenCalled();
+  });
+
+  it('shows the backend error when opening Explorer fails and does not open a parent folder', async () => {
+    const project = makeProject('demo');
+    const openProjectPathInExplorer = vi
+      .fn()
+      .mockRejectedValueOnce({ code: 'explorer-open-failed', message: '无法打开 Windows 资源管理器，请重试。' });
+    const api = makeApi({
+      getProject: vi.fn().mockResolvedValue(project),
+      refreshProject: vi.fn().mockResolvedValue(project),
+      openProjectPathInExplorer,
+    });
+    renderAt('/projects/project-demo', api);
+    expect(await screen.findByRole('heading', { level: 1, name: 'demo' })).toBeTruthy();
+
+    fireEvent.click(
+      screen.getByRole('button', { name: '在资源管理器中打开 C:\\work\\demo' }),
+    );
+    expect(await screen.findByText('无法打开 Windows 资源管理器，请重试。')).toBeTruthy();
+    expect(openProjectPathInExplorer).toHaveBeenCalledTimes(1);
+    expect(openProjectPathInExplorer).toHaveBeenCalledWith('project-demo', 'path-demo');
+    // A failed open reports an error and leaves the existing snapshot untouched.
+    expect(screen.getAllByText('main').length).toBeGreaterThan(0);
+    expect(screen.getByRole('button', { name: '刷新观察' })).toBeTruthy();
   });
 
   it('shows a real detail load error with retry and a way back to Projects', async () => {
