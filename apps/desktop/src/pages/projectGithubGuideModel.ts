@@ -143,7 +143,9 @@ export function unconfirmedGitHubRemoteCandidates(
 ): ProjectRepoCandidate[] {
   return project.repoCandidates.filter(
     (candidate) =>
-      !candidate.confirmed && parseGitHubRepoRef(candidate.normalizedLocator) !== null,
+      !candidate.confirmed &&
+      candidate.locatorKind === 'network' &&
+      parseGitHubRepoRef(candidate.normalizedLocator) !== null,
   );
 }
 
@@ -214,12 +216,25 @@ export function deriveProjectGitHubGuide(
   }
 
   if (data.catalog.status === 'error') {
+    const error = data.catalog.error;
+    if (isGitHubAuthInvalidIssue(error)) {
+      return {
+        ...base,
+        displayFullName: ref.fullName,
+        step: { kind: 'login' },
+      };
+    }
+    if (error.code !== null && GITHUB_ACCESS_PROBLEM_CODES.has(error.code)) {
+      return {
+        ...base,
+        displayFullName: ref.fullName,
+        step: { kind: 'needs-access' },
+      };
+    }
     return {
       ...base,
       displayFullName: ref.fullName,
-      step: isGitHubAuthInvalidIssue(data.catalog.error)
-        ? { kind: 'login' }
-        : { kind: 'check-failed', error: data.catalog.error },
+      step: { kind: 'check-failed', error },
     };
   }
 

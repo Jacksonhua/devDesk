@@ -201,6 +201,7 @@ describe('unconfirmedGitHubRemoteCandidates', () => {
         candidate(),
         candidate({ normalizedLocator: 'gitlab.com/acme/alpha' }),
         candidate({ normalizedLocator: 'local:C:\\work\\alpha' }),
+        candidate({ normalizedLocator: 'github.com/acme/gamma', locatorKind: 'local' }),
         candidate({ normalizedLocator: 'github.com/acme/beta', confirmed: true }),
       ],
     });
@@ -380,6 +381,23 @@ describe('deriveProjectGitHubGuide', () => {
       }),
     );
     expect(guide?.step).toEqual({ kind: 'login' });
+  });
+
+  it('maps a catalogue-level access-blocked error to the GitHub access action', () => {
+    const guide = deriveProjectGitHubGuide(
+      projectRepo(),
+      'project-demo',
+      guideData({
+        catalog: {
+          status: 'error',
+          error: {
+            code: 'github-installation-access-blocked',
+            message: 'GitHub 拒绝访问，可能在等待组织批准。',
+          },
+        },
+      }),
+    );
+    expect(guide?.step).toEqual({ kind: 'needs-access' });
   });
 
   it('derives the private automatic steps from read state without inventing a match', () => {
