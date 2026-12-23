@@ -40,6 +40,9 @@ function makeApi(): DesktopApi {
     listSources: vi.fn().mockResolvedValue([]),
     listAgents: vi.fn().mockResolvedValue([]),
     assignAgentSessionProject: vi.fn().mockResolvedValue([]),
+    listTaskLinks: vi.fn().mockResolvedValue([]),
+    createTaskLink: vi.fn().mockResolvedValue([]),
+    unlinkTaskLink: vi.fn().mockResolvedValue([]),
     setSourceEnabled: vi.fn(),
     refreshSource: vi.fn(),
     getGitHubConnection: vi.fn().mockResolvedValue({

@@ -97,6 +97,8 @@ DevDesk 自己维护的个人任务，是唯一由用户管理的工作项。
 
 可选关联任务与已同步的稳定对象：`task_id`、`target_type`、`target_id`、`created_at`。V1 `target_type` 仅允许 AgentSession、GitHubPullRequest、GitHubIssue，`target_id` 指向目标内部对象身份并保留仓库上下文；Branch 不进入 V1 TaskLink。允许跨 Project 链接并显示目标 Project；关联本身不意味着自动同步状态。目标因授权撤销、同步失败或删除暂不可用时，链接保留并显示“不可用／目标缺失”，不静默删除；多态外键的具体约束方式仍待定。
 
+**0020 实现（migration 0018）：** 新表 `task_links(id, task_id REFERENCES tasks ON DELETE RESTRICT, target_type, target_id, created_at)`，唯一 `(task_id,target_type,target_id)`，类型 CHECK 预留 `AGENT_SESSION`／`GITHUB_PULL_REQUEST`／`GITHUB_ISSUE`；本工单服务只接受 `AGENT_SESSION`，并以内部 `agent_sessions.id` 校验目标存在，不接受 external id、标题、路径或 Branch。读取通过 AgentSession 读取模型补全当前元数据与 Project，不保存快照；Task 无状态变化或 Activity 写入、`tasks.updated_at` 不因链接改变。Task 逻辑删除后链接随 Task 隐藏且恢复后保留；目标缺失／来源不可用／停用／同步失败／最近成功扫描未再观察时链接保留并明确显示不可用或目标缺失，只有用户显式解除才删除 link。取消 Project 关联只让目标 Project 为空，绝不让链接失效或删除。详见 [TaskLink 到 AgentSession（0020）](../../docs/design/task-link-agent-session-0020.md)。
+
 ### 2.8 GitHubRepo / GitHubPullRequest / GitHubIssue
 
 保存 GitHub 只读同步对象。GitHubRepo 以 GitHub 外部 Repository ID 为稳定身份；PullRequest／Issue 保留外部 ID、仓库 ID、编号、URL、标题、状态、更新时间和最近确认时间。SSH／HTTPS 等 URL 规范化只用于候选匹配，仓库改名或转移沿同一外部 ID 更新，不生成新对象或新 ProjectRepo 关联。

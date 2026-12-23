@@ -38,6 +38,7 @@ pub mod repositories;
 pub mod source_repository;
 pub mod sources;
 pub mod startup;
+pub mod task_links;
 pub mod task_repository;
 pub mod tasks;
 
@@ -211,6 +212,9 @@ pub fn run() {
             commands::list_deleted_tasks,
             commands::delete_task,
             commands::restore_task,
+            commands::list_task_links,
+            commands::create_task_link,
+            commands::unlink_task_link,
             commands::list_activity_events
         ])
         .run(tauri::generate_context!())

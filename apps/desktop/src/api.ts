@@ -333,6 +333,40 @@ export interface TaskLifecycleResult {
   changed: boolean;
 }
 
+export type TaskLinkAvailability = 'available' | 'unavailable' | 'missing';
+
+/** Current metadata for a linked AgentSession; never message or tool content. */
+export interface TaskLinkAgentSession {
+  id: string;
+  providerKey: string;
+  providerName: string;
+  externalSessionId: string;
+  title: string | null;
+  workingDirectory: string | null;
+  status: AgentSessionStatus;
+  startedAt: number | null;
+  collectedAt: number;
+  project: AgentProjectRef | null;
+}
+
+/**
+ * A link to a stable internal target identity. This slice only creates
+ * AGENT_SESSION targets. Links survive task deletion (hidden with the task and
+ * restored), unavailable sources, and missing targets; unavailable/missing
+ * links remain visible with an explicit reason and an unlink control.
+ */
+export interface TaskLink {
+  id: string;
+  taskId: string;
+  targetType: string;
+  targetId: string;
+  createdAt: number;
+  availability: TaskLinkAvailability;
+  unavailableCode: string | null;
+  unavailableMessage: string | null;
+  agentSession: TaskLinkAgentSession | null;
+}
+
 /**
  * Generic read model for one ActivityEvent row (ADR-0008 / ADR-0017). `sourceType` and
  * `eventType` stay raw strings so future sources render honestly without a client-side
@@ -865,6 +899,16 @@ export interface DesktopApi {
    * `changed: false` and no new event.
    */
   restoreTask(taskId: string): Promise<TaskLifecycleResult>;
+  /** Explicit TaskLinks for one live Task; hidden when the Task is logically deleted. */
+  listTaskLinks(taskId: string): Promise<TaskLink[]>;
+  /** Idempotently links one known internal AgentSession; POST-like, but only internal state. */
+  createTaskLink(
+    taskId: string,
+    targetType: 'AGENT_SESSION',
+    targetId: string,
+  ): Promise<TaskLink[]>;
+  /** Explicitly removes one TaskLink; repeated unlink is a benign no-op. */
+  unlinkTaskLink(taskId: string, linkId: string): Promise<TaskLink[]>;
   /**
    * Read-only timeline source: default-visible ActivityEvents for every source, ordered by
    * known `occurredAt` descending (then `collectedAt` descending, then id ascending) with
@@ -1016,6 +1060,14 @@ export const tauriApi: DesktopApi = {
   listDeletedTasks: () => invoke<Task[]>('list_deleted_tasks'),
   deleteTask: (taskId: string) => invoke<TaskLifecycleResult>('delete_task', { taskId }),
   restoreTask: (taskId: string) => invoke<TaskLifecycleResult>('restore_task', { taskId }),
+  listTaskLinks: (taskId: string) => invoke<TaskLink[]>('list_task_links', { taskId }),
+  createTaskLink: (
+    taskId: string,
+    targetType: 'AGENT_SESSION',
+    targetId: string,
+  ) => invoke<TaskLink[]>('create_task_link', { taskId, targetType, targetId }),
+  unlinkTaskLink: (taskId: string, linkId: string) =>
+    invoke<TaskLink[]>('unlink_task_link', { taskId, linkId }),
   listActivityEvents: () => invoke<ActivityEvent[]>('list_activity_events'),
 };
 

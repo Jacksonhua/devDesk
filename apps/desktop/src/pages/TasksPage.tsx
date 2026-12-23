@@ -54,6 +54,7 @@ import {
   taskCounts,
   type TaskSortKey,
 } from './taskViewModel';
+import { TaskLinksSection } from './TaskLinksSection';
 
 /** Fixed board order. It is a suggested reading order, never a transition restriction. */
 export const TASK_STATUSES: TaskStatus[] = [
@@ -1513,6 +1514,7 @@ export default function TasksPage({ api = tauriApi }: { api?: DesktopApi }) {
                       </div>
                     )}
                   </dl>
+                  <TaskLinksSection api={api} taskId={selectedTask.id} />
                   {busyTaskId === selectedTask.id && (
                     <p className="task-drawer-pending" role="status">
                       正在保存状态…
