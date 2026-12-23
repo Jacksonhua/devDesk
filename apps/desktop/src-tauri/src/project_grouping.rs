@@ -376,6 +376,18 @@ async fn merge_in_transaction(
         .execute(&mut *connection)
         .await?;
     counts.moved_tasks = moved_tasks.rows_affected() as usize;
+    // AgentSession direct project attribution moves to the keeper as well.
+    // ActivityEvent attribution stays untouched.
+    sqlx::query(
+        "UPDATE agent_sessions \
+         SET project_id = ?, project_association_updated_at = ? \
+         WHERE project_id = ?",
+    )
+    .bind(keeper_id)
+    .bind(now)
+    .bind(source_id)
+    .execute(&mut *connection)
+    .await?;
 
     sqlx::query(
         "UPDATE projects \
@@ -429,6 +441,7 @@ pub async fn merge_projects(
             }
         };
     transaction.commit().await?;
+    crate::agent_projects::reconcile_after_project_change(database, now).await?;
 
     let source = projects::get_project(database, source_project_id).await?;
     let keeper = projects::get_project(database, keeper_project_id).await?;
@@ -700,6 +713,7 @@ pub async fn split_project(
         }
     };
     transaction.commit().await?;
+    crate::agent_projects::reconcile_after_project_change(database, now).await?;
 
     let source = projects::get_project(database, source_project_id).await?;
     let target = projects::get_project(database, target_project_id).await?;

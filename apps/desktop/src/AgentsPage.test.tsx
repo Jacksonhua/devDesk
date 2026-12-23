@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
-import type { AgentProvider, AgentSession, DesktopApi, Source } from './api';
+import type { AgentProvider, AgentSession, DesktopApi, Project, Source } from './api';
 import AgentsPage from './pages/AgentsPage';
 
 const T = 1_798_000_000_000;
@@ -12,6 +12,11 @@ function makeSession(overrides: Partial<AgentSession> = {}): AgentSession {
     providerId: 'codex',
     externalSessionId: 'session-1',
     projectId: null,
+    project: null,
+    projectAssociation: 'UNASSOCIATED',
+    candidateProjects: [],
+    sourceGroupKey: null,
+    sourceGroupLabel: null,
     title: null,
     workingDirectory: 'C:\\work\\demo',
     sourceReference: 'sessions/2026/12/23/rollout-1.jsonl.zst',
@@ -64,9 +69,27 @@ function makeProvider(overrides: Partial<AgentProvider> = {}): AgentProvider {
   };
 }
 
+function makeProject(overrides: Partial<Project> = {}): Project {
+  return {
+    id: 'project-1',
+    name: 'Alpha',
+    description: null,
+    status: 'active',
+    mergedIntoProjectId: null,
+    createdAt: 1,
+    updatedAt: 1,
+    paths: [],
+    repos: [],
+    repoCandidates: [],
+    ...overrides,
+  };
+}
+
 function makeApi(overrides: Partial<DesktopApi> = {}): DesktopApi {
   return {
     listAgents: vi.fn().mockResolvedValue([makeProvider()]),
+    listProjects: vi.fn().mockResolvedValue([]),
+    assignAgentSessionProject: vi.fn(),
     setSourceEnabled: vi.fn(),
     refreshSource: vi.fn(),
     ...overrides,
@@ -181,5 +204,126 @@ describe('AgentsPage', () => {
     expect(screen.getByText('读取失败。')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '重试' }));
     expect(await screen.findByRole('heading', { level: 2, name: 'Codex' })).toBeTruthy();
+  });
+
+  it('groups sessions by Codex native projects and puts unclassified sessions last', async () => {
+    const sessions = [
+      makeSession({ id: 'external-1', externalSessionId: 'unclassified-session' }),
+      makeSession({
+        id: 'alpha-1',
+        externalSessionId: 'alpha-session',
+        sourceGroupKey: 'p-alpha',
+        sourceGroupLabel: 'Alpha',
+      }),
+      makeSession({
+        id: 'alpha-2',
+        externalSessionId: 'alpha-session-2',
+        sourceGroupKey: 'p-alpha',
+        sourceGroupLabel: 'Alpha',
+      }),
+    ];
+    render(
+      <AgentsPage
+        api={makeApi({ listAgents: vi.fn().mockResolvedValue([makeProvider({ sessions })]) })}
+      />,
+    );
+    const headings = await screen.findAllByRole('heading', { level: 3 });
+    expect(headings.map((heading) => heading.textContent)).toEqual(['Alpha', '未归类']);
+    expect(screen.getByText('2 个会话')).toBeTruthy();
+    expect(screen.getByText('1 个会话')).toBeTruthy();
+    expect(
+      screen.getByRole('list', { name: 'Codex · Alpha 会话' }).textContent,
+    ).toContain('alpha-session');
+    expect(
+      screen.getByRole('list', { name: 'Codex · 未归类 会话' }).textContent,
+    ).toContain('unclassified-session');
+  });
+
+  it('distinguishes auto, user, candidate and unassociated states and persists a user choice', async () => {
+    const projectAlpha = makeProject({ id: 'p-alpha', name: 'Alpha' });
+    const projectBeta = makeProject({ id: 'p-beta', name: 'Beta' });
+    const auto = makeSession({
+      id: 'auto',
+      externalSessionId: 'auto-session',
+      projectId: 'p-alpha',
+      project: { id: 'p-alpha', name: 'Alpha', status: 'active' },
+      projectAssociation: 'AUTO',
+    });
+    const candidate = makeSession({
+      id: 'candidate',
+      externalSessionId: 'candidate-session',
+      projectAssociation: 'CANDIDATE',
+      candidateProjects: [
+        { id: 'p-alpha', name: 'Alpha' },
+        { id: 'p-beta', name: 'Beta' },
+      ],
+    });
+    const assigned = {
+      ...candidate,
+      projectId: 'p-beta',
+      project: { id: 'p-beta', name: 'Beta', status: 'active' as const },
+      projectAssociation: 'USER' as const,
+      candidateProjects: [],
+    };
+    const providers = [makeProvider({ sessions: [auto, candidate] })];
+    const updatedProviders = [makeProvider({ sessions: [auto, assigned] })];
+    const assignAgentSessionProject = vi.fn().mockResolvedValue(updatedProviders);
+    render(
+      <AgentsPage
+        api={makeApi({
+          listAgents: vi.fn().mockResolvedValue(providers),
+          listProjects: vi.fn().mockResolvedValue([projectAlpha, projectBeta]),
+          assignAgentSessionProject,
+        })}
+      />,
+    );
+    expect(await screen.findByText('自动关联')).toBeTruthy();
+    expect(screen.getAllByText('候选待确认').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('候选：Alpha / Beta').length).toBeGreaterThan(0);
+
+    const select = screen.getByRole('combobox', {
+      name: '设置会话 candidate-session 的项目',
+    });
+    fireEvent.change(select, { target: { value: 'p-beta' } });
+    await waitFor(() =>
+      expect(assignAgentSessionProject).toHaveBeenCalledWith('candidate', 'p-beta'),
+    );
+    expect(await screen.findByText('用户确认')).toBeTruthy();
+    expect(screen.getAllByText('Beta').length).toBeGreaterThan(0);
+  });
+
+  it('lets the user keep an ambiguous session unassociated and shows assignment errors in place', async () => {
+    const project = makeProject();
+    const candidate = makeSession({
+      id: 'candidate',
+      externalSessionId: 'candidate-session',
+      projectAssociation: 'CANDIDATE',
+      candidateProjects: [{ id: 'project-1', name: 'Alpha' }],
+    });
+    const unlinked = {
+      ...candidate,
+      projectAssociation: 'UNASSOCIATED' as const,
+      candidateProjects: [],
+    };
+    const assignAgentSessionProject = vi
+      .fn()
+      .mockRejectedValueOnce({ code: 'database-error', message: '关联失败，请重试。' })
+      .mockResolvedValueOnce([makeProvider({ sessions: [unlinked] })]);
+    render(
+      <AgentsPage
+        api={makeApi({
+          listAgents: vi.fn().mockResolvedValue([makeProvider({ sessions: [candidate] })]),
+          listProjects: vi.fn().mockResolvedValue([project]),
+          assignAgentSessionProject,
+        })}
+      />,
+    );
+    const keepUnlinked = await screen.findByRole('button', { name: '保持未关联' });
+    fireEvent.click(keepUnlinked);
+    expect(await screen.findByRole('alert')).toHaveProperty('textContent', '关联失败，请重试。');
+    expect(assignAgentSessionProject).toHaveBeenCalledWith('candidate', null);
+    fireEvent.click(screen.getByRole('button', { name: '保持未关联' }));
+    await waitFor(() => expect(screen.getByText('未关联')).toBeTruthy());
+    expect(screen.queryByRole('button', { name: '保持未关联' })).toBeNull();
   });
 });

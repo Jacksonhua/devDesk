@@ -721,6 +721,7 @@ pub async fn confirm_candidate(
     let project = repository.get_project(&project_id).await?.ok_or_else(|| {
         ProjectError::new("database-error", "已确认的 Project 无法重新读取，请重试。")
     })?;
+    crate::agent_projects::reconcile_after_project_change(database, now).await?;
     Ok(ConfirmOutcome {
         project: enrich_project(project),
         created,
@@ -849,6 +850,7 @@ pub async fn add_git_root(
         .get_project(project_id)
         .await?
         .ok_or_else(not_found)?;
+    crate::agent_projects::reconcile_after_project_change(database, now).await?;
     Ok(AddProjectPathOutcome {
         project: enrich_project(project),
         added: result.added,
@@ -904,6 +906,7 @@ pub async fn add_non_git_root(
         .get_project(project_id)
         .await?
         .ok_or_else(not_found)?;
+    crate::agent_projects::reconcile_after_project_change(database, now).await?;
     Ok(AddProjectPathOutcome {
         project: enrich_project(project),
         added: result.added,
@@ -1007,6 +1010,7 @@ pub async fn share_registered_path(
         .get_project(&target.id)
         .await?
         .ok_or_else(not_found)?;
+    crate::agent_projects::reconcile_after_project_change(database, now).await?;
     Ok(AddProjectPathOutcome {
         project: enrich_project(project),
         added: result.added,
@@ -1038,6 +1042,7 @@ pub async fn remove_project_path(
         .get_project(project_id)
         .await?
         .ok_or_else(not_found)?;
+    crate::agent_projects::reconcile_after_project_change(database, now).await?;
     Ok(enrich_project(project))
 }
 
@@ -1070,6 +1075,7 @@ pub async fn set_project_archived(
         .get_project(project_id)
         .await?
         .ok_or_else(not_found)?;
+    crate::agent_projects::reconcile_after_project_change(database, now).await?;
     Ok(enrich_project(project))
 }
 
