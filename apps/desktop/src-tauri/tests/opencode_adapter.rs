@@ -328,3 +328,99 @@ async fn a_locked_opencode_database_fails_cleanly_then_reads_after_unlock() {
     assert_eq!(recovered.sessions[0].external_session_id, "s-lock");
     let _ = writer.close().await;
 }
+
+#[tokio::test]
+async fn reads_multiple_session_versions_and_bounds_large_explicit_fields() {
+    let root = tempdir().unwrap();
+    let home = root.path().join("opencode-home");
+    fs::create_dir_all(&home).unwrap();
+    let path = home.join("opencode.db");
+    let options = SqliteConnectOptions::new()
+        .filename(&path)
+        .create_if_missing(true);
+    let mut writer = SqliteConnection::connect_with(&options).await.unwrap();
+    create_minimal_opencode_schema(&mut writer).await;
+    sqlx::query(
+        "INSERT INTO project (id, name, worktree) VALUES ('project-1', 'Named Project', ?)",
+    )
+    .bind(r"C:\work\alpha")
+    .execute(&mut writer)
+    .await
+    .unwrap();
+    let long_title = "T".repeat(5_000);
+    insert_session(
+        &mut writer,
+        "s-old-version",
+        Some(&long_title),
+        r"C:\work\alpha",
+        1_798_000_000_000,
+        1_798_000_000_100,
+        Some(1_798_000_000_050),
+        Some(1_798_000_000_060),
+        Some("succeeded"),
+    )
+    .await;
+    sqlx::query(
+        "UPDATE session_v2 SET version = '2.3.0', body_probe = ? WHERE id = 's-old-version'",
+    )
+    .bind("B".repeat(1_000_000))
+    .execute(&mut writer)
+    .await
+    .unwrap();
+    insert_session(
+        &mut writer,
+        "s-current-version",
+        Some("Current row"),
+        r"C:\work\alpha",
+        1_798_000_000_010,
+        1_798_000_000_110,
+        Some(1_798_000_000_070),
+        Some(1_798_000_000_080),
+        Some("failed"),
+    )
+    .await;
+    let adapter = OpenCodeAdapter::with_paths(home, PathBuf::from("unused-opencode.exe"));
+    let scan = adapter.scan().await.unwrap();
+    assert_eq!(scan.sessions.len(), 2);
+    let by_id = |id: &str| {
+        scan.sessions
+            .iter()
+            .find(|session| session.external_session_id == id)
+            .unwrap()
+    };
+    let old = by_id("s-old-version");
+    assert_eq!(
+        old.title, None,
+        "an oversized explicit title is not truncated or inferred"
+    );
+    assert_eq!(old.source_group_label.as_deref(), Some("Named Project"));
+    assert_eq!(
+        old.status_observations.last().unwrap().status,
+        AgentSessionStatus::Completed
+    );
+    assert_eq!(
+        by_id("s-current-version")
+            .status_observations
+            .last()
+            .unwrap()
+            .status,
+        AgentSessionStatus::Failed
+    );
+    assert!(!format!("{scan:?}").contains("TTTT"));
+}
+
+#[tokio::test]
+async fn corrupted_or_truncated_opencode_database_bytes_are_rejected_without_creating_tables() {
+    let root = tempdir().unwrap();
+    let home = root.path().join("opencode-home");
+    fs::create_dir_all(&home).unwrap();
+    let path = home.join("opencode.db");
+    fs::write(&path, b"not a sqlite database; truncated").unwrap();
+    let adapter = OpenCodeAdapter::with_paths(home, PathBuf::from("unused-opencode.exe"));
+    let error = adapter.scan().await.unwrap_err();
+    assert_eq!(error.code, "opencode-database-unreadable");
+    assert_eq!(
+        fs::read(&path).unwrap(),
+        b"not a sqlite database; truncated"
+    );
+}
