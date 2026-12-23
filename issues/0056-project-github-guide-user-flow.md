@@ -4,8 +4,9 @@ title: "Projects GitHub 引导：用户语言流程与自动继续"
 milestone: M3
 type: AFK
 label: ready-for-agent
-status: open
+status: in_progress
 blocked_by: [53]
+started_at: 2026-12-23T11:57:32.413Z
 ---
 
 # 0056 — Projects GitHub 引导：用户语言流程与自动继续
