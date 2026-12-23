@@ -103,6 +103,8 @@ DevDesk 自己维护的个人任务，是唯一由用户管理的工作项。
 
 **0020 实现（migration 0018）：** 新表 `task_links(id, task_id REFERENCES tasks ON DELETE RESTRICT, target_type, target_id, created_at)`，唯一 `(task_id,target_type,target_id)`，类型 CHECK 预留 `AGENT_SESSION`／`GITHUB_PULL_REQUEST`／`GITHUB_ISSUE`；本工单服务只接受 `AGENT_SESSION`，并以内部 `agent_sessions.id` 校验目标存在，不接受 external id、标题、路径或 Branch。读取通过 AgentSession 读取模型补全当前元数据与 Project，不保存快照；Task 无状态变化或 Activity 写入、`tasks.updated_at` 不因链接改变。Task 逻辑删除后链接随 Task 隐藏且恢复后保留；目标缺失／来源不可用／停用／同步失败／最近成功扫描未再观察时链接保留并明确显示不可用或目标缺失，只有用户显式解除才删除 link。取消 Project 关联只让目标 Project 为空，绝不让链接失效或删除。详见 [TaskLink 到 AgentSession（0020）](../../docs/design/task-link-agent-session-0020.md)。
 
+**0031 实现（复用 migration 0018 的预留类型，无新 migration）：** `task_links.target_type` 的既有 CHECK 现在接受 `GITHUB_PULL_REQUEST`、`GITHUB_ISSUE`，共用同一张表、唯一键、Task 逻辑删除/恢复与 UI，不设 Branch/Review。GitHub 目标的 `target_id` 是内部的稳定复合身份 `repositoryId:objectId`（`pull_request_id` 或 `issue_id`，均为 GitHub 外部数字 ID；不是仓库内 number、标题或 URL）。创建事务验证内部行存在且 `missing_at IS NULL`，重复同目标幂等；读取只从本地 PR/Issue 同步快照和 `github_repos` 投影当前标题/仓库名/状态/作者，`github_repos.repository_id` 重命名或转移不改变身份，`github_target.projects` 只列显式 active `project_repos(provider='github', external_repo_id=repository_id)` 对应 Project，可为多个或空，绝不猜 Task 自己的 Project。GitHub 来源未配置/停用/健康非 AVAILABLE、PR 或 Issue scope 最近同步失败/取消、目标 `missing_at` 非空或本地目标行缺失时链接仍返回并标不可用/目标缺失；`freshness` 独立显示提示。链接不修改 Task 状态、Activity、GitHub 或 Agent。详见 [TaskLink 到 GitHub PR／Issue（0031）](../../docs/design/task-link-github-objects-0031.md)。
+
 ### 2.8 GitHubRepo / GitHubPullRequest / GitHubIssue
 
 保存 GitHub 只读同步对象。GitHubRepo 以 GitHub 外部 Repository ID 为稳定身份；PullRequest／Issue 保留外部 ID、仓库 ID、编号、URL、标题、状态、更新时间和最近确认时间。SSH／HTTPS 等 URL 规范化只用于候选匹配，仓库改名或转移沿同一外部 ID 更新，不生成新对象或新 ProjectRepo 关联。

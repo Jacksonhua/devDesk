@@ -224,7 +224,7 @@ async fn task_link_rejects_unsupported_targets_and_non_internal_ids() {
     )
     .await
     .unwrap_err();
-    assert_eq!(unsupported.code, "task-link-target-type-unsupported");
+    assert_eq!(unsupported.code, "invalid-input");
     let unsupported_type = create_task_link(&database, &task.id, "BRANCH", "session-a", 2_300)
         .await
         .unwrap_err();
