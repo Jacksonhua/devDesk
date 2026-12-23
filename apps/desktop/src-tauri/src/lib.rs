@@ -10,6 +10,7 @@ pub mod credential_store;
 pub mod database;
 pub mod domain;
 pub mod explorer;
+pub mod external_open;
 pub mod git;
 pub mod git_change;
 mod git_change_repository;
@@ -182,6 +183,10 @@ pub fn run() {
             commands::refresh_source,
             commands::list_agents,
             commands::assign_agent_session_project,
+            commands::get_codex_open_readiness,
+            commands::open_codex_app,
+            commands::open_codex_session,
+            commands::open_codex_session_directory,
             commands::confirm_project_repo,
             commands::update_project_repo,
             commands::remove_project_repo,

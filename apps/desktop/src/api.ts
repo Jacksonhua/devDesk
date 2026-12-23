@@ -509,6 +509,23 @@ export interface AgentProvider {
   sessions: AgentSession[];
 }
 
+export interface OpenAvailability {
+  available: boolean;
+  code: string | null;
+  message: string | null;
+}
+
+export interface CodexSessionOpenReadiness {
+  session: OpenAvailability;
+  directory: OpenAvailability;
+}
+
+/** Read-only preflight for the explicit user-triggered Codex openings (ADR-0023). */
+export interface CodexOpenReadiness {
+  app: OpenAvailability;
+  sessions: Record<string, CodexSessionOpenReadiness>;
+}
+
 export type GitHubConnectionState = 'DISCONNECTED' | 'CONNECTED' | 'REAUTH_REQUIRED';
 
 /** Non-secret connection view. Tokens never cross the IPC boundary. */
@@ -781,6 +798,14 @@ export interface DesktopApi {
   listAgents(): Promise<AgentProvider[]>;
   /** Explicitly associate (or keep unassociated) one AgentSession; returns the updated provider view. */
   assignAgentSessionProject(sessionId: string, projectId: string | null): Promise<AgentProvider[]>;
+  /** Read-only readiness for explicit external opening; never launches Codex. */
+  getCodexOpenReadiness(): Promise<CodexOpenReadiness>;
+  /** Explicit user-triggered Codex app launch (verified version, no prompt). */
+  openCodexApp(): Promise<void>;
+  /** Explicit user-triggered interactive Codex resume of one indexed Codex session. */
+  openCodexSession(sessionId: string): Promise<void>;
+  /** Explicit user-triggered Codex app opening of one session's validated directory. */
+  openCodexSessionDirectory(sessionId: string): Promise<void>;
   /**
    * Explicitly confirms one exact observed remote candidate identified by
    * `(locatorKind, normalizedLocator)` as a ProjectRepo (no remote access).
@@ -973,6 +998,11 @@ export const tauriApi: DesktopApi = {
   listAgents: () => invoke<AgentProvider[]>('list_agents'),
   assignAgentSessionProject: (sessionId: string, projectId: string | null) =>
     invoke<AgentProvider[]>('assign_agent_session_project', { sessionId, projectId }),
+  getCodexOpenReadiness: () => invoke<CodexOpenReadiness>('get_codex_open_readiness'),
+  openCodexApp: () => invoke<void>('open_codex_app'),
+  openCodexSession: (sessionId: string) => invoke<void>('open_codex_session', { sessionId }),
+  openCodexSessionDirectory: (sessionId: string) =>
+    invoke<void>('open_codex_session_directory', { sessionId }),
   confirmProjectRepo: (
     projectId: string,
     locatorKind: RemoteLocatorKind,

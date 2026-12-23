@@ -1,10 +1,16 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render as rtlRender, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import type { ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { AgentProvider, AgentSession, DesktopApi, Project, Source } from './api';
 import AgentsPage from './pages/AgentsPage';
 
 const T = 1_798_000_000_000;
+
+function render(ui: ReactElement) {
+  return rtlRender(<MemoryRouter>{ui}</MemoryRouter>);
+}
 
 function makeSession(overrides: Partial<AgentSession> = {}): AgentSession {
   return {
@@ -92,6 +98,10 @@ function makeApi(overrides: Partial<DesktopApi> = {}): DesktopApi {
     listAgents: vi.fn().mockResolvedValue([makeProvider()]),
     listProjects: vi.fn().mockResolvedValue([]),
     assignAgentSessionProject: vi.fn(),
+    getCodexOpenReadiness: vi.fn().mockResolvedValue({ app: { available: true, code: null, message: null }, sessions: {} }),
+    openCodexApp: vi.fn().mockResolvedValue(undefined),
+    openCodexSession: vi.fn().mockResolvedValue(undefined),
+    openCodexSessionDirectory: vi.fn().mockResolvedValue(undefined),
     setSourceEnabled: vi.fn(),
     refreshSource: vi.fn(),
     ...overrides,
@@ -456,6 +466,9 @@ describe('AgentsPage', () => {
       />,
     );
     expect(await screen.findByRole('heading', { level: 2, name: 'OpenCode' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '打开 Codex 应用' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '在 Codex 中打开会话' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '用 Codex 打开目录' })).toBeNull();
     expect(screen.getByText('来源 busy · 运行中')).toBeTruthy();
     expect(screen.getByText('来源 idle:failed · 失败')).toBeTruthy();
     expect(screen.getByText('来源 idle:interrupted · 中断')).toBeTruthy();
@@ -464,5 +477,218 @@ describe('AgentsPage', () => {
     expect(
       screen.getByText('按来源自带项目分组 · 组内按来源时间排序 · 未命中项目时归入未归类'),
     ).toBeTruthy();
+  });
+
+  it('opens the Codex app only after an explicit click and shows busy and failure states', async () => {
+    const available = { available: true, code: null, message: null };
+    const readiness = {
+      app: available,
+      sessions: { 'internal-1': { session: available, directory: available } },
+    };
+    const openCodexApp = vi.fn().mockReturnValue(new Promise<void>(() => {}));
+    const api = makeApi({
+      openCodexApp,
+      getCodexOpenReadiness: vi.fn().mockResolvedValue(readiness),
+    });
+    const first = render(<AgentsPage api={api} />);
+    await screen.findByRole('heading', { level: 2, name: 'Codex' });
+    const appButton = await screen.findByRole('button', { name: '打开 Codex 应用' });
+    await waitFor(() => expect((appButton as HTMLButtonElement).disabled).toBe(false));
+    expect(openCodexApp).not.toHaveBeenCalled();
+    fireEvent.click(appButton);
+    await waitFor(() => expect(openCodexApp).toHaveBeenCalledOnce());
+    await waitFor(() =>
+      expect((screen.getByRole('button', { name: '打开 Codex 应用' }) as HTMLButtonElement).disabled).toBe(true),
+    );
+    expect(screen.getByRole('button', { name: '打开 Codex 应用' }).textContent).toContain('正在打开');
+    first.unmount();
+
+    const failingApi = makeApi({
+      openCodexApp: vi.fn().mockRejectedValue({
+        code: 'codex-open-failed',
+        message: '无法启动 Codex，请确认安装与权限后重试。',
+      }),
+      getCodexOpenReadiness: vi.fn().mockResolvedValue(readiness),
+    });
+    render(<AgentsPage api={failingApi} />);
+    await screen.findByRole('heading', { level: 2, name: 'Codex' });
+    const failingButton = await screen.findByRole('button', { name: '打开 Codex 应用' });
+    await waitFor(() => expect((failingButton as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(failingButton);
+    expect(await screen.findByText('无法启动 Codex，请确认安装与权限后重试。')).toBeTruthy();
+    expect(screen.getByText('session-1')).toBeTruthy();
+    expect(failingApi.listAgents).toHaveBeenCalledOnce();
+  });
+
+  it('opens a validated Codex session and directory through explicit row controls', async () => {
+    const available = { available: true, code: null, message: null };
+    const readiness = {
+      app: available,
+      sessions: { 'internal-1': { session: available, directory: available } },
+    };
+    const openCodexSession = vi.fn().mockResolvedValue(undefined);
+    const openCodexSessionDirectory = vi.fn().mockResolvedValue(undefined);
+    render(
+      <AgentsPage
+        api={makeApi({
+          openCodexSession,
+          openCodexSessionDirectory,
+          getCodexOpenReadiness: vi.fn().mockResolvedValue(readiness),
+        })}
+      />,
+    );
+    await screen.findByRole('heading', { level: 2, name: 'Codex' });
+    const sessionButton = await screen.findByRole('button', { name: '在 Codex 中打开会话' });
+    const directoryButton = screen.getByRole('button', { name: '用 Codex 打开目录' });
+    await waitFor(() => expect((sessionButton as HTMLButtonElement).disabled).toBe(false));
+    expect((directoryButton as HTMLButtonElement).disabled).toBe(false);
+    expect(openCodexSession).not.toHaveBeenCalled();
+    expect(openCodexSessionDirectory).not.toHaveBeenCalled();
+    fireEvent.click(sessionButton);
+    await waitFor(() => expect(openCodexSession).toHaveBeenCalledWith('internal-1'));
+    await waitFor(() => expect((directoryButton as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(directoryButton);
+    await waitFor(() => expect(openCodexSessionDirectory).toHaveBeenCalledWith('internal-1'));
+    expect(screen.getByText('session-1').className).toContain('is-secondary');
+    expect(screen.getByText('session-1').getAttribute('title')).toBe('Session ID');
+  });
+
+  it('disables Codex opening with concrete readiness reasons instead of guessing', async () => {
+    const unavailableApp = {
+      available: false,
+      code: 'codex-version-unsupported',
+      message: 'Codex CLI 版本 9.9.9 尚未通过验证。',
+    };
+    const unavailableSession = {
+      available: false,
+      code: 'codex-session-id-invalid',
+      message: '该 Codex 会话 ID 不符合已验证的参数格式，未启动 Codex。',
+    };
+    const unavailableDirectory = {
+      available: false,
+      code: 'codex-directory-unavailable',
+      message: '工作目录不存在或当前不可访问，无法用 Codex 打开。',
+    };
+    const openCodexSession = vi.fn();
+    const openCodexSessionDirectory = vi.fn();
+    render(
+      <AgentsPage
+        api={makeApi({
+          openCodexSession,
+          openCodexSessionDirectory,
+          getCodexOpenReadiness: vi.fn().mockResolvedValue({
+            app: unavailableApp,
+            sessions: {
+              'internal-1': {
+                session: unavailableSession,
+                directory: unavailableDirectory,
+              },
+            },
+          }),
+        })}
+      />,
+    );
+    await screen.findByRole('heading', { level: 2, name: 'Codex' });
+    expect(await screen.findByText(unavailableApp.message)).toBeTruthy();
+    expect(screen.getByText(unavailableSession.message)).toBeTruthy();
+    expect(screen.getByText(unavailableDirectory.message)).toBeTruthy();
+    const appButton = screen.getByRole('button', { name: '打开 Codex 应用' }) as HTMLButtonElement;
+    const sessionButton = screen.getByRole('button', { name: '在 Codex 中打开会话' }) as HTMLButtonElement;
+    const directoryButton = screen.getByRole('button', { name: '用 Codex 打开目录' }) as HTMLButtonElement;
+    expect(appButton.disabled).toBe(true);
+    expect(sessionButton.disabled).toBe(true);
+    expect(directoryButton.disabled).toBe(true);
+    expect(appButton.title).toBe(unavailableApp.message);
+    expect(sessionButton.title).toBe(unavailableSession.message);
+    expect(directoryButton.title).toBe(unavailableDirectory.message);
+    fireEvent.click(sessionButton);
+    fireEvent.click(directoryButton);
+    expect(openCodexSession).not.toHaveBeenCalled();
+    expect(openCodexSessionDirectory).not.toHaveBeenCalled();
+  });
+
+  it('links only confirmed active direct Projects from the working directory cell', async () => {
+    const active = { id: 'p-alpha', name: 'Alpha', status: 'active' as const };
+    const archived = { id: 'p-old', name: 'Old', status: 'archived' as const };
+    const sessions = [
+      makeSession({
+        id: 'auto',
+        externalSessionId: 'auto-session',
+        projectId: 'p-alpha',
+        project: active,
+        projectAssociation: 'AUTO',
+      }),
+      makeSession({
+        id: 'user',
+        externalSessionId: 'user-session',
+        projectId: 'p-alpha',
+        project: active,
+        projectAssociation: 'USER',
+      }),
+      makeSession({
+        id: 'candidate',
+        externalSessionId: 'candidate-session',
+        projectAssociation: 'CANDIDATE',
+        candidateProjects: [{ id: 'p-alpha', name: 'Alpha' }],
+      }),
+      makeSession({
+        id: 'unlinked',
+        externalSessionId: 'unlinked-session',
+        projectAssociation: 'UNASSOCIATED',
+      }),
+      makeSession({
+        id: 'archived',
+        externalSessionId: 'archived-session',
+        projectId: 'p-old',
+        project: archived,
+        projectAssociation: 'USER',
+      }),
+    ];
+    render(
+      <AgentsPage
+        api={makeApi({
+          listAgents: vi.fn().mockResolvedValue([makeProvider({ sessions })]),
+        })}
+      />,
+    );
+    await screen.findByRole('heading', { level: 2, name: 'Codex' });
+    const links = await screen.findAllByRole('link', { name: '查看 Project 详情：Alpha' });
+    expect(links).toHaveLength(2);
+    for (const link of links) expect(link.getAttribute('href')).toBe('/projects/p-alpha');
+    expect(screen.queryByRole('link', { name: '查看 Project 详情：Old' })).toBeNull();
+    const rowFor = (sessionId: string) =>
+      screen.getByText(sessionId).closest('article') as HTMLElement | null;
+    expect(rowFor('candidate-session')?.querySelector('a.agents-project-detail-link')).toBeNull();
+    expect(rowFor('unlinked-session')?.querySelector('a.agents-project-detail-link')).toBeNull();
+    expect(rowFor('archived-session')?.querySelector('a.agents-project-detail-link')).toBeNull();
+    expect(rowFor('auto-session')?.querySelector('a.agents-project-detail-link')).not.toBeNull();
+  });
+
+  it('never launches Codex while loading or refreshing a source', async () => {
+    const available = { available: true, code: null, message: null };
+    const openCodexApp = vi.fn();
+    const openCodexSession = vi.fn();
+    const openCodexSessionDirectory = vi.fn();
+    const refreshSource = vi.fn().mockResolvedValue(makeSource());
+    const getCodexOpenReadiness = vi.fn().mockResolvedValue({
+      app: available,
+      sessions: { 'internal-1': { session: available, directory: available } },
+    });
+    const api = makeApi({
+      refreshSource,
+      openCodexApp,
+      openCodexSession,
+      openCodexSessionDirectory,
+      getCodexOpenReadiness,
+    });
+    render(<AgentsPage api={api} />);
+    await screen.findByRole('heading', { level: 2, name: 'Codex' });
+    fireEvent.click(screen.getByRole('button', { name: '刷新来源' }));
+    await waitFor(() => expect(refreshSource).toHaveBeenCalledWith('agent_codex'));
+    await waitFor(() => expect(api.listAgents).toHaveBeenCalledTimes(2));
+    expect(getCodexOpenReadiness).toHaveBeenCalledTimes(2);
+    expect(openCodexApp).not.toHaveBeenCalled();
+    expect(openCodexSession).not.toHaveBeenCalled();
+    expect(openCodexSessionDirectory).not.toHaveBeenCalled();
   });
 });

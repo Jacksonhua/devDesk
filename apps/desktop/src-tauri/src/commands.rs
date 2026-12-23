@@ -8,6 +8,7 @@ use crate::domain::{
     ScanResult, Task, TaskError, TaskLifecycleResult, TaskStatus,
 };
 use crate::explorer;
+use crate::external_open;
 use crate::github_auth::{
     cancel_device_flow, GitHubAuthService, GitHubConnectionView, GitHubDeviceFlowPoll,
     GitHubDeviceFlowView, HttpGitHubTransport,
@@ -362,6 +363,43 @@ pub async fn assign_agent_session_project(
     agent_projects::assign_session_project(&database, &session_id, project_id.as_deref(), now)
         .await?;
     agents::list_agents(&database, now).await
+}
+
+#[tauri::command]
+pub async fn get_codex_open_readiness(
+    state: tauri::State<'_, AppState>,
+) -> Result<external_open::CodexOpenReadiness, ProjectError> {
+    let database = state
+        .database()
+        .map_err(|_| sources_database_unavailable())?;
+    external_open::codex_open_readiness(&database).await
+}
+
+#[tauri::command]
+pub async fn open_codex_app() -> Result<(), ProjectError> {
+    external_open::open_codex_app().await
+}
+
+#[tauri::command]
+pub async fn open_codex_session(
+    session_id: String,
+    state: tauri::State<'_, AppState>,
+) -> Result<(), ProjectError> {
+    let database = state
+        .database()
+        .map_err(|_| sources_database_unavailable())?;
+    external_open::open_codex_session(&database, &session_id).await
+}
+
+#[tauri::command]
+pub async fn open_codex_session_directory(
+    session_id: String,
+    state: tauri::State<'_, AppState>,
+) -> Result<(), ProjectError> {
+    let database = state
+        .database()
+        .map_err(|_| sources_database_unavailable())?;
+    external_open::open_codex_directory(&database, &session_id).await
 }
 
 fn github_database_unavailable() -> ProjectError {
