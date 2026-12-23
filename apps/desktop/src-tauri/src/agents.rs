@@ -602,6 +602,15 @@ pub async fn refresh_agent_source(
             "该 Agent 来源尚未接入 Adapter。",
         ));
     };
+    refresh_agent_adapter(database, source, adapter.as_ref(), now).await
+}
+
+async fn refresh_agent_adapter(
+    database: &Database,
+    source: &SourceRow,
+    adapter: &dyn AgentAdapter,
+    now: i64,
+) -> Result<(), ProjectError> {
     let repository = AgentRepository::new(database.pool());
     let Some(provider) = repository
         .list_providers()
@@ -722,6 +731,9 @@ pub async fn refresh_agent_source(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::database::initialize_database;
+    use crate::sources::DataFreshness;
+    use tempfile::tempdir;
 
     #[test]
     fn supports_verified_versions_only() {
@@ -771,5 +783,157 @@ mod tests {
             parse_session_meta(missing_id).unwrap_err().code,
             "codex-session-invalid"
         );
+    }
+
+    #[test]
+    fn scans_plain_and_zstd_rollout_without_exposing_probes() {
+        let root = tempdir().unwrap();
+        let home = root.path().join("codex-home");
+        let sessions = home.join("sessions").join("2026").join("12").join("23");
+        fs::create_dir_all(&sessions).unwrap();
+        let meta = r#"{"timestamp":"2026-12-23T11:00:00Z","type":"session_meta","payload":{"id":"session-1","session_id":"root-1","timestamp":"2026-12-23T09:00:00Z","cwd":"C:\\work\\demo","cli_version":"0.180.0-alpha.5","base_instructions":"BODY-PROBE"}}"#;
+        let mut plain = String::from(meta);
+        plain.push_str("\n{\"type\":\"response_item\",\"payload\":{\"content\":\"TOOL-PROBE\"}}\n");
+        fs::write(sessions.join("rollout-a.jsonl"), plain).unwrap();
+        let zstd_meta = meta.replace("session-1", "session-2");
+        fs::write(
+            sessions.join("rollout-b.jsonl.zst"),
+            zstd::encode_all(zstd_meta.as_bytes(), 0).unwrap(),
+        )
+        .unwrap();
+
+        let adapter = CodexAdapter::with_paths(home, PathBuf::from("unused-codex.exe"));
+        let scan = adapter.scan().unwrap();
+        assert_eq!(scan.files_seen, 2);
+        assert_eq!(scan.failed_files, 0);
+        assert_eq!(scan.sessions.len(), 2);
+        let ids: HashSet<_> = scan
+            .sessions
+            .iter()
+            .map(|session| session.external_session_id.as_str())
+            .collect();
+        assert_eq!(ids, HashSet::from(["session-1", "session-2"]));
+        for session in &scan.sessions {
+            assert_eq!(session.title, None);
+            assert_eq!(session.working_directory.as_deref(), Some(r"C:\work\demo"));
+            assert!(session.source_reference.as_deref().unwrap().starts_with("sessions/"));
+            assert!(session.started_at.is_some());
+            assert!(!format!("{session:?}").contains("BODY-PROBE"));
+            assert!(!format!("{session:?}").contains("TOOL-PROBE"));
+        }
+    }
+
+    #[tokio::test]
+    async fn refresh_is_idempotent_and_advances_only_confirmation_when_unchanged() {
+        let app_data = tempdir().unwrap();
+        let database = initialize_database(app_data.path()).await.unwrap();
+        let source = SourceRepository::new(database.pool())
+            .get_row(CODEX_SOURCE_ID)
+            .await
+            .unwrap()
+            .unwrap();
+        let root = tempdir().unwrap();
+        let home = root.path().join("codex-home");
+        let sessions = home.join("sessions").join("2026").join("12").join("23");
+        fs::create_dir_all(&sessions).unwrap();
+        let path = sessions.join("rollout-a.jsonl");
+        let make = |id: &str, cwd: &str| {
+            format!(
+                "{{\"timestamp\":\"2026-12-23T11:00:00Z\",\"type\":\"session_meta\",\"payload\":{{\"id\":\"{id}\",\"timestamp\":\"2026-12-23T09:00:00Z\",\"cwd\":\"{cwd}\",\"cli_version\":\"0.180.0-alpha.5\"}}}}\n{{\"type\":\"response_item\",\"payload\":{{\"content\":\"BODY-PROBE\"}}}}\n"
+            )
+        };
+        fs::write(&path, make("session-1", r"C:\\work\\demo")).unwrap();
+        let adapter = CodexAdapter::with_paths(home.clone(), PathBuf::from("unused-codex.exe"));
+
+        refresh_agent_adapter(&database, &source, &adapter, 10_000)
+            .await
+            .unwrap();
+        let first = list_agents(&database, 10_000).await.unwrap();
+        assert_eq!(first.len(), 1);
+        assert_eq!(first[0].provider_key, CODEX_PROVIDER_KEY);
+        assert_eq!(first[0].source.freshness, DataFreshness::Fresh);
+        assert_eq!(first[0].sessions.len(), 1);
+        let first_session = &first[0].sessions[0];
+        assert_eq!(first_session.external_session_id, "session-1");
+        assert_eq!(first_session.title, None);
+        assert_eq!(first_session.status.as_db_str(), "UNKNOWN");
+        assert_eq!(first_session.updated_at, 10_000);
+        assert_eq!(first_session.collected_at, 10_000);
+        assert!(!serde_json::to_string(&first).unwrap().contains("BODY-PROBE"));
+
+        refresh_agent_adapter(&database, &source, &adapter, 11_000)
+            .await
+            .unwrap();
+        let second = list_agents(&database, 11_000).await.unwrap();
+        let unchanged = &second[0].sessions[0];
+        assert_eq!(second[0].sessions.len(), 1);
+        assert_eq!(unchanged.updated_at, 10_000, "unchanged scan must not touch updated_at");
+        assert_eq!(unchanged.collected_at, 11_000);
+
+        fs::write(&path, make("session-1", r"C:\\work\\changed")).unwrap();
+        refresh_agent_adapter(&database, &source, &adapter, 12_000)
+            .await
+            .unwrap();
+        let third = list_agents(&database, 12_000).await.unwrap();
+        let changed = &third[0].sessions[0];
+        assert_eq!(third[0].sessions.len(), 1);
+        assert_eq!(changed.updated_at, 12_000);
+        assert_eq!(changed.collected_at, 12_000);
+        assert_eq!(
+            changed.working_directory.as_deref(),
+            Some(r"C:\work\changed")
+        );
+
+        let activity_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM activity_events")
+            .fetch_one(database.pool())
+            .await
+            .unwrap();
+        assert_eq!(activity_count, 0, "first collection is a baseline, not activity");
+    }
+
+    #[tokio::test]
+    async fn scan_keeps_rows_when_a_file_disappears_and_reports_partial_on_bad_file() {
+        let app_data = tempdir().unwrap();
+        let database = initialize_database(app_data.path()).await.unwrap();
+        let source = SourceRepository::new(database.pool())
+            .get_row(CODEX_SOURCE_ID)
+            .await
+            .unwrap()
+            .unwrap();
+        let root = tempdir().unwrap();
+        let home = root.path().join("codex-home");
+        let sessions = home.join("sessions").join("2026").join("12").join("23");
+        fs::create_dir_all(&sessions).unwrap();
+        let one = sessions.join("one.jsonl");
+        let two = sessions.join("two.jsonl");
+        fs::write(&one, "{\"type\":\"session_meta\",\"payload\":{\"id\":\"one\",\"cli_version\":\"0.180.0-alpha.5\"}}\n{\"type\":\"response_item\",\"content\":\"BODY-PROBE\"}\n").unwrap();
+        fs::write(&two, "{\"type\":\"session_meta\",\"payload\":{\"id\":\"two\",\"cli_version\":\"0.180.0-alpha.5\"}}\n").unwrap();
+        let adapter = CodexAdapter::with_paths(home.clone(), PathBuf::from("unused-codex.exe"));
+        refresh_agent_adapter(&database, &source, &adapter, 1_000)
+            .await
+            .unwrap();
+        assert_eq!(list_agents(&database, 1_000).await.unwrap()[0].sessions.len(), 2);
+
+        fs::remove_file(&two).unwrap();
+        fs::write(
+            sessions.join("bad.jsonl"),
+            "{\"type\":\"session_meta\",\"payload\":{\"id\":\"bad\",\"cli_version\":\"9.9.9\"}}\n",
+        )
+        .unwrap();
+        refresh_agent_adapter(&database, &source, &adapter, 2_000)
+            .await
+            .unwrap();
+        let view = &list_agents(&database, 2_000).await.unwrap()[0];
+        assert_eq!(view.sessions.len(), 2, "a missing file is not deletion evidence");
+        assert_eq!(
+            view.source.latest_sync.as_ref().unwrap().result,
+            SyncResult::Partial
+        );
+        assert!(view.source.latest_sync.as_ref().unwrap().error.is_some());
+        assert_eq!(view.sessions[0].status.as_db_str(), "UNKNOWN");
+
+        let health = CodexAdapter::with_paths(PathBuf::from("missing-codex-home"), PathBuf::from("missing-codex.exe")).detect();
+        assert_eq!(health.health, SourceHealthStatus::Unavailable);
+        assert!(health.reason.is_some());
     }
 }
