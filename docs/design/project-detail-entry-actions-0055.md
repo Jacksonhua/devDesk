@@ -75,7 +75,10 @@ ProjectPath／Git 并记录路径可访问性；不访问 GitHub，也不修改 
 - `cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml --all -- --check`：通过。
 - `cargo clippy --manifest-path apps/desktop/src-tauri/Cargo.toml --all-targets -- -D warnings`：通过。
 - 前端聚焦测试 `Projects.test.tsx`、`ProjectGrouping.test.tsx`、`App.test.tsx`、
-  `App.navigation.test.tsx`、`StartupRecovery.test.tsx`：见最终合并验证记录。
+  `App.navigation.test.tsx`、`StartupRecovery.test.tsx`：**5 文件 / 100 项通过**（新增 8 个
+  Project detail 场景后 `Projects.test.tsx` 为 68 项）。
+- 前端全量 `vitest run --maxWorkers=2 --testTimeout=20000`：**32 文件 / 458 项通过**。
+- `pnpm --dir apps/desktop build`：通过；只有既有 >500kB chunk 提示。
 
 ### 前端测试覆盖
 
@@ -92,7 +95,26 @@ ProjectPath／Git 并记录路径可访问性；不访问 GitHub，也不修改 
 
 ### 真实窗口抽查
 
-见最终验证记录。
+使用隔离 QA 配置构建 debug Tauri exe：identifier `com.devdesk.desktop.qa0055`、
+`appDirectoriesOverride=%TEMP%\devdesk-0055-qa-app`、独立
+`CARGO_TARGET_DIR=%TEMP%\devdesk-targets\0055-test`、`CARGO_PROFILE_DEV_DEBUG=0`、CDP 9235；
+QA 数据库由上一轮 QA 数据库副本的 SQLite backup 复制到新的 QA 根目录，生产数据库未写入。
+
+- **进入详情页自动观察**：导航到 `carr_demo`（Project id `f2f8dba8-…`）前，QA 数据库中的
+  `project_paths.last_verified_at` 与 `last_scanned_at` 为旧值 `1797765335860`；打开详情后页面
+  `observed-at` 为 `2026-12-23T11:19:50.495Z`，数据库两列与 `project_path_git_snapshots.observed_at`
+  都推进到 `1798024790495`。`source_sync_records` 最新一行是仅有的新 `git` SUCCEEDED 记录；
+  GitHub 来源时间未变化，未触发 GitHub 同步。
+- **真实资源管理器**：点击 `carr_demo` 工作区行的 `在资源管理器中打开 C:\Users\asd11\Documents\carr_demo`
+  按钮后，用 `Shell.Application.Windows()` 观察到新增 Explorer 窗口且 `LocationURL` 恰为
+  `file:///C:/Users/asd11/Documents/carr_demo`（不是父目录），随后已关闭该 QA 打开的窗口；
+  点击后按钮恢复可用、无错误提示、页面仍是同一详情路由。
+- **布局**：1280×860 下工作区按钮可见（28×28），`documentElement.scrollWidth - clientWidth = 0`；
+  760×900 下同样无横向溢出（`scrollWidth = clientWidth = 745`），按钮仍具
+  `aria-label="在资源管理器中打开 <rootPath>"` 且可用。
+- 真实应用截图：
+  [1280 宽屏：详情页 + 资源管理器入口](evidence/project-detail-entry-actions-0055-wide.png) ·
+  [760 窄屏：详情页无横向溢出](evidence/project-detail-entry-actions-0055-narrow.png)
 
 ## 4. 边界与已知限制
 

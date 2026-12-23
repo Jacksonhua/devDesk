@@ -115,7 +115,7 @@ mod tests {
     fn rejects_a_missing_path_without_guessing_a_parent() {
         let directory = tempfile::tempdir().expect("temporary directory");
         let missing = directory.path().join("removed-root");
-        let error = validate_explorer_directory(&missing).expect_err("missing path is rejected");
+        let error = open_directory_in_explorer(&missing).expect_err("missing path is rejected");
         assert_eq!(error.code, "path-unavailable");
     }
 
@@ -124,7 +124,7 @@ mod tests {
         let directory = tempfile::tempdir().expect("temporary directory");
         let file = directory.path().join("not-a-directory.txt");
         fs::write(&file, "file").expect("fixture file");
-        let error = validate_explorer_directory(&file).expect_err("file is rejected");
+        let error = open_directory_in_explorer(&file).expect_err("file is rejected");
         assert_eq!(error.code, "path-not-a-directory");
     }
 }
