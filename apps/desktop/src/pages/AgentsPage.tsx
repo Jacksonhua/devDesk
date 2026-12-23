@@ -231,7 +231,7 @@ function ProviderBlock({
             className="agents-state-panel"
             kind="unavailable"
             title="来源已停用"
-            description="启用 Codex 来源并刷新后，才会同步会话元数据。"
+            description={`启用 ${provider.displayName} 来源并刷新后，才会同步会话元数据。`}
           />
         )}
         {unavailable && (
@@ -423,7 +423,7 @@ export default function AgentsPage({ api = tauriApi }: { api?: DesktopApi }) {
         <p className="agents-scope-note">
           <Info size={13} strokeWidth={1.8} aria-hidden="true" />
           <span>
-            Codex 当前不提供会话级显式标题或状态。缺失字段保持为空，状态显示{' '}
+            来源未提供会话级显式标题或状态时，缺失字段保持为空，状态显示{' '}
             <span className="agents-mono">UNKNOWN</span>（不是失败）；不会从正文、提示词或最后一条记录推断。
           </span>
         </p>
