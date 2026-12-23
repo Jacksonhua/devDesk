@@ -24,3 +24,14 @@
 
 - 不写 ActivityEvent，不读正文/工具输出或自动处理标题；Codex 原生项目分组只读取它自己的项目/根目录名称，不读取会话 preview/first message。
 - 测试覆盖：精确与唯一祖先自动关联、缺失/未关联、共享根候选、用户选择项目/更改/保持未关联、归档项目不可选、任务式合并转移、软链接与大小写规范化、worktree 独立与共享 common dir 仅候选、Codex 原生项目/未归类、旧迁移 16 断言。
+
+## 最终验证（2026-12-24）
+
+- main 最终树全量 Rust 测试通过；`pnpm --dir apps/desktop exec vitest run --maxWorkers=2 --testTimeout=20000`
+  通过（33 文件 / 472 项）；`pnpm --dir apps/desktop build` 通过；`cargo fmt --all -- --check` 与
+  `cargo clippy --all-targets -- -D warnings` 通过。
+- 用真实本机 `CODEX_HOME` 做只读探测：内置 CLI 探测为 `AVAILABLE` / `0.180.0-alpha.5`；
+  本次共有 67 个 rollout 全部解析成功，Codex 原生项目分组可用，7 个分组、8 个未归类。
+  未读取正文或工具输出，未把真实会话 ID 写入仓库。
+- 本轮尝试启动 0018 的 QA 真实窗口时，桌面控制工具的系统授权请求超时并按工具要求停止重试，
+  因此本轮没有额外的 0018 真实窗口截图；UI 行为由 React 测试覆盖，后端真实数据由上述只读探测覆盖。
