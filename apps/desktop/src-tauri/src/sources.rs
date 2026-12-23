@@ -450,7 +450,25 @@ async fn build_source_view(
                 });
             }
         }
-        SourceType::Agent => {}
+        SourceType::Agent => {
+            if let Some(latest) = latest_sync.as_ref() {
+                for coverage in &latest.coverage {
+                    let last_confirmed_at = confirmations.get(&coverage.scope_key).copied();
+                    scopes.push(SourceScopeView {
+                        scope_key: coverage.scope_key.clone(),
+                        scope_label: coverage.scope_label.clone(),
+                        last_confirmed_at,
+                        freshness: evaluate_freshness(now, last_confirmed_at, row.refresh_ttl_ms),
+                        refreshed_in_latest: coverage.refreshed,
+                        reason: if coverage.refreshed {
+                            None
+                        } else {
+                            coverage.reason.clone()
+                        },
+                    });
+                }
+            }
+        }
     }
 
     let freshness = overall_freshness(now, &scopes, last_success_at, row.refresh_ttl_ms);
@@ -621,7 +639,10 @@ async fn check_source_health(row: &SourceRow) -> (SourceHealthStatus, Option<Sou
     match row.source_type {
         SourceType::Git => check_git_health().await,
         SourceType::ProjectScanner => check_scanner_health(row),
-        SourceType::Agent | SourceType::GitHub => (
+        SourceType::Agent => {
+            crate::agents::check_agent_source_health(row.provider_key.as_deref())
+        }
+        SourceType::GitHub => (
             SourceHealthStatus::Unsupported,
             Some(SourceReason::new(
                 "source-not-implemented",
@@ -677,7 +698,10 @@ pub async fn refresh_source(
             // records the scanner sync itself and refreshes config + health on success
             crate::projects::scan_directory(database, &root, now).await?;
         }
-        SourceType::Agent | SourceType::GitHub => {
+        SourceType::Agent => {
+            crate::agents::refresh_agent_source(database, &row, now).await?;
+        }
+        SourceType::GitHub => {
             return Err(ProjectError::new(
                 "source-unsupported",
                 "该来源类型的采集尚未接入。",

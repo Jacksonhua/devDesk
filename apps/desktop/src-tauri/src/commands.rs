@@ -1,4 +1,5 @@
 use crate::activity;
+use crate::agents::{self, AgentProviderView};
 use crate::application;
 use crate::credential_store::OsCredentialStore;
 use crate::domain::{
@@ -335,6 +336,16 @@ pub async fn refresh_source(
         .database()
         .map_err(|_| sources_database_unavailable())?;
     sources::refresh_source(&database, &source_id, application::unix_time_ms()).await
+}
+
+#[tauri::command]
+pub async fn list_agents(
+    state: tauri::State<'_, AppState>,
+) -> Result<Vec<AgentProviderView>, ProjectError> {
+    let database = state
+        .database()
+        .map_err(|_| sources_database_unavailable())?;
+    agents::list_agents(&database, application::unix_time_ms()).await
 }
 
 fn github_database_unavailable() -> ProjectError {
