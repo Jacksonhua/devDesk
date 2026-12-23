@@ -485,30 +485,67 @@ fn collect_session_paths(dir: &Path, paths: &mut Vec<PathBuf>) -> std::io::Resul
 fn find_bundled_codex_executable() -> Option<PathBuf> {
     #[cfg(windows)]
     {
-        let program_files = std::env::var_os("ProgramFiles")?;
-        let windows_apps = PathBuf::from(program_files).join("WindowsApps");
-        let mut packages: Vec<_> = fs::read_dir(windows_apps)
-            .ok()?
-            .filter_map(Result::ok)
-            .filter(|entry| {
-                entry
-                    .file_name()
-                    .to_string_lossy()
-                    .starts_with("OpenAI.Codex_")
-                    && entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false)
-            })
-            .collect();
-        packages.sort_by_key(|entry| std::cmp::Reverse(entry.file_name()));
-        packages
-            .into_iter()
-            .map(|package| {
-                package
-                    .path()
-                    .join("app")
-                    .join("resources")
-                    .join("codex.exe")
-            })
-            .find(|candidate| candidate.is_file())
+        fn from_readable_windows_apps() -> Option<PathBuf> {
+            let program_files = std::env::var_os("ProgramFiles")?;
+            let windows_apps = PathBuf::from(program_files).join("WindowsApps");
+            let mut packages: Vec<_> = fs::read_dir(windows_apps)
+                .ok()?
+                .filter_map(Result::ok)
+                .filter(|entry| {
+                    entry
+                        .file_name()
+                        .to_string_lossy()
+                        .starts_with("OpenAI.Codex_")
+                        && entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false)
+                })
+                .collect();
+            packages.sort_by_key(|entry| std::cmp::Reverse(entry.file_name()));
+            packages
+                .into_iter()
+                .map(|package| {
+                    package
+                        .path()
+                        .join("app")
+                        .join("resources")
+                        .join("codex.exe")
+                })
+                .find(|candidate| candidate.is_file())
+        }
+
+        fn from_appx_package_query() -> Option<PathBuf> {
+            // WindowsApps root listing is denied to unelevated users on current
+            // Windows. The read-only package query returns the installed
+            // location without requiring elevation.
+            let mut command = Command::new("powershell.exe");
+            command
+                .args([
+                    "-NoProfile",
+                    "-NonInteractive",
+                    "-Command",
+                    "Get-AppxPackage -Name 'OpenAI.Codex' | Sort-Object Version -Descending | Select-Object -First 1 -ExpandProperty InstallLocation",
+                ])
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null());
+            use std::os::windows::process::CommandExt;
+            command.creation_flags(0x08000000);
+            let output = command.output().ok()?;
+            if !output.status.success() {
+                return None;
+            }
+            let text = String::from_utf8_lossy(&output.stdout);
+            let install = text.lines().map(str::trim).find(|line| !line.is_empty())?;
+            if install.len() > 1024 {
+                return None;
+            }
+            let candidate = PathBuf::from(install)
+                .join("app")
+                .join("resources")
+                .join("codex.exe");
+            candidate.is_file().then_some(candidate)
+        }
+
+        from_readable_windows_apps().or_else(from_appx_package_query)
     }
     #[cfg(not(windows))]
     {
