@@ -4,9 +4,10 @@ title: AgentSession 项目关联与歧义确认
 milestone: M2
 type: AFK
 label: ready-for-agent
-status: in_progress
+status: done
 blocked_by: [4, 17]
 started_at: 2026-12-23T15:40:45.583Z
+completed_at: 2026-12-23T16:09:53.281Z
 ---
 
 # 0018 — AgentSession 项目关联与歧义确认
