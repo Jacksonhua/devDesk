@@ -1903,9 +1903,10 @@ async fn schema_adds_only_project_repos_with_per_project_dedupe_and_restrict_fk(
             "source_sync_coverage",
             "source_sync_records",
             "sources",
+            "task_links",
             "tasks"
         ],
-        "0006 adds Task and ActivityEvent tables, 0026 adds github_repos, 0028 adds the PR tables, 0029 adds the Issue tables; TaskLink, Review and notification tables remain absent"
+        "0006 adds Task and ActivityEvent tables, 0026 adds github_repos, 0028 adds the PR tables, 0029 adds the Issue tables, 0020 adds TaskLink; Review and notification tables remain absent"
     );
 
     let foreign_keys: i64 = sqlx::query_scalar("PRAGMA foreign_keys")

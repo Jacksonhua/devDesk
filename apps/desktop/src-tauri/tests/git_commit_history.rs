@@ -1507,6 +1507,7 @@ async fn schema_adds_only_two_history_tables_with_oid_checks_and_restrict_foreig
             "source_sync_coverage",
             "source_sync_records",
             "sources",
+            "task_links",
             "tasks",
         ]
     );

@@ -2222,6 +2222,7 @@ async fn migration_0009_adds_only_github_repos_with_stable_identity_schema() {
             "source_sync_coverage",
             "source_sync_records",
             "sources",
+            "task_links",
             "tasks",
         ]
     );
