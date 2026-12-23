@@ -4,8 +4,9 @@ title: "项目详情页：进入自动刷新与 Windows 资源管理器入口"
 milestone: M1
 type: AFK
 label: ready-for-agent
-status: open
+status: in_progress
 blocked_by: []
+started_at: 2026-12-23T11:02:50.243Z
 ---
 
 # 0055 — 项目详情页：进入自动刷新与 Windows 资源管理器入口
