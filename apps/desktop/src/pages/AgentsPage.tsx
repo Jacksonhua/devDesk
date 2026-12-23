@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
-import { Bot, Folder, Info, Lock, RefreshCw } from 'lucide-react';
+import { Bot, Folder, FolderKanban, Info, Lock, RefreshCw } from 'lucide-react';
 
 import {
   errorMessage,
   tauriApi,
+  type AgentProjectAssociation,
   type AgentProvider,
   type AgentSession,
   type DesktopApi,
+  type Project,
   type Source,
   type SourceHealthStatus,
 } from '../api';
@@ -36,7 +38,27 @@ function unavailableKind(status: SourceHealthStatus): StateKind {
   return 'unavailable';
 }
 
-function SessionRow({ session }: { session: AgentSession }) {
+const ASSOCIATION_LABEL: Record<AgentProjectAssociation, string> = {
+  AUTO: '自动关联',
+  CANDIDATE: '候选待确认',
+  USER: '用户确认',
+  UNASSOCIATED: '未关联',
+};
+
+function SessionRow({
+  session,
+  projects,
+  busy,
+  error,
+  onAssign,
+}: {
+  session: AgentSession;
+  projects: Project[];
+  busy: boolean;
+  error?: string;
+  onAssign: (sessionId: string, projectId: string | null) => void;
+}) {
+  const associationLabel = ASSOCIATION_LABEL[session.projectAssociation];
   return (
     <article className="agents-session-row" role="listitem">
       <div className="agents-session-ident">
@@ -54,6 +76,67 @@ function SessionRow({ session }: { session: AgentSession }) {
           <span className="agents-missing-value">未提供</span>
         )}
       </div>
+      <div
+        className="agents-project-cell"
+        data-association={session.projectAssociation}
+      >
+        <span className={`agents-association is-${session.projectAssociation.toLowerCase()}`}>
+          <i aria-hidden="true" />
+          <span>{associationLabel}</span>
+          {session.project && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span className="agents-project-name">{session.project.name}</span>
+              {session.project.status === 'archived' && (
+                <span className="agents-project-archived">已归档</span>
+              )}
+            </>
+          )}
+        </span>
+        {session.projectAssociation === 'CANDIDATE' && session.candidateProjects.length > 0 && (
+          <span className="agents-candidate-list">
+            候选：{session.candidateProjects.map((candidate) => candidate.name).join(' / ')}
+          </span>
+        )}
+        <div className="agents-association-actions">
+          <select
+            className="agents-project-select"
+            aria-label={`设置会话 ${session.externalSessionId} 的项目`}
+            value={session.projectId ?? ''}
+            disabled={busy}
+            onChange={(event) => {
+              if (event.target.value) onAssign(session.id, event.target.value);
+            }}
+          >
+            <option value="">{session.projectId ? '更改项目…' : '选择项目…'}</option>
+            {session.project?.status === 'archived' && (
+              <option value={session.project.id} disabled>
+                {session.project.name}（已归档）
+              </option>
+            )}
+            {projects.map((project) => (
+              <option key={project.id} value={project.id}>
+                {project.name}
+              </option>
+            ))}
+          </select>
+          {session.projectAssociation !== 'UNASSOCIATED' && (
+            <button
+              type="button"
+              className="agents-unlink-button"
+              disabled={busy}
+              onClick={() => onAssign(session.id, null)}
+            >
+              {session.projectAssociation === 'CANDIDATE' ? '保持未关联' : '解除关联'}
+            </button>
+          )}
+        </div>
+        {error && (
+          <span className="agents-session-error" role="alert">
+            {error}
+          </span>
+        )}
+      </div>
       {session.startedAt !== null ? (
         <time className="agents-time-cell" dateTime={isoDateTime(session.startedAt)}>
           {localTimestamp(session.startedAt)}
@@ -68,18 +151,51 @@ function SessionRow({ session }: { session: AgentSession }) {
   );
 }
 
+interface SessionGroup {
+  key: string;
+  label: string;
+  sessions: AgentSession[];
+}
+
+function groupSessionsBySourceProject(sessions: AgentSession[]): SessionGroup[] {
+  const byKey = new Map<string, SessionGroup>();
+  for (const session of sessions) {
+    const key = session.sourceGroupKey ?? '__unclassified__';
+    const label = session.sourceGroupLabel ?? '未归类';
+    const group = byKey.get(key);
+    if (group) {
+      group.sessions.push(session);
+    } else {
+      byKey.set(key, { key, label, sessions: [session] });
+    }
+  }
+  return Array.from(byKey.values()).sort((left, right) => {
+    if (left.key === '__unclassified__') return 1;
+    if (right.key === '__unclassified__') return -1;
+    return 0;
+  });
+}
+
 function ProviderBlock({
   provider,
   busy,
   actionError,
+  projects,
+  busySessionId,
+  sessionErrors,
   onToggle,
   onRefresh,
+  onAssign,
 }: {
   provider: AgentProvider;
   busy: boolean;
   actionError?: string;
+  projects: Project[];
+  busySessionId: string | null;
+  sessionErrors: Record<string, string>;
   onToggle: (source: Source, enabled: boolean) => void;
   onRefresh: (source: Source) => void;
+  onAssign: (sessionId: string, projectId: string | null) => void;
 }) {
   const { source, sessions } = provider;
   const healthReady = source.health.status === 'AVAILABLE';
@@ -221,7 +337,9 @@ function ProviderBlock({
                 {sessions.length}
               </span>
             </div>
-            <p className="agents-sessions-sub">按来源时间排序 · 仅显示已确认元数据</p>
+            <p className="agents-sessions-sub">
+              按 Codex 项目分组 · 组内按来源时间排序 · 未命中项目根时归入未归类
+            </p>
           </div>
           <span className="agents-sessions-note">来源明确给出的字段</span>
         </header>
@@ -259,14 +377,43 @@ function ProviderBlock({
             <div className="agents-session-columns" aria-hidden="true">
               <span>会话</span>
               <span>工作目录</span>
+              <span>项目</span>
               <span>来源时间</span>
               <span>状态</span>
             </div>
-            <div className="agents-session-list" role="list" aria-label={`${provider.displayName} 已同步会话`}>
-              {sessions.map((session) => (
-                <SessionRow key={session.id} session={session} />
-              ))}
-            </div>
+            {groupSessionsBySourceProject(sessions).map((group) => (
+              <section
+                key={group.key}
+                className="agents-source-group"
+                aria-labelledby={`agents-group-${provider.id}-${group.key}`}
+              >
+                <header className="agents-source-group-head">
+                  <span className="agents-source-group-title">
+                    <FolderKanban size={14} strokeWidth={1.8} aria-hidden="true" />
+                    <h3 id={`agents-group-${provider.id}-${group.key}`}>{group.label}</h3>
+                  </span>
+                  <span className="agents-source-group-count">
+                    {group.sessions.length} 个会话
+                  </span>
+                </header>
+                <div
+                  className="agents-session-list"
+                  role="list"
+                  aria-label={`${provider.displayName} · ${group.label} 会话`}
+                >
+                  {group.sessions.map((session) => (
+                    <SessionRow
+                      key={session.id}
+                      session={session}
+                      projects={projects}
+                      busy={busySessionId === session.id}
+                      error={sessionErrors[session.id]}
+                      onAssign={onAssign}
+                    />
+                  ))}
+                </div>
+              </section>
+            ))}
           </>
         )}
       </section>
@@ -281,10 +428,13 @@ function ProviderBlock({
  */
 export default function AgentsPage({ api = tauriApi }: { api?: DesktopApi }) {
   const [providers, setProviders] = useState<AgentProvider[] | null>(null);
+  const [projects, setProjects] = useState<Project[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [busySourceId, setBusySourceId] = useState<string | null>(null);
+  const [busySessionId, setBusySessionId] = useState<string | null>(null);
   const [actionErrors, setActionErrors] = useState<Record<string, string>>({});
+  const [sessionErrors, setSessionErrors] = useState<Record<string, string>>({});
   const [lastLoadedAt, setLastLoadedAt] = useState<number | null>(null);
   const requestRef = useRef(0);
 
@@ -293,9 +443,10 @@ export default function AgentsPage({ api = tauriApi }: { api?: DesktopApi }) {
     setLoading(true);
     setLoadError(null);
     try {
-      const next = await api.listAgents();
+      const [next, nextProjects] = await Promise.all([api.listAgents(), api.listProjects()]);
       if (requestId !== requestRef.current) return;
       setProviders(next);
+      setProjects(nextProjects);
       setLastLoadedAt(Date.now());
     } catch (error) {
       if (requestId !== requestRef.current) return;
@@ -347,13 +498,22 @@ export default function AgentsPage({ api = tauriApi }: { api?: DesktopApi }) {
     });
     try {
       await api.refreshSource(source.id);
-      const next = await api.listAgents();
+      const [next, nextProjects] = await Promise.all([
+        api.listAgents(),
+        api.listProjects(),
+      ]);
       setProviders(next);
+      setProjects(nextProjects);
       setLastLoadedAt(Date.now());
     } catch (error) {
       setActionErrors((current) => ({ ...current, [source.id]: errorMessage(error) }));
       try {
-        setProviders(await api.listAgents());
+        const [next, nextProjects] = await Promise.all([
+          api.listAgents(),
+          api.listProjects(),
+        ]);
+        setProviders(next);
+        setProjects(nextProjects);
       } catch {
         // The original refresh error is the actionable message; keep the last real view if
         // the follow-up read also fails.
@@ -363,10 +523,31 @@ export default function AgentsPage({ api = tauriApi }: { api?: DesktopApi }) {
     }
   }
 
+  async function assignProject(sessionId: string, projectId: string | null) {
+    setBusySessionId(sessionId);
+    setSessionErrors((current) => {
+      const next = { ...current };
+      delete next[sessionId];
+      return next;
+    });
+    try {
+      const next = await api.assignAgentSessionProject(sessionId, projectId);
+      setProviders(next);
+    } catch (error) {
+      setSessionErrors((current) => ({
+        ...current,
+        [sessionId]: errorMessage(error),
+      }));
+    } finally {
+      setBusySessionId(null);
+    }
+  }
+
   const latestSuccess = providers
     ?.map((provider) => provider.source.lastSuccessAt)
     .filter((value): value is number => value !== null)
     .reduce<number | null>((latest, value) => (latest === null || value > latest ? value : latest), null);
+  const activeProjects = projects.filter((project) => project.status === 'active');
 
   return (
     <main className="agents-page" aria-busy={loading || busySourceId !== null}>
@@ -414,8 +595,12 @@ export default function AgentsPage({ api = tauriApi }: { api?: DesktopApi }) {
           provider={provider}
           busy={busySourceId === provider.source.id}
           actionError={actionErrors[provider.source.id]}
+          projects={activeProjects}
+          busySessionId={busySessionId}
+          sessionErrors={sessionErrors}
           onToggle={(source, enabled) => { void toggleSource(source, enabled); }}
           onRefresh={(source) => { void refreshSource(source); }}
+          onAssign={(sessionId, projectId) => { void assignProject(sessionId, projectId); }}
         />
       ))}
 

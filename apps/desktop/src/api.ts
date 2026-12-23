@@ -427,12 +427,29 @@ export interface Source {
 }
 
 export type AgentSessionStatus = 'ACTIVE' | 'COMPLETED' | 'FAILED' | 'UNKNOWN';
+export type AgentProjectAssociation = 'AUTO' | 'CANDIDATE' | 'USER' | 'UNASSOCIATED';
+
+export interface AgentProjectRef {
+  id: string;
+  name: string;
+  status: ProjectStatus;
+}
+
+export interface AgentProjectCandidate {
+  id: string;
+  name: string;
+}
 
 export interface AgentSession {
   id: string;
   providerId: string;
   externalSessionId: string;
   projectId: string | null;
+  project: AgentProjectRef | null;
+  projectAssociation: AgentProjectAssociation;
+  candidateProjects: AgentProjectCandidate[];
+  sourceGroupKey: string | null;
+  sourceGroupLabel: string | null;
   title: string | null;
   workingDirectory: string | null;
   sourceReference: string | null;
@@ -724,6 +741,8 @@ export interface DesktopApi {
   refreshSource(sourceId: string): Promise<Source>;
   /** Verified local Agent providers, their unique Source and real session metadata. */
   listAgents(): Promise<AgentProvider[]>;
+  /** Explicitly associate (or keep unassociated) one AgentSession; returns the updated provider view. */
+  assignAgentSessionProject(sessionId: string, projectId: string | null): Promise<AgentProvider[]>;
   /**
    * Explicitly confirms one exact observed remote candidate identified by
    * `(locatorKind, normalizedLocator)` as a ProjectRepo (no remote access).
@@ -904,6 +923,8 @@ export const tauriApi: DesktopApi = {
     invoke<Source>('set_source_enabled', { sourceId, enabled }),
   refreshSource: (sourceId: string) => invoke<Source>('refresh_source', { sourceId }),
   listAgents: () => invoke<AgentProvider[]>('list_agents'),
+  assignAgentSessionProject: (sessionId: string, projectId: string | null) =>
+    invoke<AgentProvider[]>('assign_agent_session_project', { sessionId, projectId }),
   confirmProjectRepo: (
     projectId: string,
     locatorKind: RemoteLocatorKind,
