@@ -1414,15 +1414,15 @@ async fn version_2_database_upgrades_to_lifecycle_schema_and_preserves_projects_
         .expect("a version-2 database upgrades in place");
     let health = inspect_health(&upgraded).await.unwrap();
     assert_eq!(health.state, devdesk_lib::domain::HealthState::Ready);
-    assert_eq!(health.migration_version, 14);
-    assert_eq!(health.migrations.len(), 14);
+    assert_eq!(health.migration_version, 15);
+    assert_eq!(health.migrations.len(), 15);
     assert_eq!(
         health
             .migrations
             .iter()
             .map(|migration| migration.version)
             .collect::<Vec<_>>(),
-        vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+        vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
     );
     assert!(health.migrations.iter().all(|migration| migration.success));
 
@@ -1503,8 +1503,8 @@ async fn version_2_database_upgrades_to_lifecycle_schema_and_preserves_projects_
     upgraded.close().await;
     let reopened = initialize_database(app_data.path()).await.unwrap();
     let health = inspect_health(&reopened).await.unwrap();
-    assert_eq!(health.migration_version, 14);
-    assert_eq!(health.migrations.len(), 14);
+    assert_eq!(health.migration_version, 15);
+    assert_eq!(health.migrations.len(), 15);
     assert_eq!(list_persistence_checks(&reopened).await.unwrap().len(), 1);
     assert_eq!(table_count(&reopened, "projects").await, 1);
 }
@@ -1525,6 +1525,8 @@ async fn schema_contains_no_out_of_scope_future_entities() {
         tables,
         vec![
             "activity_events",
+            "agent_providers",
+            "agent_sessions",
             "github_connection",
             "github_issue_pages",
             "github_issues",
@@ -1546,7 +1548,7 @@ async fn schema_contains_no_out_of_scope_future_entities() {
             "sources",
             "tasks"
         ],
-        "0006 adds Task and ActivityEvent tables, 0026 adds github_repos, 0028 adds the PR tables, 0029 adds the Issue tables; still no TaskLink, AgentSession, Review or notification placeholders"
+        "0006 adds Task and ActivityEvent tables, 0026 adds github_repos, 0028 adds the PR tables, 0029 adds the Issue tables; TaskLink, Review and notification tables remain absent"
     );
     // Foreign keys stay enabled with the existing RESTRICT boundary: the schema has no
     // Project hard-delete cascade. (project_path_git_snapshots keeps its 0002 per-path

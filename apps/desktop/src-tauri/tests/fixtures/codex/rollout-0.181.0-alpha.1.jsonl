@@ -1,0 +1,2 @@
+{"timestamp":"2026-12-23T11:00:00Z","type":"session_meta","payload":{"id":"fixture-unsupported","timestamp":"2026-12-23T09:00:00Z","cwd":"C:\\work\\fixture-app","cli_version":"0.181.0-alpha.1","base_instructions":"BODY-PROBE-NEVER-STORE"}}
+{"timestamp":"2026-12-23T11:02:00Z","type":"response_item","payload":{"type":"function_call_output","output":"TOOL-OUTPUT-PROBE-NEVER-STORE"}}

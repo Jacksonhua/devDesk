@@ -37,6 +37,7 @@ function makeApi(overrides: Partial<DesktopApi> = {}): DesktopApi {
     shareProjectPath: vi.fn(),
     removeProjectPath: vi.fn(),
     listSources: vi.fn().mockResolvedValue([]),
+    listAgents: vi.fn().mockResolvedValue([]),
     setSourceEnabled: vi.fn(),
     refreshSource: vi.fn(),
     getGitHubConnection: vi.fn(),

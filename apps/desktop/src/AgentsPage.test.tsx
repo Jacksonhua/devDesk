@@ -1,0 +1,185 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+
+import type { AgentProvider, AgentSession, DesktopApi, Source } from './api';
+import AgentsPage from './pages/AgentsPage';
+
+const T = 1_798_000_000_000;
+
+function makeSession(overrides: Partial<AgentSession> = {}): AgentSession {
+  return {
+    id: 'internal-1',
+    providerId: 'codex',
+    externalSessionId: 'session-1',
+    projectId: null,
+    title: null,
+    workingDirectory: 'C:\\work\\demo',
+    sourceReference: 'sessions/2026/12/23/rollout-1.jsonl.zst',
+    status: 'UNKNOWN',
+    startedAt: T - 2_000,
+    endedAt: null,
+    lastActivityAt: null,
+    collectedAt: T,
+    createdAt: T - 2_000,
+    updatedAt: T - 2_000,
+    ...overrides,
+  };
+}
+
+function makeSource(overrides: Partial<Source> = {}): Source {
+  return {
+    id: 'agent_codex',
+    sourceType: 'AGENT',
+    providerKey: 'codex',
+    displayName: 'Codex',
+    enabled: true,
+    health: { status: 'AVAILABLE', reason: null, checkedAt: T - 1000 },
+    ttlMs: 300_000,
+    freshness: 'FRESH',
+    lastSuccessAt: T,
+    latestSync: {
+      id: 'sync-1',
+      sourceId: 'agent_codex',
+      startedAt: T - 1000,
+      finishedAt: T,
+      result: 'SUCCEEDED',
+      error: null,
+      coverage: [],
+    },
+    history: [],
+    scopes: [],
+    ...overrides,
+  };
+}
+
+function makeProvider(overrides: Partial<AgentProvider> = {}): AgentProvider {
+  return {
+    id: 'codex',
+    providerKey: 'codex',
+    displayName: 'Codex',
+    adapterKey: 'codex',
+    source: makeSource(),
+    sessions: [makeSession()],
+    ...overrides,
+  };
+}
+
+function makeApi(overrides: Partial<DesktopApi> = {}): DesktopApi {
+  return {
+    listAgents: vi.fn().mockResolvedValue([makeProvider()]),
+    setSourceEnabled: vi.fn(),
+    refreshSource: vi.fn(),
+    ...overrides,
+  } as unknown as DesktopApi;
+}
+
+describe('AgentsPage', () => {
+  it('shows loading, then real provider facts and explicit session metadata separately', async () => {
+    let resolve!: (providers: AgentProvider[]) => void;
+    const load = new Promise<AgentProvider[]>((accept) => { resolve = accept; });
+    const api = makeApi({ listAgents: vi.fn().mockReturnValue(load) });
+    render(<AgentsPage api={api} />);
+
+    expect(screen.getByText('正在读取 Agents…')).toBeTruthy();
+    resolve([makeProvider()]);
+
+    expect(await screen.findByRole('heading', { level: 2, name: 'Codex' })).toBeTruthy();
+    expect(screen.getByText('来源健康')).toBeTruthy();
+    expect(screen.getByText('AVAILABLE')).toBeTruthy();
+    expect(screen.getByText('FRESH')).toBeTruthy();
+    expect(screen.getByText('SUCCEEDED')).toBeTruthy();
+    expect(screen.getByText('最近成功确认')).toBeTruthy();
+    expect(screen.getByText('1 个会话已确认')).toBeTruthy();
+    expect(screen.getByText('session-1')).toBeTruthy();
+    expect(screen.getByText('未提供显式标题')).toBeTruthy();
+    expect(screen.getAllByText('UNKNOWN').length).toBeGreaterThan(0);
+    expect(screen.getByText('C:\\work\\demo')).toBeTruthy();
+    expect(screen.getByText('只读来源 · 仅元数据')).toBeTruthy();
+    expect(screen.getByText('不读取对话正文、推理或工具输出')).toBeTruthy();
+    expect(api.listAgents).toHaveBeenCalledOnce();
+  });
+
+  it('distinguishes an empty healthy source from an unavailable source', async () => {
+    const api = makeApi({
+      listAgents: vi.fn().mockResolvedValue([
+        makeProvider({
+          source: makeSource({
+            health: { status: 'UNAVAILABLE', reason: { code: 'codex-cli-missing', message: '未找到随桌面应用安装的 Codex CLI。' }, checkedAt: T },
+            freshness: 'UNVERIFIED',
+            lastSuccessAt: null,
+            latestSync: null,
+          }),
+          sessions: [],
+        }),
+      ]),
+    });
+    const { rerender } = render(<AgentsPage api={api} />);
+    expect(await screen.findByText('来源当前不可用')).toBeTruthy();
+    expect(screen.getAllByText('未找到随桌面应用安装的 Codex CLI。').length).toBeGreaterThan(0);
+    expect(screen.queryByText('尚无已同步会话')).toBeNull();
+
+    const emptyApi = makeApi({
+      listAgents: vi.fn().mockResolvedValue([makeProvider({ sessions: [] })]),
+    });
+    rerender(<AgentsPage api={emptyApi} />);
+    expect(await screen.findByText('尚无已同步会话')).toBeTruthy();
+    expect(screen.queryByText('来源当前不可用')).toBeNull();
+  });
+
+  it('toggles the unique Source and shows the real updated state', async () => {
+    const source = makeSource();
+    const disabled = makeSource({ enabled: false });
+    const api = makeApi({
+      setSourceEnabled: vi.fn().mockResolvedValue(disabled),
+      listAgents: vi.fn().mockResolvedValue([makeProvider({ source })]),
+    });
+    render(<AgentsPage api={api} />);
+    const checkbox = await screen.findByRole('checkbox', { name: '启用 Codex' });
+    expect((checkbox as HTMLInputElement).checked).toBe(true);
+
+    fireEvent.click(checkbox);
+    expect(api.setSourceEnabled).toHaveBeenCalledWith('agent_codex', false);
+    await waitFor(() => expect(screen.getByText('已停用')).toBeTruthy());
+    expect((screen.getByRole('button', { name: '刷新来源' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText('session-1')).toBeTruthy();
+  });
+
+  it('refreshes the source, reloads the real session view and keeps data on failure', async () => {
+    const first = makeProvider();
+    const refreshedSession = makeSession({ externalSessionId: 'session-2', id: 'internal-2' });
+    const refreshed = makeProvider({ sessions: [makeSession(), refreshedSession] });
+    const refreshSource = vi.fn().mockResolvedValue(makeSource());
+    const listAgents = vi.fn().mockResolvedValueOnce([first]).mockResolvedValueOnce([refreshed]);
+    const api = makeApi({ refreshSource, listAgents });
+    const { unmount } = render(<AgentsPage api={api} />);
+    await screen.findByText('session-1');
+    fireEvent.click(screen.getByRole('button', { name: '刷新来源' }));
+    expect(refreshSource).toHaveBeenCalledWith('agent_codex');
+    expect(await screen.findByText('session-2')).toBeTruthy();
+    expect(listAgents).toHaveBeenCalledTimes(2);
+    unmount();
+
+    const failingApi = makeApi({
+      refreshSource: vi.fn().mockRejectedValue({ code: 'source-disabled', message: '来源刷新失败。' }),
+      listAgents: vi.fn().mockResolvedValue([first]),
+    });
+    render(<AgentsPage api={failingApi} />);
+    await screen.findByText('session-1');
+    fireEvent.click(screen.getByRole('button', { name: '刷新来源' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('来源刷新失败。');
+    expect(screen.getByText('session-1')).toBeTruthy();
+  });
+
+  it('shows an honest load error and retries through the real API', async () => {
+    const api = makeApi({
+      listAgents: vi.fn()
+        .mockRejectedValueOnce({ code: 'database-error', message: '读取失败。' })
+        .mockResolvedValueOnce([makeProvider()]),
+    });
+    render(<AgentsPage api={api} />);
+    expect(await screen.findByText('无法读取 Agents')).toBeTruthy();
+    expect(screen.getByText('读取失败。')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '重试' }));
+    expect(await screen.findByRole('heading', { level: 2, name: 'Codex' })).toBeTruthy();
+  });
+});

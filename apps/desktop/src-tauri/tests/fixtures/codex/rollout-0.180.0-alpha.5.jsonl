@@ -1,0 +1,3 @@
+{"timestamp":"2026-12-23T11:00:00Z","type":"session_meta","payload":{"id":"fixture-session-1","session_id":"fixture-root","timestamp":"2026-12-23T09:00:00Z","cwd":"C:\\work\\fixture-app","cli_version":"0.180.0-alpha.5","base_instructions":"BODY-PROBE-NEVER-STORE"}}
+{"timestamp":"2026-12-23T11:01:00Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"BODY-PROBE-NEVER-STORE"}]}}
+{"timestamp":"2026-12-23T11:02:00Z","type":"response_item","payload":{"type":"function_call_output","output":"TOOL-OUTPUT-PROBE-NEVER-STORE"}}

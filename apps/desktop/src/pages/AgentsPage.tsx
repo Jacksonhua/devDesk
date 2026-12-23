@@ -1,0 +1,433 @@
+import { useEffect, useRef, useState } from 'react';
+import { Bot, Folder, Info, Lock, RefreshCw } from 'lucide-react';
+
+import {
+  errorMessage,
+  tauriApi,
+  type AgentProvider,
+  type AgentSession,
+  type DesktopApi,
+  type Source,
+  type SourceHealthStatus,
+} from '../api';
+import { ThemeToggleButton } from '../ThemeToggleButton';
+import { Button, StatePanel, StatusBadge, type StateKind } from '../ui';
+import { clockTime } from '../overview/overviewFormat';
+import { localTimestamp, isoDateTime } from './projectFormat';
+import {
+  SOURCE_FRESHNESS_LABEL,
+  SOURCE_HEALTH_LABEL,
+  SOURCE_SYNC_LABEL,
+  sourceFreshnessTone,
+  sourceHealthTone,
+  sourceSyncTone,
+} from './sourceFormat';
+import './agentsPage.css';
+
+function healthInlineTone(status: SourceHealthStatus): string {
+  if (status === 'AVAILABLE') return 'success';
+  if (status === 'UNSUPPORTED' || status === 'UNKNOWN') return 'neutral';
+  return 'attention';
+}
+
+function unavailableKind(status: SourceHealthStatus): StateKind {
+  if (status === 'PERMISSION_DENIED') return 'permission-denied';
+  if (status === 'ERROR') return 'error';
+  return 'unavailable';
+}
+
+function SessionRow({ session }: { session: AgentSession }) {
+  return (
+    <article className="agents-session-row" role="listitem">
+      <div className="agents-session-ident">
+        {session.title && <span className="agents-session-title">{session.title}</span>}
+        <span className={`agents-session-id${session.title ? ' is-secondary' : ''}`}>
+          {session.externalSessionId}
+        </span>
+        {!session.title && <span className="agents-session-title-empty">未提供显式标题</span>}
+      </div>
+      <div className="agents-dir-cell">
+        <Folder size={13} strokeWidth={1.8} aria-hidden="true" />
+        {session.workingDirectory ? (
+          <span className="agents-dir-path">{session.workingDirectory}</span>
+        ) : (
+          <span className="agents-missing-value">未提供</span>
+        )}
+      </div>
+      {session.startedAt !== null ? (
+        <time className="agents-time-cell" dateTime={isoDateTime(session.startedAt)}>
+          {localTimestamp(session.startedAt)}
+        </time>
+      ) : (
+        <span className="agents-missing-value">未提供</span>
+      )}
+      <div className="agents-status-cell">
+        <StatusBadge tone="neutral">{session.status}</StatusBadge>
+      </div>
+    </article>
+  );
+}
+
+function ProviderBlock({
+  provider,
+  busy,
+  actionError,
+  onToggle,
+  onRefresh,
+}: {
+  provider: AgentProvider;
+  busy: boolean;
+  actionError?: string;
+  onToggle: (source: Source, enabled: boolean) => void;
+  onRefresh: (source: Source) => void;
+}) {
+  const { source, sessions } = provider;
+  const healthReady = source.health.status === 'AVAILABLE';
+  const healthReason = source.health.reason?.message;
+  const latestSync = source.latestSync;
+  const unavailable = source.enabled && !healthReady;
+  const emptyAfterSuccess = source.enabled && healthReady && sessions.length === 0;
+
+  return (
+    <section className="agents-provider" aria-labelledby={`agent-provider-${provider.id}`}>
+      <div className="agents-provider-card">
+        <header className="agents-provider-head">
+          <div className="agents-provider-identity">
+            <span className="agents-provider-icon" aria-hidden="true">
+              <Bot size={19} strokeWidth={1.8} />
+            </span>
+            <div>
+              <div className="agents-provider-title-row">
+                <h2 id={`agent-provider-${provider.id}`}>{provider.displayName}</h2>
+                <span className={`agents-inline-health is-${healthInlineTone(source.health.status)}`}>
+                  <i aria-hidden="true" />
+                  {SOURCE_HEALTH_LABEL[source.health.status]}
+                </span>
+              </div>
+              <p className="agents-provider-subtitle">
+                只读来源 <span aria-hidden="true">·</span> 仅会话元数据
+              </p>
+            </div>
+          </div>
+          <div className="agents-provider-actions">
+            <label className="agents-source-toggle">
+              <input
+                type="checkbox"
+                checked={source.enabled}
+                disabled={busy}
+                aria-label={`启用 ${source.displayName}`}
+                onChange={(event) => onToggle(source, event.target.checked)}
+              />
+              <span>{source.enabled ? '已启用' : '已停用'}</span>
+            </label>
+            <Button
+              variant="ghost"
+              className="agents-refresh-button"
+              disabled={busy || !source.enabled}
+              onClick={() => onRefresh(source)}
+            >
+              <RefreshCw
+                size={14}
+                strokeWidth={1.8}
+                aria-hidden="true"
+                className={busy ? 'agents-spin' : undefined}
+              />
+              {busy ? '正在刷新…' : '刷新来源'}
+            </Button>
+          </div>
+        </header>
+
+        {actionError && (
+          <p className="agents-action-error" role="alert">
+            {actionError}
+          </p>
+        )}
+
+        <dl className="agents-provider-facts" aria-label={`${provider.displayName} 来源状态`}>
+          <div className="agents-provider-fact">
+            <dt>来源健康</dt>
+            <dd className="agents-fact-value">
+              <StatusBadge tone={sourceHealthTone(source.health.status)}>
+                {source.health.status}
+              </StatusBadge>
+              <span className="agents-fact-cn">{SOURCE_HEALTH_LABEL[source.health.status]}</span>
+            </dd>
+            <dd className="agents-fact-sub">
+              {source.health.checkedAt !== null
+                ? `${localTimestamp(source.health.checkedAt)} 检查`
+                : '尚未检查'}
+            </dd>
+            {healthReason && <dd className="agents-reason">{healthReason}</dd>}
+          </div>
+          <div className="agents-provider-fact">
+            <dt>数据鲜度</dt>
+            <dd className="agents-fact-value">
+              <StatusBadge tone={sourceFreshnessTone(source.freshness)}>
+                {source.freshness}
+              </StatusBadge>
+              <span className="agents-fact-cn">{SOURCE_FRESHNESS_LABEL[source.freshness]}</span>
+            </dd>
+            <dd className="agents-fact-sub">内部 TTL 内</dd>
+          </div>
+          <div className="agents-provider-fact">
+            <dt>最近同步</dt>
+            <dd className="agents-fact-value">
+              {latestSync ? (
+                <>
+                  <StatusBadge tone={sourceSyncTone(latestSync.result)}>
+                    {latestSync.result}
+                  </StatusBadge>
+                  <span className="agents-fact-cn">{SOURCE_SYNC_LABEL[latestSync.result]}</span>
+                </>
+              ) : (
+                <span className="agents-missing-value">尚无同步记录</span>
+              )}
+            </dd>
+            <dd className="agents-fact-sub">
+              {latestSync ? `${localTimestamp(latestSync.startedAt)}–${localTimestamp(latestSync.finishedAt)}` : '尚未同步'}
+            </dd>
+            {latestSync?.error && <dd className="agents-reason">{latestSync.error.message}</dd>}
+          </div>
+          <div className="agents-provider-fact">
+            <dt>最近成功确认</dt>
+            <dd className="agents-fact-value">
+              {source.lastSuccessAt !== null ? (
+                <time className="agents-fact-time" dateTime={isoDateTime(source.lastSuccessAt)}>
+                  {localTimestamp(source.lastSuccessAt)}
+                </time>
+              ) : (
+                <span className="agents-missing-value">尚无成功确认</span>
+              )}
+            </dd>
+            <dd className="agents-fact-sub">{sessions.length} 个会话已确认</dd>
+          </div>
+        </dl>
+
+        <footer className="agents-provider-foot">
+          <span className="agents-readonly">
+            <Lock size={13} strokeWidth={1.8} aria-hidden="true" />
+            只读来源 · 仅元数据
+          </span>
+          <span>不读取对话正文、推理或工具输出</span>
+        </footer>
+      </div>
+
+      <section className="agents-sessions-panel" aria-labelledby={`agent-sessions-${provider.id}`}>
+        <header className="agents-sessions-head">
+          <div>
+            <div className="agents-sessions-title-line">
+              <h2 id={`agent-sessions-${provider.id}`}>已同步会话</h2>
+              <span className="agents-count-chip" aria-label={`${sessions.length} 个会话`}>
+                {sessions.length}
+              </span>
+            </div>
+            <p className="agents-sessions-sub">按来源时间排序 · 仅显示已确认元数据</p>
+          </div>
+          <span className="agents-sessions-note">来源明确给出的字段</span>
+        </header>
+
+        {!source.enabled && sessions.length === 0 && (
+          <StatePanel
+            className="agents-state-panel"
+            kind="unavailable"
+            title="来源已停用"
+            description={`启用 ${provider.displayName} 来源并刷新后，才会同步会话元数据。`}
+          />
+        )}
+        {unavailable && (
+          <StatePanel
+            className="agents-state-panel"
+            kind={unavailableKind(source.health.status)}
+            title={`来源当前${SOURCE_HEALTH_LABEL[source.health.status]}`}
+            description={healthReason ?? '来源健康检查还未确认可用。请稍后重试。'}
+          />
+        )}
+        {emptyAfterSuccess && (
+          <StatePanel
+            className="agents-state-panel"
+            kind="empty"
+            title={latestSync?.result === 'SUCCEEDED' ? '尚无已同步会话' : '尚未完成首次同步'}
+            description={
+              latestSync?.result === 'SUCCEEDED'
+                ? '来源可用，本次同步没有发现可展示的会话。'
+                : '来源可用，等待第一次成功的只读扫描。'
+            }
+          />
+        )}
+        {sessions.length > 0 && (
+          <>
+            <div className="agents-session-columns" aria-hidden="true">
+              <span>会话</span>
+              <span>工作目录</span>
+              <span>来源时间</span>
+              <span>状态</span>
+            </div>
+            <div className="agents-session-list" role="list" aria-label={`${provider.displayName} 已同步会话`}>
+              {sessions.map((session) => (
+                <SessionRow key={session.id} session={session} />
+              ))}
+            </div>
+          </>
+        )}
+      </section>
+    </section>
+  );
+}
+
+/**
+ * Read-only Agents view: every provider is rendered from the real AgentProvider
+ * read model, with its unique Source health, sync, freshness and explicit
+ * session metadata kept as separate facts.
+ */
+export default function AgentsPage({ api = tauriApi }: { api?: DesktopApi }) {
+  const [providers, setProviders] = useState<AgentProvider[] | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [busySourceId, setBusySourceId] = useState<string | null>(null);
+  const [actionErrors, setActionErrors] = useState<Record<string, string>>({});
+  const [lastLoadedAt, setLastLoadedAt] = useState<number | null>(null);
+  const requestRef = useRef(0);
+
+  async function loadAgents() {
+    const requestId = ++requestRef.current;
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const next = await api.listAgents();
+      if (requestId !== requestRef.current) return;
+      setProviders(next);
+      setLastLoadedAt(Date.now());
+    } catch (error) {
+      if (requestId !== requestRef.current) return;
+      setProviders(null);
+      setLoadError(errorMessage(error));
+    } finally {
+      if (requestId === requestRef.current) setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    void loadAgents();
+    // The API object is the IPC boundary for this mount; refresh/retry are explicit actions.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    return () => {
+      requestRef.current += 1;
+    };
+  }, [api]);
+
+  async function toggleSource(source: Source, enabled: boolean) {
+    setBusySourceId(source.id);
+    setActionErrors((current) => {
+      const next = { ...current };
+      delete next[source.id];
+      return next;
+    });
+    try {
+      const updated = await api.setSourceEnabled(source.id, enabled);
+      setProviders((current) =>
+        current
+          ? current.map((provider) =>
+              provider.source.id === updated.id ? { ...provider, source: updated } : provider,
+            )
+          : current,
+      );
+    } catch (error) {
+      setActionErrors((current) => ({ ...current, [source.id]: errorMessage(error) }));
+    } finally {
+      setBusySourceId(null);
+    }
+  }
+
+  async function refreshSource(source: Source) {
+    setBusySourceId(source.id);
+    setActionErrors((current) => {
+      const next = { ...current };
+      delete next[source.id];
+      return next;
+    });
+    try {
+      await api.refreshSource(source.id);
+      const next = await api.listAgents();
+      setProviders(next);
+      setLastLoadedAt(Date.now());
+    } catch (error) {
+      setActionErrors((current) => ({ ...current, [source.id]: errorMessage(error) }));
+      try {
+        setProviders(await api.listAgents());
+      } catch {
+        // The original refresh error is the actionable message; keep the last real view if
+        // the follow-up read also fails.
+      }
+    } finally {
+      setBusySourceId(null);
+    }
+  }
+
+  const latestSuccess = providers
+    ?.map((provider) => provider.source.lastSuccessAt)
+    .filter((value): value is number => value !== null)
+    .reduce<number | null>((latest, value) => (latest === null || value > latest ? value : latest), null);
+
+  return (
+    <main className="agents-page" aria-busy={loading || busySourceId !== null}>
+      <header className="agents-head">
+        <div>
+          <h1>Agents</h1>
+          <p className="agents-lede">查看已验证的本地 AI Coding 工具及其会话元数据。</p>
+        </div>
+        <div className="agents-head-actions">
+          <span className="agents-updated">
+            {lastLoadedAt !== null ? `${clockTime(latestSuccess ?? lastLoadedAt)} 更新` : '尚未确认'}
+          </span>
+          <ThemeToggleButton />
+        </div>
+      </header>
+
+      {loading && providers === null && (
+        <StatePanel
+          kind="loading"
+          title="正在读取 Agents…"
+          description="正在读取本地 Provider、唯一 Source 与已同步会话。"
+        />
+      )}
+
+      {loadError && (
+        <StatePanel
+          kind="error"
+          title="无法读取 Agents"
+          description={loadError}
+          action={<Button onClick={() => { void loadAgents(); }}>重试</Button>}
+        />
+      )}
+
+      {!loading && !loadError && providers !== null && providers.length === 0 && (
+        <StatePanel
+          kind="empty"
+          title="还没有 Agent 来源"
+          description="经过验证的本地 AI Coding 工具会显示在这里。"
+        />
+      )}
+
+      {providers?.map((provider) => (
+        <ProviderBlock
+          key={provider.id}
+          provider={provider}
+          busy={busySourceId === provider.source.id}
+          actionError={actionErrors[provider.source.id]}
+          onToggle={(source, enabled) => { void toggleSource(source, enabled); }}
+          onRefresh={(source) => { void refreshSource(source); }}
+        />
+      ))}
+
+      {providers !== null && providers.length > 0 && (
+        <p className="agents-scope-note">
+          <Info size={13} strokeWidth={1.8} aria-hidden="true" />
+          <span>
+            来源未提供会话级显式标题或状态时，缺失字段保持为空，状态显示{' '}
+            <span className="agents-mono">UNKNOWN</span>（不是失败）；不会从正文、提示词或最后一条记录推断。
+          </span>
+        </p>
+      )}
+    </main>
+  );
+}

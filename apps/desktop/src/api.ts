@@ -426,6 +426,34 @@ export interface Source {
   scopes: SourceScope[];
 }
 
+export type AgentSessionStatus = 'ACTIVE' | 'COMPLETED' | 'FAILED' | 'UNKNOWN';
+
+export interface AgentSession {
+  id: string;
+  providerId: string;
+  externalSessionId: string;
+  projectId: string | null;
+  title: string | null;
+  workingDirectory: string | null;
+  sourceReference: string | null;
+  status: AgentSessionStatus;
+  startedAt: number | null;
+  endedAt: number | null;
+  lastActivityAt: number | null;
+  collectedAt: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface AgentProvider {
+  id: string;
+  providerKey: string;
+  displayName: string;
+  adapterKey: string;
+  source: Source;
+  sessions: AgentSession[];
+}
+
 export type GitHubConnectionState = 'DISCONNECTED' | 'CONNECTED' | 'REAUTH_REQUIRED';
 
 /** Non-secret connection view. Tokens never cross the IPC boundary. */
@@ -694,6 +722,8 @@ export interface DesktopApi {
   setSourceEnabled(sourceId: string, enabled: boolean): Promise<Source>;
   /** Health-checks the source, then collects it when healthy. */
   refreshSource(sourceId: string): Promise<Source>;
+  /** Verified local Agent providers, their unique Source and real session metadata. */
+  listAgents(): Promise<AgentProvider[]>;
   /**
    * Explicitly confirms one exact observed remote candidate identified by
    * `(locatorKind, normalizedLocator)` as a ProjectRepo (no remote access).
@@ -873,6 +903,7 @@ export const tauriApi: DesktopApi = {
   setSourceEnabled: (sourceId: string, enabled: boolean) =>
     invoke<Source>('set_source_enabled', { sourceId, enabled }),
   refreshSource: (sourceId: string) => invoke<Source>('refresh_source', { sourceId }),
+  listAgents: () => invoke<AgentProvider[]>('list_agents'),
   confirmProjectRepo: (
     projectId: string,
     locatorKind: RemoteLocatorKind,

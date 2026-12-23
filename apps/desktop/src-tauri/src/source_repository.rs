@@ -273,6 +273,23 @@ impl<'a> SourceRepository<'a> {
         row.as_ref().map(source_from_row).transpose()
     }
 
+    pub async fn find_agent_source_by_provider_key(
+        &self,
+        provider_key: &str,
+    ) -> Result<Option<SourceRow>, sqlx::Error> {
+        let row = sqlx::query(
+            "SELECT id, source_type, provider_key, display_name, enabled, health, \
+                    health_reason_code, health_reason_message, health_checked_at, \
+                    config_json, refresh_ttl_ms \
+             FROM sources \
+             WHERE source_type = 'AGENT' AND provider_key = ?",
+        )
+        .bind(provider_key)
+        .fetch_optional(self.pool)
+        .await?;
+        row.as_ref().map(source_from_row).transpose()
+    }
+
     pub async fn set_enabled(
         &self,
         source_id: &str,
