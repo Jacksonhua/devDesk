@@ -801,6 +801,10 @@ async fn record_unavailable_sync(
                     crate::opencode::OPENCODE_SESSION_SCOPE_KEY,
                     crate::opencode::OPENCODE_SESSION_SCOPE_LABEL,
                 ),
+                Some(crate::claude_code::CLAUDE_PROVIDER_KEY) => (
+                    crate::claude_code::CLAUDE_SESSION_SCOPE_KEY,
+                    crate::claude_code::CLAUDE_SESSION_SCOPE_LABEL,
+                ),
                 _ => (
                     crate::agents::CODEX_SESSION_SCOPE_KEY,
                     crate::agents::CODEX_SESSION_SCOPE_LABEL,

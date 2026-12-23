@@ -658,7 +658,7 @@ fn parse_session_meta(line: &[u8]) -> Result<ScannedMeta, SourceReason> {
     })
 }
 
-fn parse_rfc3339_ms(value: &str) -> Option<i64> {
+pub(crate) fn parse_rfc3339_ms(value: &str) -> Option<i64> {
     let parsed = OffsetDateTime::parse(value.trim(), &Rfc3339).ok()?;
     i64::try_from(parsed.unix_timestamp_nanos() / 1_000_000).ok()
 }
@@ -853,6 +853,9 @@ pub fn adapter_for(provider_key: Option<&str>) -> Option<Box<dyn AgentAdapter>> 
         Some(CODEX_PROVIDER_KEY) => Some(Box::new(CodexAdapter::for_current_user())),
         Some(crate::opencode::OPENCODE_PROVIDER_KEY) => Some(Box::new(
             crate::opencode::OpenCodeAdapter::for_current_user(),
+        )),
+        Some(crate::claude_code::CLAUDE_PROVIDER_KEY) => Some(Box::new(
+            crate::claude_code::ClaudeCodeAdapter::for_current_user(),
         )),
         _ => None,
     }
@@ -2343,5 +2346,92 @@ mod tests {
         assert!(codex.source.latest_sync.is_none());
         assert!(codex.sessions.is_empty());
         let _ = writer.close().await;
+    }
+
+    #[tokio::test]
+    async fn claude_sync_registers_metadata_without_inventing_session_status() {
+        let app_data = tempdir().unwrap();
+        let database = initialize_database(app_data.path()).await.unwrap();
+        let source = SourceRepository::new(database.pool())
+            .get_row(crate::claude_code::CLAUDE_SOURCE_ID)
+            .await
+            .unwrap()
+            .unwrap();
+        let root = tempdir().unwrap();
+        let home = root.path().join("claude-home");
+        let project = home.join("projects").join("encoded-project");
+        fs::create_dir_all(&project).unwrap();
+        let lines = [
+            serde_json::json!({
+                "type": "user", "sessionId": "claude-e2e", "cwd": "C:\\work\\claude",
+                "version": "2.1.185", "timestamp": "2026-12-19T05:08:29.539Z",
+                "message": {"role": "user", "content": "BODY-PROBE-NEVER-STORE"}
+            }),
+            serde_json::json!({
+                "type": "assistant", "sessionId": "claude-e2e", "cwd": "C:\\work\\claude",
+                "version": "2.1.185", "timestamp": "2026-12-19T05:10:00.000Z",
+                "isApiErrorMessage": true, "error": "BODY-PROBE-NEVER-STORE",
+                "message": {"role": "assistant", "content": "BODY-PROBE-NEVER-STORE",
+                    "stop_reason": "end_turn"}
+            }),
+            serde_json::json!({
+                "type": "ai-title", "sessionId": "claude-e2e",
+                "aiTitle": "Claude explicit title"
+            }),
+        ];
+        fs::write(
+            project.join("claude-e2e.jsonl"),
+            format!(
+                "{}\n",
+                lines
+                    .iter()
+                    .map(|line| line.to_string())
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            ),
+        )
+        .unwrap();
+        let adapter = crate::claude_code::ClaudeCodeAdapter::with_paths(
+            home,
+            PathBuf::from("unused-claude.exe"),
+        );
+        refresh_agent_adapter(&database, &source, &adapter, 1_000)
+            .await
+            .unwrap();
+        let providers = list_agents(&database, 1_000).await.unwrap();
+        let provider = providers
+            .iter()
+            .find(|provider| provider.provider_key == "claude_code")
+            .unwrap();
+        assert_eq!(
+            provider.source.latest_sync.as_ref().unwrap().result,
+            SyncResult::Succeeded
+        );
+        assert_eq!(
+            provider.source.latest_sync.as_ref().unwrap().coverage[0].scope_key,
+            "claude_code_sessions"
+        );
+        let session = provider
+            .sessions
+            .iter()
+            .find(|session| session.external_session_id == "claude-e2e")
+            .unwrap();
+        assert_eq!(session.title.as_deref(), Some("Claude explicit title"));
+        assert_eq!(
+            session.working_directory.as_deref(),
+            Some("C:\\work\\claude")
+        );
+        assert_eq!(session.started_at, Some(1_797_656_909_539));
+        assert_eq!(session.last_activity_at, Some(1_797_657_000_000));
+        assert_eq!(session.ended_at, None);
+        assert_eq!(session.status, AgentSessionStatus::Unknown);
+        assert_eq!(session.status_native, None);
+        assert_eq!(session.status_observed_at, None);
+        assert!(agent_activity_events(&database).await.is_empty());
+        let codex = providers
+            .iter()
+            .find(|provider| provider.provider_key == CODEX_PROVIDER_KEY)
+            .unwrap();
+        assert!(codex.source.latest_sync.is_none());
     }
 }

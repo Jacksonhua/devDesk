@@ -96,7 +96,10 @@ async fn exact_and_unique_ancestor_paths_auto_associate_but_unknown_or_missing_s
     insert_session(&database, "s-missing", Some(&root_a.join("gone")), None).await;
 
     let providers = list_agents(&database, 100).await.unwrap();
-    let sessions = &providers[0].sessions;
+    let sessions: Vec<_> = providers
+        .into_iter()
+        .flat_map(|provider| provider.sessions)
+        .collect();
     let by_id = |id: &str| sessions.iter().find(|session| session.id == id).unwrap();
     assert_eq!(by_id("s-exact").project_id.as_deref(), Some("project-a"));
     assert_eq!(
@@ -364,7 +367,10 @@ async fn worktrees_stay_independent_and_shared_common_dir_only_offers_candidates
     insert_session(&database, "s-wt2", Some(&wt2), None).await;
 
     let providers = list_agents(&database, 100).await.unwrap();
-    let sessions = &providers[0].sessions;
+    let sessions: Vec<_> = providers
+        .into_iter()
+        .flat_map(|provider| provider.sessions)
+        .collect();
     let get = |id: &str| sessions.iter().find(|session| session.id == id).unwrap();
     assert_eq!(get("s-main").project_id.as_deref(), Some("main"));
     assert_eq!(

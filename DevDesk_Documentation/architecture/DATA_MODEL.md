@@ -83,6 +83,8 @@ V1 不保存摘要、对话正文或工具输出，不从内容推断标题；�
 
 **0021 实现（migration 0019）：** 除 Codex 外新增静态 Provider `opencode` 与唯一 Source `agent_opencode`。OpenCode 2.4.1 读取 `session_v2` 元数据与 `project` 上下文的只读 WAL 数据；`directory/title/time_created/time_updated` 映射 working_directory/title/started_at/last_activity_at，空闲时 `time_idle` 映射 ended_at；`time_busy > time_idle` → ACTIVE，空闲 `idle_outcome` succeeded/failed/interrupted → COMPLETED/FAILED/UNKNOWN（中断不当作失败）；无 outcome 不推断。其状态是 snapshot：`status_processed_count=0` 保留游标语义，首次完整扫描建基线无 Activity，之后只在实际状态转换时写同一套 `AGENT_SESSION_*` Activity。来源自带 project id 写 source_group_key／label（仅显示标签，不创建 DevDesk Project）。详见 [OpenCode Adapter（0021）](../../docs/design/opencode-adapter-0021.md)。
 
+**0022 实现（migration 0020）：** 新增静态 Provider `claude_code` 与唯一 Source `agent_claude_code`。Claude Code 2.1.185 的 JSONL 只读取白名单元数据 `sessionId/cwd/version/timestamp/aiTitle`；message/tool/attachment/lastPrompt/error 文本不进入 AgentSession（`aiTitle` 为显式来源标题）；最早时间戳→started_at、最新→last_activity_at，无可靠 ended_at。已验证记录没有会话级显式状态，全部保持 UNKNOWN 且不生成 AGENT Activity。`version` 缺失/未验证的会话跳过并报部分失败；损坏行跳过但保留其他有效记录。详见 [Claude Code Adapter（0022）](../../docs/design/claude-code-adapter-0022.md)。
+
 `working_directory` 与 ProjectPath 匹配时，精确命中或唯一归属于一个已确认根路径可自动关联；命中多个 Project，或只能依靠共同 Git 仓库推断时必须保持候选／由用户确认；无候选则保持未关联。monorepo 子目录不创建新 ProjectPath。
 
 ### 2.6 Task
