@@ -1201,6 +1201,7 @@
   .project-detail-page .pd-workspace-side { grid-column: 2; justify-content: flex-start; padding-top: 3px; }
   .project-detail-page .pd-workspace-meta { gap: 6px 14px; margin: 8px 0 0; }
   .project-detail-page .pd-warning { margin-left: 0; }
+  .project-detail-page .pd-open-error { margin-left: 0; }
   .project-detail-page .pd-workspace-details { margin-left: 0; }
   .project-detail-page .pd-repo-top { grid-template-columns: 30px minmax(0, 1fr); gap: 9px; }
   .project-detail-page .pd-repo-side { grid-column: 2; flex-wrap: wrap; justify-content: flex-start; padding-top: 5px; }
