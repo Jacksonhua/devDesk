@@ -56,14 +56,15 @@ struct ProjectState {
 }
 
 pub(crate) fn path_key(path: &str) -> String {
-    let mut value = path.trim();
-    if let Some(rest) = value.strip_prefix(r"\\?\UNC\") {
-        value = &value; // UNC paths are left untouched; Codex's normal Windows roots are drive paths.
-        let _ = rest;
+    let value = path.trim();
+    let unverbatim = if let Some(rest) = value.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{rest}")
     } else if let Some(rest) = value.strip_prefix(r"\\?\") {
-        value = rest;
-    }
-    let mut normalized = value.replace('/', "\\");
+        rest.to_string()
+    } else {
+        value.to_string()
+    };
+    let mut normalized = unverbatim.replace('/', "\\");
     while normalized.len() > 3 && normalized.ends_with('\\') {
         normalized.pop();
     }
