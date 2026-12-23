@@ -91,25 +91,25 @@ describe('GitHubConnectionPanel', () => {
     });
     render(<GitHubConnectionPanel api={api} />);
 
-    expect(await screen.findByText('尚未连接 GitHub')).toBeTruthy();
+    expect(await screen.findByText('DevDesk 还没有得到你的允许')).toBeTruthy();
     expect(screen.queryByRole('textbox')).toBeNull();
     expect(screen.queryByPlaceholderText(/token|PAT|访问令牌/i)).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: '连接 GitHub' }));
+    fireEvent.click(screen.getByRole('button', { name: '登录 GitHub 并允许 DevDesk' }));
     expect(await screen.findByText('ABCD-EFGH')).toBeTruthy();
     const link = screen.getByRole('link', { name: 'https://github.com/login/device' });
     expect(link.getAttribute('href')).toBe('https://github.com/login/device');
     expect(screen.getByText(/有效期至/)).toBeTruthy();
     expect(screen.getByText('等待你在 GitHub 批准…')).toBeTruthy();
     await waitFor(() => expect(pollGitHubDeviceFlow).toHaveBeenCalledWith('flow-1'));
-    expect(screen.queryByText('GitHub 已连接')).toBeNull();
+    expect(screen.queryByText('DevDesk 已得到你的允许')).toBeNull();
     expect(screen.queryByRole('button', { name: '清除本机凭据并断开' })).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: '取消等待' }));
     await waitFor(() => expect(cancelGitHubDeviceFlow).toHaveBeenCalledWith('flow-1'));
     await waitFor(() => expect(screen.queryByText('ABCD-EFGH')).toBeNull());
-    expect(screen.getByText('已取消 GitHub 授权。')).toBeTruthy();
-    expect(screen.getByRole('button', { name: '连接 GitHub' })).toBeTruthy();
+    expect(screen.getByText('已取消登录 GitHub。')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '登录 GitHub 并允许 DevDesk' })).toBeTruthy();
   });
 
   it('keeps the flow pending through pending and slow_down, then becomes connected only on CONNECTED', async () => {
@@ -132,17 +132,17 @@ describe('GitHubConnectionPanel', () => {
     });
     render(<GitHubConnectionPanel api={api} />);
 
-    await screen.findByText('尚未连接 GitHub');
-    fireEvent.click(screen.getByRole('button', { name: '连接 GitHub' }));
+    await screen.findByText('DevDesk 还没有得到你的允许');
+    fireEvent.click(screen.getByRole('button', { name: '登录 GitHub 并允许 DevDesk' }));
     expect(await screen.findByText('GitHub 要求降低轮询频率，继续等待…')).toBeTruthy();
-    expect(screen.queryByText('GitHub 已连接')).toBeNull();
-    expect(await screen.findByText('GitHub 已连接')).toBeTruthy();
+    expect(screen.queryByText('DevDesk 已得到你的允许')).toBeNull();
+    expect(await screen.findByText('DevDesk 已得到你的允许')).toBeTruthy();
     expect(pollGitHubDeviceFlow).toHaveBeenCalledTimes(3);
     expect(screen.getByText('清除本机凭据并断开')).toBeTruthy();
     expect(screen.getByRole('button', { name: '刷新访问令牌' })).toBeTruthy();
     expect(screen.getByText(/访问令牌有效期至/)).toBeTruthy();
     expect(screen.getByText(/刷新令牌有效期至/)).toBeTruthy();
-    expect(screen.getByText('已连接')).toBeTruthy();
+    expect(screen.getByText('已允许')).toBeTruthy();
     expect(screen.queryByText('ABCD-EFGH')).toBeNull();
   });
 
@@ -155,12 +155,12 @@ describe('GitHubConnectionPanel', () => {
     const api = makeApi({ pollGitHubDeviceFlow });
     render(<GitHubConnectionPanel api={api} />);
 
-    await screen.findByText('尚未连接 GitHub');
-    fireEvent.click(screen.getByRole('button', { name: '连接 GitHub' }));
+    await screen.findByText('DevDesk 还没有得到你的允许');
+    fireEvent.click(screen.getByRole('button', { name: '登录 GitHub 并允许 DevDesk' }));
     expect(await screen.findByText('配对码已过期，请重新发起授权。')).toBeTruthy();
     expect(screen.queryByText('ABCD-EFGH')).toBeNull();
-    expect(screen.queryByText('GitHub 已连接')).toBeNull();
-    expect(screen.getByRole('button', { name: '连接 GitHub' })).toBeTruthy();
+    expect(screen.queryByText('DevDesk 已得到你的允许')).toBeNull();
+    expect(screen.getByRole('button', { name: '登录 GitHub 并允许 DevDesk' })).toBeTruthy();
   });
 
   it('stops polling and shows an error when a device-flow poll request fails', async () => {
@@ -171,12 +171,12 @@ describe('GitHubConnectionPanel', () => {
     const api = makeApi({ pollGitHubDeviceFlow, cancelGitHubDeviceFlow });
     render(<GitHubConnectionPanel api={api} />);
 
-    await screen.findByText('尚未连接 GitHub');
-    fireEvent.click(screen.getByRole('button', { name: '连接 GitHub' }));
+    await screen.findByText('DevDesk 还没有得到你的允许');
+    fireEvent.click(screen.getByRole('button', { name: '登录 GitHub 并允许 DevDesk' }));
     expect(await screen.findByText('GitHub 网络请求失败，请稍后重试。')).toBeTruthy();
     await waitFor(() => expect(cancelGitHubDeviceFlow).toHaveBeenCalledWith('flow-1'));
     expect(screen.queryByText('ABCD-EFGH')).toBeNull();
-    expect(screen.queryByText('GitHub 已连接')).toBeNull();
+    expect(screen.queryByText('DevDesk 已得到你的允许')).toBeNull();
     expect(pollGitHubDeviceFlow).toHaveBeenCalledTimes(1);
   });
 
@@ -197,7 +197,7 @@ describe('GitHubConnectionPanel', () => {
     });
     render(<GitHubConnectionPanel api={api} />);
 
-    expect(await screen.findByText('GitHub 已连接')).toBeTruthy();
+    expect(await screen.findByText('DevDesk 已得到你的允许')).toBeTruthy();
     expect(screen.getByText('访问令牌已过期，需要刷新后才能继续读取 GitHub。')).toBeTruthy();
     expect(screen.getByText('尚未刷新')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '刷新访问令牌' }));
@@ -206,7 +206,7 @@ describe('GitHubConnectionPanel', () => {
     await waitFor(() => expect(
       screen.queryByText('访问令牌已过期，需要刷新后才能继续读取 GitHub。'),
     ).toBeNull());
-    expect(screen.getByText('GitHub 已连接')).toBeTruthy();
+    expect(screen.getByText('DevDesk 已得到你的允许')).toBeTruthy();
     expect(screen.queryByRole('textbox')).toBeNull();
   });
 
@@ -231,13 +231,13 @@ describe('GitHubConnectionPanel', () => {
     });
     render(<GitHubConnectionPanel api={api} />);
 
-    expect(await screen.findByText('GitHub 已连接')).toBeTruthy();
+    expect(await screen.findByText('DevDesk 已得到你的允许')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '刷新访问令牌' }));
-    expect(await screen.findByText('GitHub 需要重新授权')).toBeTruthy();
+    expect(await screen.findByText('DevDesk 需要重新得到你的允许')).toBeTruthy();
     expect(screen.getAllByText('GitHub 授权已失效，请重新授权。').length).toBeGreaterThan(0);
-    expect(screen.getByRole('button', { name: '重新授权' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '登录 GitHub 并允许 DevDesk' })).toBeTruthy();
     expect(screen.getByRole('button', { name: '清除本机凭据' })).toBeTruthy();
-    expect(screen.queryByText('GitHub 已连接')).toBeNull();
+    expect(screen.queryByText('DevDesk 已得到你的允许')).toBeNull();
   });
 
   it('clears a reauth-required local credential and shows recoverable disconnected state', async () => {
@@ -255,13 +255,13 @@ describe('GitHubConnectionPanel', () => {
     });
     render(<GitHubConnectionPanel api={api} />);
 
-    expect(await screen.findByText('GitHub 需要重新授权')).toBeTruthy();
+    expect(await screen.findByText('DevDesk 需要重新得到你的允许')).toBeTruthy();
     expect(screen.getByText('本机 GitHub 凭据缺失，请重新授权。')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '清除本机凭据' }));
     await waitFor(() => expect(clearGitHubCredentials).toHaveBeenCalledOnce());
-    expect(await screen.findByText('尚未连接 GitHub')).toBeTruthy();
+    expect(await screen.findByText('DevDesk 还没有得到你的允许')).toBeTruthy();
     expect(screen.getByText('已清除本机 GitHub 凭据。')).toBeTruthy();
-    expect(screen.queryByText('GitHub 需要重新授权')).toBeNull();
+    expect(screen.queryByText('DevDesk 需要重新得到你的允许')).toBeNull();
     expect(screen.queryByRole('textbox')).toBeNull();
   });
 
@@ -273,27 +273,21 @@ describe('GitHubConnectionPanel', () => {
     const api = makeApi({ getGitHubConnection });
     render(<GitHubConnectionPanel api={api} />);
 
-    expect(await screen.findByText('无法读取 GitHub 连接')).toBeTruthy();
+    expect(await screen.findByText('无法读取 DevDesk 的 GitHub 允许状态')).toBeTruthy();
     expect(screen.getByText('database locked')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '重试' }));
-    expect(await screen.findByText('尚未连接 GitHub')).toBeTruthy();
+    expect(await screen.findByText('DevDesk 还没有得到你的允许')).toBeTruthy();
     expect(getGitHubConnection).toHaveBeenCalledTimes(2);
   });
 
-  it('keeps the public GitHub App install entry visible in error and empty-catalog states', async () => {
+  it('offers the GitHub repository chooser only after DevDesk is allowed', async () => {
     const failed = makeApi({
       getGitHubConnection: vi.fn().mockRejectedValue(new Error('database locked')),
     });
     const first = render(<GitHubConnectionPanel api={failed} />);
-    expect(await screen.findByText('无法读取 GitHub 连接')).toBeTruthy();
-    const link = screen.getByRole('link', { name: '安装 / 配置 DevDesk GitHub App' });
-    expect(link.getAttribute('href')).toBe(
-      'https://github.com/apps/devdesk-jacksonhua/installations/new',
-    );
-    expect(link.getAttribute('target')).toBe('_blank');
-    expect(link.getAttribute('rel')).toBe('noreferrer');
-    expect(screen.getByText(/安装到你的 GitHub 账号或组织/)).toBeTruthy();
-    expect(screen.getByText(/不会修改 GitHub 上的安装范围/)).toBeTruthy();
+    expect(await screen.findByText('无法读取 DevDesk 的 GitHub 允许状态')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: '去 GitHub 选择仓库' })).toBeNull();
+    expect(screen.queryByText('选择 DevDesk 可以读取的仓库')).toBeNull();
     expect(screen.queryByPlaceholderText(/token|PAT|访问令牌/i)).toBeNull();
     first.unmount();
 
@@ -306,14 +300,19 @@ describe('GitHubConnectionPanel', () => {
       }),
     });
     render(<GitHubConnectionPanel api={connected} />);
-    expect(await screen.findByText('GitHub 已连接')).toBeTruthy();
+    expect(await screen.findByText('DevDesk 已得到你的允许')).toBeTruthy();
+    expect(screen.getByText('选择 DevDesk 可以读取的仓库')).toBeTruthy();
+    const link = screen.getByRole('link', { name: '去 GitHub 选择仓库' });
+    expect(link.getAttribute('href')).toBe(
+      'https://github.com/apps/devdesk-jacksonhua/installations/new',
+    );
+    expect(link.getAttribute('target')).toBe('_blank');
+    expect(link.getAttribute('rel')).toBe('noreferrer');
+    expect(screen.getByText(/在 GitHub 上让 GitHub App/)).toBeTruthy();
+    expect(screen.getAllByText(/不会修改 GitHub 上的仓库访问范围/).length).toBeGreaterThan(0);
     expect(
-      await screen.findByText(
-        '未发现 App 已安装且当前账号可访问的仓库。请到 GitHub 检查 App 安装范围、仓库访问权限或组织审批，然后刷新。',
-      ),
+      await screen.findByText(/还没有在 GitHub 上允许 DevDesk 读取的仓库/),
     ).toBeTruthy();
-    expect(
-      screen.getByRole('link', { name: '安装 / 配置 DevDesk GitHub App' }),
-    ).toBeTruthy();
+    expect(screen.getByRole('link', { name: '去 GitHub 选择仓库' })).toBeTruthy();
   });
 });

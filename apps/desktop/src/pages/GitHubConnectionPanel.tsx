@@ -12,8 +12,10 @@ import {
 import { Button, StatePanel, StatusBadge } from '../ui';
 import { GitHubRepositorySelection } from './GitHubRepositorySelection';
 import {
-  GITHUB_APP_INSTALL_LABEL,
+  GITHUB_ACCOUNT_NOT_ALLOWED,
   GITHUB_APP_INSTALL_URL,
+  GITHUB_CHOOSE_REPOS_LABEL,
+  GITHUB_LOGIN_LABEL,
 } from './projectGithubGuideModel';
 import { isoDateTime, localTimestamp } from './projectFormat';
 
@@ -24,9 +26,9 @@ interface GitHubConnectionPanelProps {
 type BusyAction = 'begin' | 'cancel' | 'refresh' | 'clear' | null;
 
 function connectionTitle(connection: GitHubConnection): string {
-  if (connection.state === 'CONNECTED') return 'GitHub 已连接';
-  if (connection.state === 'REAUTH_REQUIRED') return 'GitHub 需要重新授权';
-  return '尚未连接 GitHub';
+  if (connection.state === 'CONNECTED') return 'DevDesk 已得到你的允许';
+  if (connection.state === 'REAUTH_REQUIRED') return 'DevDesk 需要重新得到你的允许';
+  return 'DevDesk 还没有得到你的允许';
 }
 
 function connectionTone(connection: GitHubConnection): 'success' | 'attention' | 'neutral' {
@@ -91,14 +93,14 @@ export function GitHubConnectionPanel({ api = tauriApi }: GitHubConnectionPanelP
         if (result.connection) {
           setConnection(result.connection);
         }
-        setNotice('GitHub 已连接。');
+        setNotice('已允许 DevDesk 读取 GitHub。');
         return;
       }
       default: {
         activeFlowId.current = null;
         setFlow(null);
         setFlowPhase('waiting');
-        setActionError(result.reason?.message ?? 'GitHub 授权未完成，请重试。');
+        setActionError(result.reason?.message ?? '登录 GitHub 并允许 DevDesk 的流程未完成，请重试。');
       }
     }
   }
@@ -156,7 +158,7 @@ export function GitHubConnectionPanel({ api = tauriApi }: GitHubConnectionPanelP
       await api.cancelGitHubDeviceFlow(flowId);
       setFlow(null);
       setFlowPhase('waiting');
-      setNotice('已取消 GitHub 授权。');
+      setNotice('已取消登录 GitHub。');
       setActionError(null);
     } catch (error) {
       activeFlowId.current = flowId;
@@ -213,34 +215,38 @@ export function GitHubConnectionPanel({ api = tauriApi }: GitHubConnectionPanelP
     <section className="github-connection-section" aria-labelledby="github-connection-title">
       <div className="sources-heading">
         <div>
-          <p className="eyebrow">GITHUB CONNECTION</p>
-          <h2 id="github-connection-title">GitHub 连接</h2>
+          <p className="eyebrow">GITHUB PERMISSION</p>
+          <h2 id="github-connection-title">允许 DevDesk 读取 GitHub</h2>
           <p className="panel-copy">
-            仅连接一个 github.com 账号，使用 GitHub App device flow 与最小只读权限；
-            令牌只存入操作系统凭据库，本页不显示也不接收令牌或 PAT。
+            DevDesk 通过 GitHub App `DevDesk-Jacksonhua` 只读访问你允许的 GitHub 仓库；
+            访问令牌只存入操作系统凭据库，本页不显示也不接收令牌或 PAT。
           </p>
         </div>
       </div>
 
-      <p className="github-app-install-entry">
-        <a
-          className="github-app-install-link"
-          href={GITHUB_APP_INSTALL_URL}
-          target="_blank"
-          rel="noreferrer"
-        >
-          {GITHUB_APP_INSTALL_LABEL}
-          <ExternalLink size={13} strokeWidth={1.9} aria-hidden="true" />
-        </a>
-        <span>
-          安装到你的 GitHub 账号或组织，在 GitHub 只勾选要授权的仓库；DevDesk 不会修改 GitHub 上的安装范围。
-        </span>
-      </p>
+      {connection?.state === 'CONNECTED' && (
+        <div className="github-app-install-entry">
+          <strong>选择 DevDesk 可以读取的仓库</strong>
+          <a
+            className="github-app-install-link"
+            href={GITHUB_APP_INSTALL_URL}
+            target="_blank"
+            rel="noreferrer"
+          >
+            {GITHUB_CHOOSE_REPOS_LABEL}
+            <ExternalLink size={13} strokeWidth={1.9} aria-hidden="true" />
+          </a>
+          <span>
+            在 GitHub 上让 GitHub App `DevDesk-Jacksonhua` 只读你选择的仓库。DevDesk
+            不会修改 GitHub 上的仓库访问范围。
+          </span>
+        </div>
+      )}
 
       {loadError && (
         <StatePanel
           kind="error"
-          title="无法读取 GitHub 连接"
+          title="无法读取 DevDesk 的 GitHub 允许状态"
           description={loadError}
           action={<Button onClick={() => { void loadConnection(); }}>重试</Button>}
         />
@@ -249,7 +255,7 @@ export function GitHubConnectionPanel({ api = tauriApi }: GitHubConnectionPanelP
       {initialLoading && (
         <StatePanel
           kind="loading"
-          title="正在读取 GitHub 连接…"
+          title="正在读取 DevDesk 的 GitHub 允许状态…"
           description="通过 Tauri IPC 读取非秘密授权元数据；不会返回访问令牌。"
         />
       )}
@@ -269,10 +275,10 @@ export function GitHubConnectionPanel({ api = tauriApi }: GitHubConnectionPanelP
               <StatusBadge tone={connectionTone(connection)}>{connection.state}</StatusBadge>
               <span>
                 {connection.state === 'CONNECTED'
-                  ? '已连接'
+                  ? '已允许'
                   : connection.state === 'REAUTH_REQUIRED'
-                    ? '需要重新授权'
-                    : '未连接'}
+                    ? '需要重新允许'
+                    : '未允许'}
               </span>
             </div>
           </header>
@@ -280,7 +286,7 @@ export function GitHubConnectionPanel({ api = tauriApi }: GitHubConnectionPanelP
           {connection.state === 'DISCONNECTED' && (
             <>
               <p className="github-connection-copy">
-                连接后只读取 DevDesk 所需的仓库／Pull Request／Issue 最小只读权限；不使用宽泛的 OAuth App scope 或手填 PAT。
+                {GITHUB_ACCOUNT_NOT_ALLOWED}
               </p>
               <div className="github-connection-actions">
                 <Button
@@ -290,8 +296,8 @@ export function GitHubConnectionPanel({ api = tauriApi }: GitHubConnectionPanelP
                   {busy === 'begin'
                     ? '正在请求配对码…'
                     : flowWaiting
-                      ? '等待 GitHub 批准…'
-                      : '连接 GitHub'}
+                      ? '等待你在 GitHub 允许…'
+                      : GITHUB_LOGIN_LABEL}
                 </Button>
               </div>
             </>
@@ -300,7 +306,7 @@ export function GitHubConnectionPanel({ api = tauriApi }: GitHubConnectionPanelP
           {connection.state === 'REAUTH_REQUIRED' && (
             <>
               <p className="github-connection-copy">
-                GitHub 授权已失效，后续请求已停止。重新授权后才能恢复连接；已有历史快照不会删除。
+                {GITHUB_ACCOUNT_NOT_ALLOWED} 需要重新登录 GitHub 并允许 DevDesk；已有历史快照不会删除。
               </p>
               {connection.lastError && (
                 <p className="source-reason github-connection-error" role="alert">
@@ -313,7 +319,7 @@ export function GitHubConnectionPanel({ api = tauriApi }: GitHubConnectionPanelP
                   onClick={() => { void beginAuthorization(); }}
                   disabled={busyAny || flowWaiting}
                 >
-                  {busy === 'begin' ? '正在请求配对码…' : '重新授权'}
+                  {busy === 'begin' ? '正在请求配对码…' : GITHUB_LOGIN_LABEL}
                 </Button>
                 <Button
                   variant="quiet"
@@ -329,8 +335,8 @@ export function GitHubConnectionPanel({ api = tauriApi }: GitHubConnectionPanelP
           {connection.state === 'CONNECTED' && (
             <>
               <p className="github-connection-copy">
-                仅连接 1 个 github.com 账号。GitHub App 只读权限与安装范围由 GitHub 侧控制；
-                访问令牌到期前应使用刷新令牌轮换。
+                DevDesk 已得到你的允许，可以读取你在 GitHub 上允许 GitHub App `DevDesk-Jacksonhua`
+                读取的仓库。GitHub App 的只读权限与仓库访问范围由 GitHub 侧控制。
               </p>
               <dl className="github-connection-facts">
                 <div>
@@ -392,7 +398,8 @@ export function GitHubConnectionPanel({ api = tauriApi }: GitHubConnectionPanelP
               </div>
               <p className="github-connection-note">
                 这里只清除本机凭据并停止使用它，不会到 GitHub 撤销授权。若要在 GitHub 侧撤销，请到
-                Settings → Applications → Authorized GitHub Apps。历史快照保留，重新授权后可恢复。
+                Settings → Applications → Authorized GitHub Apps。历史快照保留，重新登录 GitHub
+                并允许 DevDesk 后可恢复。
               </p>
             </>
           )}

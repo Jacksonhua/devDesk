@@ -96,8 +96,8 @@ describe('GitHubRepositorySelection', () => {
     );
 
     expect(await screen.findByText('acme/alpha')).toBeTruthy();
-    expect(screen.getByText('已选同步范围（1）')).toBeTruthy();
-    expect(screen.getByText(/后台同步已暂停/)).toBeTruthy();
+    expect(screen.getByText('已加入读取列表（1）')).toBeTruthy();
+    expect(screen.getByText(/DevDesk 现在读不到你的 GitHub 仓库/)).toBeTruthy();
     expect(screen.getByRole('button', { name: '移除 acme/alpha' })).toBeTruthy();
     expect(screen.queryByRole('checkbox')).toBeNull();
     expect(listGithubAvailableRepositories).not.toHaveBeenCalled();
@@ -109,15 +109,15 @@ describe('GitHubRepositorySelection', () => {
     });
     render(<GitHubRepositorySelection api={api} connection={connected} />);
 
-    expect(await screen.findByText('已选同步范围（0）')).toBeTruthy();
-    expect(screen.getByText('尚未选择任何同步仓库。')).toBeTruthy();
+    expect(await screen.findByText('已加入读取列表（0）')).toBeTruthy();
+    expect(screen.getByText('还没有仓库加入 DevDesk 的读取列表。')).toBeTruthy();
     const checkboxes = await screen.findAllByRole('checkbox');
     expect(checkboxes).toHaveLength(3);
     for (const checkbox of checkboxes) {
       expect((checkbox as HTMLInputElement).checked).toBe(false);
     }
     expect(
-      (screen.getByRole('button', { name: '将选中的 0 个仓库加入同步' }) as HTMLButtonElement)
+      (screen.getByRole('button', { name: '将选中的 0 个仓库加入读取列表' }) as HTMLButtonElement)
         .disabled,
     ).toBe(true);
     expect(api.addGithubSyncRepositories).not.toHaveBeenCalled();
@@ -134,17 +134,17 @@ describe('GitHubRepositorySelection', () => {
     });
     render(<GitHubRepositorySelection api={api} connection={connected} />);
 
-    await screen.findByText('已选同步范围（0）');
+    await screen.findByText('已加入读取列表（0）');
     await screen.findByRole('checkbox', { name: '选择 acme/alpha' });
     fireEvent.click(screen.getByRole('checkbox', { name: '选择 acme/alpha' }));
     fireEvent.click(screen.getByRole('checkbox', { name: '选择 acme/beta' }));
-    const addButton = screen.getByRole('button', { name: '将选中的 2 个仓库加入同步' });
+    const addButton = screen.getByRole('button', { name: '将选中的 2 个仓库加入读取列表' });
     fireEvent.click(addButton);
 
     await waitFor(() => expect(addGithubSyncRepositories).toHaveBeenCalledTimes(1));
     expect(addGithubSyncRepositories).toHaveBeenCalledWith(['101', '102']);
-    expect(await screen.findByText('已加入 2 个同步仓库。')).toBeTruthy();
-    expect(screen.getByText('已选同步范围（2）')).toBeTruthy();
+    expect(await screen.findByText('已把 2 个仓库加入 DevDesk 的读取列表。')).toBeTruthy();
+    expect(screen.getByText('已加入读取列表（2）')).toBeTruthy();
     expect(screen.queryByRole('checkbox', { name: '选择 acme/alpha' })).toBeNull();
     expect(screen.queryByRole('checkbox', { name: '选择 acme/beta' })).toBeNull();
     expect(screen.getByRole('checkbox', { name: '选择 acme/gamma' })).toBeTruthy();
@@ -164,18 +164,18 @@ describe('GitHubRepositorySelection', () => {
     });
     render(<GitHubRepositorySelection api={api} connection={connected} />);
 
-    expect(await screen.findByText('已选同步范围（1）')).toBeTruthy();
+    expect(await screen.findByText('已加入读取列表（1）')).toBeTruthy();
     expect(screen.queryByRole('checkbox', { name: '选择 acme/alpha' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '移除 acme/alpha' }));
 
     await waitFor(() => expect(removeGithubSyncRepositories).toHaveBeenCalledWith(['101']));
-    expect(await screen.findByText(/已从同步范围移除 acme\/alpha；历史数据保留/)).toBeTruthy();
-    expect(screen.getByText('已选同步范围（0）')).toBeTruthy();
+    expect(await screen.findByText(/已从 DevDesk 的读取列表移除 acme\/alpha；历史数据保留/)).toBeTruthy();
+    expect(screen.getByText('已加入读取列表（0）')).toBeTruthy();
     const alphaCheckbox = await screen.findByRole('checkbox', { name: '选择 acme/alpha' });
     fireEvent.click(alphaCheckbox);
-    fireEvent.click(screen.getByRole('button', { name: '将选中的 1 个仓库加入同步' }));
+    fireEvent.click(screen.getByRole('button', { name: '将选中的 1 个仓库加入读取列表' }));
     await waitFor(() => expect(addGithubSyncRepositories).toHaveBeenCalledWith(['101']));
-    expect(await screen.findByText('已选同步范围（1）')).toBeTruthy();
+    expect(await screen.findByText('已加入读取列表（1）')).toBeTruthy();
   });
 
   it('surfaces installation and approval problems while keeping usable choices selectable', async () => {
@@ -194,7 +194,7 @@ describe('GitHubRepositorySelection', () => {
     expect(await screen.findByText(/可能仍在等待组织批准/)).toBeTruthy();
     expect(screen.getByText('github-installation-access-blocked')).toBeTruthy();
     expect(screen.getByRole('checkbox', { name: '选择 acme/alpha' })).toBeTruthy();
-    expect(screen.getByText('已选同步范围（0）')).toBeTruthy();
+    expect(screen.getByText('已加入读取列表（0）')).toBeTruthy();
     expect(api.addGithubSyncRepositories).not.toHaveBeenCalled();
   });
 
@@ -206,9 +206,9 @@ describe('GitHubRepositorySelection', () => {
     const api = makeApi({ listGithubAvailableRepositories });
     render(<GitHubRepositorySelection api={api} connection={connected} />);
 
-    expect(await screen.findByText('无法读取可选择的 GitHub 仓库')).toBeTruthy();
+    expect(await screen.findByText('无法检查 DevDesk 可以读取的 GitHub 仓库')).toBeTruthy();
     expect(screen.getByText('GitHub 网络请求失败，请稍后重试。')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: '重试读取可用仓库' }));
+    fireEvent.click(screen.getByRole('button', { name: '重试检查' }));
     expect(await screen.findByRole('checkbox', { name: '选择 acme/alpha' })).toBeTruthy();
     expect(listGithubAvailableRepositories).toHaveBeenCalledTimes(2);
   });
@@ -251,10 +251,10 @@ describe('GitHubRepositorySelection', () => {
 
     await screen.findByRole('checkbox', { name: '选择 acme/alpha' });
     fireEvent.click(screen.getByRole('checkbox', { name: '选择 acme/alpha' }));
-    fireEvent.click(screen.getByRole('button', { name: '将选中的 1 个仓库加入同步' }));
+    fireEvent.click(screen.getByRole('button', { name: '将选中的 1 个仓库加入读取列表' }));
     expect(await screen.findByText(/未加入同步/)).toBeTruthy();
     expect(screen.getByText('github-repository-not-available')).toBeTruthy();
-    expect(screen.getByText('已选同步范围（0）')).toBeTruthy();
+    expect(screen.getByText('已加入读取列表（0）')).toBeTruthy();
     expect(screen.getByRole('checkbox', { name: '选择 acme/alpha' })).toBeTruthy();
   });
 
@@ -266,8 +266,8 @@ describe('GitHubRepositorySelection', () => {
     render(<GitHubRepositorySelection api={api} connection={connected} />);
 
     expect(await screen.findByText('other/delta')).toBeTruthy();
-    expect(screen.getByText('已选同步范围（1）')).toBeTruthy();
-    expect(await screen.findByText(/当前未出现在可访问仓库列表中/)).toBeTruthy();
+    expect(screen.getByText('已加入读取列表（1）')).toBeTruthy();
+    expect(await screen.findByText(/当前未出现在可读取的仓库中/)).toBeTruthy();
     expect(screen.getByRole('checkbox', { name: '选择 acme/alpha' })).toBeTruthy();
   });
 });

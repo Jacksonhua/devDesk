@@ -5,16 +5,46 @@ import type {
   GitHubRepositoryCatalog,
   GitHubRepositoryProblem,
   GitHubSyncRepository,
+  Project,
   ProjectRepo,
+  ProjectRepoCandidate,
   ProjectRepoGithubMatch,
 } from '../api';
 
-/** Public installer page; never an owner-only `settings/apps/...` management page. */
+/** Public installer page; it lets the user allow DevDesk's GitHub App and choose repositories. */
 export const GITHUB_APP_INSTALL_URL =
   'https://github.com/apps/devdesk-jacksonhua/installations/new';
 
-/** Specific, human-readable link label used in Settings and on Projects cards. */
-export const GITHUB_APP_INSTALL_LABEL = '安装 / 配置 DevDesk GitHub App';
+/** User-facing actions for the two GitHub-side permission steps. */
+export const GITHUB_CHOOSE_REPOS_LABEL = '去 GitHub 选择仓库';
+export const GITHUB_ALLOW_REPO_LABEL = '去 GitHub 允许读取这个 GitHub 仓库';
+export const GITHUB_LOGIN_LABEL = '登录 GitHub 并允许 DevDesk';
+
+/** Short results, written from the user's point of view and never as internal states. */
+export const GITHUB_ACCOUNT_NOT_ALLOWED = 'DevDesk 还没有得到你的允许，不能读取你的 GitHub 仓库';
+export const GITHUB_REPO_UNREADABLE = 'DevDesk 现在读不到这个 GitHub 仓库';
+export const GITHUB_NO_CANDIDATE = '没找到能和这个项目对上的 GitHub 仓库';
+export const GITHUB_REMOTE_UNCONFIRMED = '发现了一个 GitHub 地址，还没确认';
+
+/** Device-flow errors that mean the GitHub account permission is no longer valid. */
+export const GITHUB_AUTH_INVALID_CODES: ReadonlySet<string> = new Set([
+  'github-authorization-revoked',
+  'github-reauth-required',
+  'github-credential-missing',
+  'github-credential-expired',
+]);
+
+/**
+ * Problem codes that mean the GitHub App's repository access must be changed on GitHub.
+ * Catalog problems with any other code are check failures (network/rate/API), not proof
+ * that the user needs to grant repository access.
+ */
+const GITHUB_ACCESS_PROBLEM_CODES: ReadonlySet<string> = new Set([
+  'github-installation-access-blocked',
+  'github-installation-not-found',
+  'github-installation-suspended',
+  'github-repository-not-available',
+]);
 
 export interface GitHubRepoRef {
   /** Lowercase comparison-only key, matching the backend candidate rule. */
@@ -37,7 +67,8 @@ export type GitHubCatalogState =
 /**
  * Everything derived from existing read-only API calls. There is no guide-specific
  * persistence here: confirmed links still live on ProjectRepo and snapshots stay in
- * their existing stores.
+ * their existing stores. `readFailures` is transient UI state for an automatic read
+ * that has stopped and needs an explicit retry.
  */
 export interface ProjectGitHubGuideData {
   connection: GitHubConnection;
@@ -45,19 +76,19 @@ export interface ProjectGitHubGuideData {
   synced: GitHubRepo[];
   matchesByProject: Readonly<Record<string, ProjectRepoGithubMatch[] | undefined>>;
   catalog: GitHubCatalogState;
+  readFailures?: Readonly<Record<string, GitHubGuideIssue>>;
 }
 
 export type ProjectGitHubGuideStep =
-  | { kind: 'connect' }
-  | { kind: 'reauthorize' }
-  | { kind: 'install-app' }
+  | { kind: 'login' }
+  | { kind: 'needs-access' }
+  | { kind: 'check-failed'; error: GitHubGuideIssue }
+  | { kind: 'read-failed'; error: GitHubGuideIssue }
   | { kind: 'add-to-scope'; repositoryId: string }
   | { kind: 'sync-repository'; repositoryId: string }
   | { kind: 'no-candidate' }
   | { kind: 'confirm-candidates'; candidates: GitHubRepoMatchInfo[] }
-  | { kind: 'matched'; linkedRepo: GitHubRepoMatchInfo }
-  | { kind: 'catalog-error'; error: GitHubGuideIssue }
-  | { kind: 'match-error' };
+  | { kind: 'matched'; linkedRepo: GitHubRepoMatchInfo };
 
 export interface ProjectGitHubGuide {
   projectRepoId: string;
@@ -65,6 +96,10 @@ export interface ProjectGitHubGuide {
   displayFullName: string;
   step: ProjectGitHubGuideStep;
   problems: GitHubRepositoryProblem[];
+}
+
+export function isGitHubAuthInvalidIssue(issue: GitHubGuideIssue | null): boolean {
+  return issue?.code != null && GITHUB_AUTH_INVALID_CODES.has(issue.code);
 }
 
 /**
@@ -100,10 +135,27 @@ export function isGitHubProjectRepo(repo: ProjectRepo): boolean {
 }
 
 /**
- * Derives exactly one next step for a GitHub ProjectRepo from existing facts.
- * Confirmed links are checked first and survive disconnection/sync failure. A connected
- * account's candidate matches are local evidence, so they do not depend on the live
- * catalog; a missing/failed catalog only blocks the steps that need it.
+ * Unconfirmed remote candidates that are unambiguously github.com URLs. Other locators
+ * never produce a GitHub guide. The original observed evidence stays on the candidate.
+ */
+export function unconfirmedGitHubRemoteCandidates(
+  project: Pick<Project, 'repoCandidates'>,
+): ProjectRepoCandidate[] {
+  return project.repoCandidates.filter(
+    (candidate) =>
+      !candidate.confirmed && parseGitHubRepoRef(candidate.normalizedLocator) !== null,
+  );
+}
+
+function issueFromProblem(problem: GitHubRepositoryProblem): GitHubGuideIssue {
+  return { code: problem.code, message: problem.message };
+}
+
+/**
+ * Derives exactly one user result for a confirmed github.com ProjectRepo from existing
+ * facts. A confirmed link always wins. An automatic read that stopped and needs a click
+ * becomes `read-failed`; it is cleared only by the retry path. Transient catalog failures
+ * keep the same short unreadable result but point the single action at re-checking.
  */
 export function deriveProjectGitHubGuide(
   repo: ProjectRepo,
@@ -115,8 +167,7 @@ export function deriveProjectGitHubGuide(
 
   const matches = data.matchesByProject[projectId];
   const match = matches?.find((item) => item.projectRepoId === repo.id);
-  const catalog =
-    data.catalog.status === 'ready' ? data.catalog.catalog : null;
+  const catalog = data.catalog.status === 'ready' ? data.catalog.catalog : null;
 
   const base = {
     projectRepoId: repo.id,
@@ -136,15 +187,25 @@ export function deriveProjectGitHubGuide(
     return {
       ...base,
       displayFullName: ref.fullName,
-      step: {
-        kind: data.connection.state === 'REAUTH_REQUIRED' ? 'reauthorize' : 'connect',
-      },
+      step: { kind: 'login' },
     };
   }
 
-  // Candidate evidence comes from already-synced local snapshots. It stays valid even
-  // if the live App catalog is unavailable, and never auto-confirms anything.
-  if (match && match.candidates.length > 0) {
+  const readFailure = data.readFailures?.[repo.id] ?? null;
+  if (readFailure) {
+    return {
+      ...base,
+      displayFullName: ref.fullName,
+      step: isGitHubAuthInvalidIssue(readFailure)
+        ? { kind: 'login' }
+        : { kind: 'read-failed', error: readFailure },
+    };
+  }
+
+  // Matching only happens against already-synced GitHubRepo snapshots. Existing local
+  // candidate evidence can be acted on without another live catalog request; one
+  // candidate is auto-linked by the controller, multiple candidates still need a choice.
+  if (match?.state === 'CANDIDATES' && match.candidates.length > 0) {
     return {
       ...base,
       displayFullName: ref.fullName,
@@ -156,7 +217,9 @@ export function deriveProjectGitHubGuide(
     return {
       ...base,
       displayFullName: ref.fullName,
-      step: { kind: 'catalog-error', error: data.catalog.error },
+      step: isGitHubAuthInvalidIssue(data.catalog.error)
+        ? { kind: 'login' }
+        : { kind: 'check-failed', error: data.catalog.error },
     };
   }
 
@@ -165,17 +228,9 @@ export function deriveProjectGitHubGuide(
       ...base,
       displayFullName: ref.fullName,
       step: {
-        kind: 'catalog-error',
-        error: { code: null, message: '可用仓库目录尚未读取，请重试。' },
+        kind: 'check-failed',
+        error: { code: null, message: '还没有完成检查，请重新检查。' },
       },
-    };
-  }
-
-  if (!match) {
-    return {
-      ...base,
-      displayFullName: ref.fullName,
-      step: { kind: 'match-error' },
     };
   }
 
@@ -183,13 +238,26 @@ export function deriveProjectGitHubGuide(
     (candidate) => githubFullNameKey(candidate.fullName) === ref.key,
   );
   if (!target) {
-    // Absence can mean the App is not installed, has no access, or approval is pending.
-    // The action therefore asks the user to check/configure access; it never claims a
-    // single inferred cause.
+    const authProblem = catalog.problems.find((problem) =>
+      GITHUB_AUTH_INVALID_CODES.has(problem.code),
+    );
+    if (authProblem) {
+      return { ...base, displayFullName: ref.fullName, step: { kind: 'login' } };
+    }
+    const checkProblem = catalog.problems.find(
+      (problem) => !GITHUB_ACCESS_PROBLEM_CODES.has(problem.code),
+    );
+    if (checkProblem) {
+      return {
+        ...base,
+        displayFullName: ref.fullName,
+        step: { kind: 'check-failed', error: issueFromProblem(checkProblem) },
+      };
+    }
     return {
       ...base,
       displayFullName: ref.fullName,
-      step: { kind: 'install-app' },
+      step: { kind: 'needs-access' },
     };
   }
 
@@ -206,6 +274,17 @@ export function deriveProjectGitHubGuide(
       ...base,
       displayFullName: target.fullName,
       step: { kind: 'sync-repository', repositoryId: target.repositoryId },
+    };
+  }
+
+  if (!match) {
+    return {
+      ...base,
+      displayFullName: target.fullName,
+      step: {
+        kind: 'check-failed',
+        error: { code: null, message: '还没有读到匹配结果，请重新检查。' },
+      },
     };
   }
 

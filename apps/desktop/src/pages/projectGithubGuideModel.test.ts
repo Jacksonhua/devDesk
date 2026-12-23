@@ -8,12 +8,14 @@ import type {
   GitHubRepositoryCatalog,
   GitHubSyncRepository,
   ProjectRepo,
+  ProjectRepoCandidate,
   ProjectRepoGithubMatch,
 } from '../api';
 import {
   deriveProjectGitHubGuide,
   githubFullNameKey,
   parseGitHubRepoRef,
+  unconfirmedGitHubRemoteCandidates,
   type ProjectGitHubGuideData,
 } from './projectGithubGuideModel';
 
@@ -182,6 +184,36 @@ describe('GitHub ProjectRepo URL parsing', () => {
   });
 });
 
+describe('unconfirmedGitHubRemoteCandidates', () => {
+  function candidate(overrides: Partial<ProjectRepoCandidate> = {}): ProjectRepoCandidate {
+    return {
+      normalizedLocator: 'github.com/Acme/Alpha',
+      locatorKind: 'network',
+      evidence: [],
+      confirmed: false,
+      ...overrides,
+    };
+  }
+
+  it('offers only unconfirmed exact github.com remotes', () => {
+    const candidates = unconfirmedGitHubRemoteCandidates({
+      repoCandidates: [
+        candidate(),
+        candidate({ normalizedLocator: 'gitlab.com/acme/alpha' }),
+        candidate({ normalizedLocator: 'local:C:\\work\\alpha' }),
+        candidate({ normalizedLocator: 'github.com/acme/beta', confirmed: true }),
+      ],
+    });
+    expect(candidates.map((item) => item.normalizedLocator)).toEqual([
+      'github.com/Acme/Alpha',
+    ]);
+  });
+
+  it('finds nothing when there are no remote candidates', () => {
+    expect(unconfirmedGitHubRemoteCandidates({ repoCandidates: [] })).toEqual([]);
+  });
+});
+
 describe('deriveProjectGitHubGuide', () => {
   it('shows nothing for a non-GitHub ProjectRepo', () => {
     expect(
@@ -193,13 +225,14 @@ describe('deriveProjectGitHubGuide', () => {
     ).toBeNull();
   });
 
-  it('keeps a confirmed link and its detail entry even when disconnected', () => {
+  it('keeps a confirmed link and its detail entry even when disconnected or a read failed', () => {
     const guide = deriveProjectGitHubGuide(
       projectRepo(),
       'project-demo',
       guideData({
         connection: connection('DISCONNECTED'),
         catalog: { status: 'not-requested' },
+        readFailures: { 'repo-alpha': { code: null, message: '旧错误' } },
         matchesByProject: {
           'project-demo': [
             match('CONFIRMED', {
@@ -210,36 +243,46 @@ describe('deriveProjectGitHubGuide', () => {
       }),
     );
     expect(guide?.displayFullName).toBe('Acme/Alpha-Renamed');
-    expect(guide?.step).toMatchObject({
+    expect(guide?.step).toEqual({
       kind: 'matched',
-      linkedRepo: { repositoryId: '101', fullName: 'Acme/Alpha-Renamed' },
+      linkedRepo: expect.objectContaining({
+        repositoryId: '101',
+        fullName: 'Acme/Alpha-Renamed',
+      }),
     });
   });
 
-  it('asks to connect or reauthorize before touching a live catalog', () => {
-    const disconnected = deriveProjectGitHubGuide(
-      projectRepo(),
-      'project-demo',
-      guideData({
-        connection: connection('DISCONNECTED'),
-        catalog: { status: 'not-requested' },
-      }),
-    );
-    expect(disconnected?.step).toEqual({ kind: 'connect' });
-
-    const reauth = deriveProjectGitHubGuide(
-      projectRepo(),
-      'project-demo',
-      guideData({
-        connection: connection('REAUTH_REQUIRED'),
-        catalog: { status: 'not-requested' },
-      }),
-    );
-    expect(reauth?.step).toEqual({ kind: 'reauthorize' });
+  it('asks the user to log in when the account permission is missing or expired', () => {
+    for (const state of ['DISCONNECTED', 'REAUTH_REQUIRED'] as const) {
+      const guide = deriveProjectGitHubGuide(
+        projectRepo(),
+        'project-demo',
+        guideData({
+          connection: connection(state),
+          catalog: { status: 'not-requested' },
+        }),
+      );
+      expect(guide?.step, state).toEqual({ kind: 'login' });
+    }
   });
 
-  it('uses local candidate evidence without requiring a live catalog', () => {
-    const guide = deriveProjectGitHubGuide(
+  it('uses local candidate evidence and leaves a single candidate to automatic confirmation', () => {
+    const single = deriveProjectGitHubGuide(
+      projectRepo(),
+      'project-demo',
+      guideData({
+        matchesByProject: {
+          'project-demo': [match('CANDIDATES', { candidates: [matchInfo()] })],
+        },
+        catalog: { status: 'error', error: { code: 'network', message: 'offline' } },
+      }),
+    );
+    expect(single?.step).toEqual({
+      kind: 'confirm-candidates',
+      candidates: [expect.objectContaining({ repositoryId: '101' })],
+    });
+
+    const multiple = deriveProjectGitHubGuide(
       projectRepo(),
       'project-demo',
       guideData({
@@ -253,45 +296,93 @@ describe('deriveProjectGitHubGuide', () => {
         catalog: { status: 'error', error: { code: 'network', message: 'offline' } },
       }),
     );
-    expect(guide?.step.kind).toBe('confirm-candidates');
-    if (guide?.step.kind === 'confirm-candidates') {
-      expect(guide.step.candidates.map((candidate) => candidate.repositoryId)).toEqual([
+    expect(multiple?.step.kind).toBe('confirm-candidates');
+    if (multiple?.step.kind === 'confirm-candidates') {
+      expect(multiple.step.candidates.map((candidate) => candidate.repositoryId)).toEqual([
         '101',
         '202',
       ]);
     }
   });
 
-  it('reports a real catalog read failure instead of claiming the App is missing', () => {
+  it('keeps a real transient check failure distinct from a missing repository permission', () => {
+    const rateLimited = deriveProjectGitHubGuide(
+      projectRepo(),
+      'project-demo',
+      guideData({
+        catalog: { status: 'error', error: { code: 'github-rate-limited', message: '慢一点' } },
+      }),
+    );
+    expect(rateLimited?.step).toEqual({
+      kind: 'check-failed',
+      error: { code: 'github-rate-limited', message: '慢一点' },
+    });
+
+    const partial = deriveProjectGitHubGuide(
+      projectRepo(),
+      'project-demo',
+      guideData({
+        catalog: {
+          status: 'ready',
+          catalog: catalog([], [
+            {
+              code: 'github-network-error',
+              message: 'GitHub 网络请求失败，请稍后重试。',
+              installationId: 'inst-1',
+            },
+          ]),
+        },
+      }),
+    );
+    expect(partial?.step).toEqual({
+      kind: 'check-failed',
+      error: { code: 'github-network-error', message: 'GitHub 网络请求失败，请稍后重试。' },
+    });
+  });
+
+  it('treats a missing catalog repository without transient problems as missing access', () => {
+    const noProblems = deriveProjectGitHubGuide(
+      projectRepo(),
+      'project-demo',
+      guideData({ catalog: { status: 'ready', catalog: catalog([]) } }),
+    );
+    expect(noProblems?.step).toEqual({ kind: 'needs-access' });
+
+    const blocked = deriveProjectGitHubGuide(
+      projectRepo(),
+      'project-demo',
+      guideData({
+        catalog: {
+          status: 'ready',
+          catalog: catalog([], [
+            {
+              code: 'github-installation-access-blocked',
+              message: '等待组织批准。',
+              installationId: 'inst-1',
+            },
+          ]),
+        },
+      }),
+    );
+    expect(blocked?.step).toEqual({ kind: 'needs-access' });
+    expect(blocked?.problems).toHaveLength(1);
+  });
+
+  it('maps auth-invalid catalog errors to the login action instead of a generic retry', () => {
     const guide = deriveProjectGitHubGuide(
       projectRepo(),
       'project-demo',
       guideData({
-        catalog: { status: 'error', error: { code: 'network', message: '读取失败' } },
+        catalog: {
+          status: 'error',
+          error: { code: 'github-authorization-revoked', message: 'GitHub 授权已失效' },
+        },
       }),
     );
-    expect(guide?.step).toEqual({
-      kind: 'catalog-error',
-      error: { code: 'network', message: '读取失败' },
-    });
+    expect(guide?.step).toEqual({ kind: 'login' });
   });
 
-  it('asks to install/configure when the connected App catalog lacks the repo and keeps problems', () => {
-    const problem = {
-      code: 'github-installation-error',
-      message: 'GitHub App 访问失败',
-      installationId: 'inst-1',
-    };
-    const guide = deriveProjectGitHubGuide(
-      projectRepo(),
-      'project-demo',
-      guideData({ catalog: { status: 'ready', catalog: catalog([], [problem]) } }),
-    );
-    expect(guide?.step).toEqual({ kind: 'install-app' });
-    expect(guide?.problems).toEqual([problem]);
-  });
-
-  it('moves only to the next explicit step: add scope, sync, then no candidate', () => {
+  it('derives the private automatic steps from read state without inventing a match', () => {
     const add = deriveProjectGitHubGuide(projectRepo(), 'project-demo', guideData());
     expect(add?.step).toEqual({ kind: 'add-to-scope', repositoryId: '101' });
 
@@ -310,12 +401,41 @@ describe('deriveProjectGitHubGuide', () => {
     expect(noCandidate?.step).toEqual({ kind: 'no-candidate' });
   });
 
+  it('returns read-failed for a stopped automatic read and login for an auth-invalid failure', () => {
+    const failed = deriveProjectGitHubGuide(
+      projectRepo(),
+      'project-demo',
+      guideData({
+        readFailures: { 'repo-alpha': { code: 'github-network-error', message: '网络错误' } },
+      }),
+    );
+    expect(failed?.step).toEqual({
+      kind: 'read-failed',
+      error: { code: 'github-network-error', message: '网络错误' },
+    });
+
+    const reauth = deriveProjectGitHubGuide(
+      projectRepo(),
+      'project-demo',
+      guideData({
+        readFailures: {
+          'repo-alpha': { code: 'github-authorization-revoked', message: 'GitHub 授权已失效' },
+        },
+      }),
+    );
+    expect(reauth?.step).toEqual({ kind: 'login' });
+  });
+
   it('does not invent a match state when the match read is missing', () => {
     const guide = deriveProjectGitHubGuide(
       projectRepo(),
       'project-demo',
-      guideData({ matchesByProject: {} }),
+      guideData({
+        selected: [selectedRepo()],
+        synced: [syncedRepo()],
+        matchesByProject: {},
+      }),
     );
-    expect(guide?.step).toEqual({ kind: 'match-error' });
+    expect(guide?.step.kind).toBe('check-failed');
   });
 });
