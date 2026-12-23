@@ -37,7 +37,8 @@ export type ActivityIconName =
   | 'folder'
   | 'bot'
   | 'activity'
-  | 'circle-help';
+  | 'circle-help'
+  | 'circle-x';
 
 export interface ActivityVisual {
   /** Human-readable event category + meaning shown in the row and drawer header. */
@@ -216,6 +217,14 @@ export function getActivityVisual(event: ActivityEvent): ActivityVisual {
       return { kindLabel: 'Git · 检出变化', icon: 'git-branch', tone: 'indigo' };
     case 'GIT_WORKTREE_CHANGED':
       return { kindLabel: 'Git · 工作区变化', icon: 'folder-git', tone: 'indigo' };
+    case 'AGENT_SESSION_STARTED':
+      return { kindLabel: 'Agent · 会话开始', icon: 'circle-dot', tone: 'indigo' };
+    case 'AGENT_SESSION_COMPLETED':
+      return { kindLabel: 'Agent · 会话完成', icon: 'check-circle', tone: 'sage' };
+    case 'AGENT_SESSION_FAILED':
+      return { kindLabel: 'Agent · 会话失败', icon: 'circle-x', tone: 'neutral' };
+    case 'AGENT_SESSION_INTERRUPTED':
+      return { kindLabel: 'Agent · 会话中断（状态未知）', icon: 'circle-help', tone: 'neutral' };
     case 'GITHUB_PR_OPENED':
     case 'GITHUB_PR_UPDATED':
       return { kindLabel: 'GitHub · Pull Request', icon: 'git-pull-request', tone: 'neutral' };
@@ -357,6 +366,8 @@ const TIME_SOURCE_SUFFIXES: Record<string, string> = {
   github_pr_merged_at: 'PR 合并时间',
   github_pr_closed_at: 'PR 关闭时间',
   github_issue_closed_at: 'Issue 关闭时间',
+  codex_turn_started_at: 'Codex 回合开始时间',
+  codex_turn_completed_at: 'Codex 回合结束时间',
 };
 
 export function activityTimeSourceLabel(timeSource: string): string | null {

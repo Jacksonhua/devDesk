@@ -21,6 +21,8 @@ function makeSession(overrides: Partial<AgentSession> = {}): AgentSession {
     workingDirectory: 'C:\\work\\demo',
     sourceReference: 'sessions/2026/12/23/rollout-1.jsonl.zst',
     status: 'UNKNOWN',
+    statusNative: null,
+    statusObservedAt: null,
     startedAt: T - 2_000,
     endedAt: null,
     lastActivityAt: null,
@@ -340,5 +342,63 @@ describe('AgentsPage', () => {
     fireEvent.click(screen.getByRole('button', { name: '保持未关联' }));
     await waitFor(() => expect(screen.getByText('未关联')).toBeTruthy());
     expect(screen.queryByRole('button', { name: '保持未关联' })).toBeNull();
+  });
+
+  it('shows normalized session status with its native evidence, observation time and an honest unknown state', async () => {
+    const sessions = [
+      makeSession({
+        id: 's-active',
+        externalSessionId: 'active-session',
+        status: 'ACTIVE',
+        statusNative: 'task_started',
+        statusObservedAt: T - 1000,
+      }),
+      makeSession({
+        id: 's-completed',
+        externalSessionId: 'completed-session',
+        status: 'COMPLETED',
+        statusNative: 'task_complete',
+        statusObservedAt: T - 2000,
+      }),
+      makeSession({
+        id: 's-failed',
+        externalSessionId: 'failed-session',
+        status: 'FAILED',
+        statusNative: 'task_complete:error',
+        statusObservedAt: T - 3000,
+      }),
+      makeSession({
+        id: 's-aborted',
+        externalSessionId: 'aborted-session',
+        status: 'UNKNOWN',
+        statusNative: 'turn_aborted',
+        statusObservedAt: T - 4000,
+      }),
+      makeSession({
+        id: 's-unknown',
+        externalSessionId: 'unknown-session',
+        status: 'UNKNOWN',
+        statusNative: null,
+        statusObservedAt: null,
+      }),
+    ];
+    render(
+      <AgentsPage
+        api={makeApi({ listAgents: vi.fn().mockResolvedValue([makeProvider({ sessions })]) })}
+      />,
+    );
+    expect(await screen.findByText('ACTIVE')).toBeTruthy();
+    expect(screen.getByText('COMPLETED')).toBeTruthy();
+    expect(screen.getByText('FAILED')).toBeTruthy();
+    expect(screen.getAllByText('UNKNOWN').length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText('来源 task_started · 开始')).toBeTruthy();
+    expect(screen.getByText('来源 task_complete · 完成')).toBeTruthy();
+    expect(screen.getByText('来源 task_complete · 错误')).toBeTruthy();
+    expect(screen.getByText('来源 turn_aborted · 中断')).toBeTruthy();
+    expect(screen.getByText('尚无状态证据')).toBeTruthy();
+    expect(screen.getAllByText(/最近观察/)).toHaveLength(4);
+    expect(
+      screen.getAllByText(/最近观察/).some((element) => element.tagName === 'TIME'),
+    ).toBe(true);
   });
 });

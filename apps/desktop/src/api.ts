@@ -454,6 +454,10 @@ export interface AgentSession {
   workingDirectory: string | null;
   sourceReference: string | null;
   status: AgentSessionStatus;
+  /** Native source lifecycle marker that justified the normalized status. */
+  statusNative: string | null;
+  /** Last successful confirmation of the status evidence by DevDesk. */
+  statusObservedAt: number | null;
   startedAt: number | null;
   endedAt: number | null;
   lastActivityAt: number | null;

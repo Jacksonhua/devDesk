@@ -66,6 +66,8 @@ Project 与远程仓库之间经用户确认的关联。关键字段：`id`、`p
 | working_directory | TEXT | 可空；来源明确给出的工作目录，不等于必然等于 ProjectPath，注意隐私 |
 | source_reference | TEXT | 可空；来源文件或记录定位引用，敏感，不含正文 |
 | status | TEXT | 最近一次可靠观察：ACTIVE / COMPLETED / FAILED / UNKNOWN；来源暂不可达不覆盖上次可靠观察 |
+| status_native | TEXT | 可空；已验证 Provider 的原生状态／事件映射依据（例如 Codex 的 task_started、task_complete、task_complete:error、turn_aborted），不替代标准 status |
+| status_observed_at | INTEGER | 可空；DevDesk 最近一次成功确认状态证据的时间，与 collected_at、Source 新鲜度分开；未变化的成功扫描可推进 |
 | started_at | INTEGER | 可空 |
 | ended_at | INTEGER | 可空 |
 | last_activity_at | INTEGER | 可空 |
@@ -74,6 +76,8 @@ Project 与远程仓库之间经用户确认的关联。关键字段：`id`、`p
 | updated_at | INTEGER | DevDesk 中记录内容最近变化的时间，不由未变化的时间戳确认推进 |
 
 唯一约束：`UNIQUE(provider_id, external_session_id)`。
+
+0019 实现（migration 0017）另存内部 `status_cursor` 与 `status_processed_count`：按文件顺序读取的已验证生命周期观察只在游标后缀上处理，不在每次扫描重放历史。首次完整状态扫描（或既有旧行的首次升级扫描）建立基线：保存当前观察状态但不生成 ActivityEvent；后续扫描仅对新的、来源明确证明的状态转换生成 `AGENT_SESSION_STARTED`／`AGENT_SESSION_COMPLETED`／`AGENT_SESSION_FAILED`／`AGENT_SESSION_INTERRUPTED`，`occurred_at` 只在来源事件提供有效时间时填写，缺失时保持 NULL（仅检测到，collected_at 不代替 occurred_at）。文件被截断、解析失败、超长或游标不再匹配时保留上次可靠状态与观察时间，并把该次来源同步标为部分失败，不猜测回退。Codex 0.180.0-alpha.5 已验证映射：`task_started`→ACTIVE；`task_complete`（无 error）→COMPLETED；`task_complete` 带非空 `error`→FAILED；`turn_aborted`→UNKNOWN（原生标记单独保留）；其他事件与缺失证据不改变状态。此路径不保存或记录任何消息、推理或工具输出。
 
 V1 不保存摘要、对话正文或工具输出，不从内容推断标题；只保存来源明确提供的元数据、显式标题和来源引用。状态只使用四个标准化值：`ACTIVE`、`COMPLETED`、`FAILED`、`UNKNOWN`；`FAILED` 仅当来源明确表达失败，`UNKNOWN` 不是失败。`COMPLETED` 非终态，来源之后可靠证明同一 Session 恢复运行时可再次变为 `ACTIVE`，只有证据证明真实状态转换时才生成事件；不能从静默、时间流逝或文件消失推断。每个 Provider 的映射必须由其脱敏样本与测试固定。来源暂时不可达时保留上次可靠状态并单独显示新鲜度／不可达，不能将“数据过期”当作“会话状态未知”。
 
