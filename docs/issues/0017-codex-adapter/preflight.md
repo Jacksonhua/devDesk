@@ -66,3 +66,5 @@
 - 工单 0017 明确不实现状态变化事件（0019）、Project 关联确认 UI（0018），且
   产品边界禁止启动或控制 Agent。用户后来提出的“从会话/项目打开 Codex”属于
   新的启动能力需求，应先单独做规格/ADR 决策，不纳入 0017 的实现。
+- 页面视觉概念见 [Agents 概念稿](../../ux-audit/concepts/agents-graphite-ledger-notes.md)；
+  仍是待确认的视觉稿，不改变工单范围。

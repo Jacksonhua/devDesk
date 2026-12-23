@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DevDesk Agents — state concept</title>
+  <link rel="stylesheet" href="agents-graphite-ledger.css">
+  <style>
+    body { padding: 34px 0 42px; }
+    .states-page { max-width: 1300px; margin: 0 auto; padding: 0 36px; }
+    .states-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; margin-bottom: 22px; }
+    .states-head h1 { font-family: var(--ds-font-display); font-size: 32px; font-weight: 600; line-height: 1.2; letter-spacing: -.022em; }
+    .states-lede { max-width: 720px; margin: 8px 0 0; color: var(--ds-text-muted); font-size: 13.5px; line-height: 1.55; }
+    .states-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+    .state-card { min-width: 0; border: 1px solid var(--ds-border); border-radius: 14px; background: var(--ds-surface); padding: 17px 20px 18px; }
+    .state-card-top { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 13px; }
+    .state-kicker { color: var(--ds-text-faint); font-family: var(--ds-font-mono); font-size: 10px; line-height: 1.5; letter-spacing: .04em; }
+    .state-name { margin: 2px 0 0; color: var(--ds-text); font-family: var(--ds-font-display); font-size: 19px; font-weight: 600; line-height: 1.3; letter-spacing: -.018em; }
+    .state-tag { padding: 2px 7px; border: 1px solid var(--ds-border); border-radius: 6px; color: var(--ds-text-faint); font-family: var(--ds-font-mono); font-size: 10px; white-space: nowrap; }
+    .state-provider { display: flex; align-items: center; gap: 11px; min-width: 0; }
+    .state-provider .provider-icon { width: 34px; height: 34px; border-radius: 9px; }
+    .state-provider .provider-icon .ico { width: 17px; height: 17px; }
+    .state-provider h3 { margin: 0; color: var(--ds-text); font-family: var(--ds-font-display); font-size: 19px; font-weight: 600; line-height: 1.25; letter-spacing: -.018em; }
+    .state-provider .provider-subtitle { margin-top: 2px; font-size: 11.5px; }
+    .state-provider .provider-subtitle .mono { font-size: 10.5px; }
+    .inline-health.is-amber { color: var(--ds-amber); }
+    .inline-health.is-red { color: var(--ds-red); }
+    .inline-health.is-neutral { color: var(--ds-text-muted); }
+    .state-facts {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      margin-top: 12px; border: 1px solid var(--ds-border); border-radius: 8px; overflow: hidden;
+    }
+    .state-facts .provider-fact { padding: 9px 12px 10px; }
+    .state-facts .provider-fact + .provider-fact { border-left: 0; }
+    .state-facts .provider-fact:nth-child(even) { border-left: 1px solid var(--ds-border); }
+    .state-facts .provider-fact:nth-child(n+3) { border-top: 1px solid var(--ds-border); }
+    .state-facts .fact-label { font-size: 10px; }
+    .state-facts .fact-value { margin-top: 5px; gap: 5px; }
+    .state-facts .fact-sub { margin-top: 4px; font-size: 10.5px; }
+    .state-facts .status-badge { padding: 1px 6px; font-size: 9.5px; }
+    .state-facts .fact-time { font-size: 10.5px; }
+
+    .state-message { display: flex; align-items: flex-start; gap: 11px; margin-top: 14px; padding-top: 13px; border-top: 1px solid var(--ds-border); }
+    .state-message-icon {
+      display: grid; place-items: center; width: 29px; height: 29px; flex: none;
+      border: 1px solid var(--ds-border); border-radius: 8px; background: var(--ds-surface-raised); color: var(--ds-text-muted);
+    }
+    .state-message-icon .ico { width: 15px; height: 15px; }
+    .state-message h4 { margin: 0; color: var(--ds-text-secondary); font-size: 13px; font-weight: 500; line-height: 1.45; }
+    .state-message p { margin: 3px 0 0; color: var(--ds-text-faint); font-size: 11.5px; line-height: 1.6; }
+    .state-message.is-amber .state-message-icon { border-color: var(--ds-amber-border); color: var(--ds-amber); }
+    .state-message.is-amber h4 { color: var(--ds-amber); }
+    .state-message.is-red .state-message-icon { border-color: var(--ds-red-border); background: var(--ds-red-bg); color: var(--ds-red); }
+    .state-message.is-red h4 { color: var(--ds-red); }
+    .state-message.is-neutral .state-message-icon { color: var(--ds-text-muted); }
+    .state-reason { color: var(--ds-amber) !important; }
+    .state-reason .code { display: inline-block; margin-left: 5px; padding: 0 4px; border: 1px solid var(--ds-border); border-radius: 4px; color: var(--ds-text-faint); font-family: var(--ds-font-mono); font-size: 9px; vertical-align: 1px; }
+    .state-action { display: inline-flex; align-items: center; height: 27px; margin-top: 9px; padding: 0 9px; border: 1px solid var(--ds-border-strong); border-radius: 6px; color: var(--ds-text-secondary); font-size: 11px; }
+    .states-foot { display: flex; align-items: flex-start; gap: 8px; margin: 16px 2px 0; color: var(--ds-text-faint); font-size: 11.5px; line-height: 1.6; }
+    .states-foot .ico { width: 13px; height: 13px; margin-top: 3px; }
+    @media (max-width: 900px) {
+      .states-page { padding: 0 22px; }
+      .states-head { flex-direction: column; gap: 10px; }
+      .states-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
+    <symbol id="i-bot" viewBox="0 0 24 24"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 4v4M8 13h.01M16 13h.01M9 17h6"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></symbol>
+    <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11Z"/></symbol>
+    <symbol id="i-unplug" viewBox="0 0 24 24"><path d="m19 5 3-3M2 22l3-3M6.3 20.3a2.4 2.4 0 0 0 3.4 0L15 15l-4-4-5.3 5.3a2.4 2.4 0 0 0 0 3.4Z"/><path d="m18 6-3-3M2 13l3 3M21 11l3 3M14 5l-3 3"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4M12 17h.01"/></symbol>
+  </svg>
+
+  <main class="states-page">
+    <header class="states-head">
+      <div>
+        <h1>Agents · 页面状态</h1>
+        <p class="states-lede">同一套来源卡与会话布局，分开表达“空数据”“不可用”“不支持”和“部分完成、已过期”。</p>
+      </div>
+      <span class="concept-tag">概念稿 · 示例数据</span>
+    </header>
+
+    <div class="states-grid">
+      <article class="state-card">
+        <div class="state-card-top">
+          <div>
+            <div class="state-kicker">01 · EMPTY</div>
+            <h2 class="state-name">可用，但尚无会话</h2>
+          </div>
+          <span class="state-tag">已确认 0 条</span>
+        </div>
+        <div class="state-provider">
+          <span class="provider-icon" aria-hidden="true"><svg class="ico"><use href="#i-bot"/></svg></span>
+          <div>
+            <div class="provider-title-row"><h3>Codex</h3><span class="inline-health"><i></i>可用</span></div>
+            <p class="provider-subtitle">桌面应用内置 CLI <span>·</span> <span class="mono">codex-cli 0.180.0-alpha.5</span></p>
+          </div>
+        </div>
+        <dl class="provider-facts state-facts">
+          <div class="provider-fact"><dt class="fact-label">来源健康</dt><dd class="fact-value"><span class="status-badge is-sage"><i></i>AVAILABLE</span><span class="fact-cn">可用</span></dd><dd class="fact-sub">19:42:18 检查</dd></div>
+          <div class="provider-fact"><dt class="fact-label">数据鲜度</dt><dd class="fact-value"><span class="status-badge is-sage"><i></i>FRESH</span><span class="fact-cn">新鲜</span></dd><dd class="fact-sub">内部 TTL 内</dd></div>
+          <div class="provider-fact"><dt class="fact-label">最近同步</dt><dd class="fact-value"><span class="status-badge is-sage"><i></i>SUCCEEDED</span><span class="fact-cn">完整成功</span></dd><dd class="fact-sub">19:42:28–19:42:31</dd></div>
+          <div class="provider-fact"><dt class="fact-label">最近成功确认</dt><dd class="fact-value"><time class="fact-time">2026/12/23 19:42:31</time></dd><dd class="fact-sub">没有新增或变化的会话</dd></div>
+        </dl>
+        <div class="state-message">
+          <span class="state-message-icon" aria-hidden="true"><svg class="ico"><use href="#i-inbox"/></svg></span>
+          <div>
+            <h4>还没有可展示的会话</h4>
+            <p>来源可用且同步完整，但确认到 0 条会话。空集合是已确认的事实，不是不可用，也不用示例数据填充。</p>
+          </div>
+        </div>
+      </article>
+
+      <article class="state-card">
+        <div class="state-card-top">
+          <div>
+            <div class="state-kicker">02 · UNAVAILABLE</div>
+            <h2 class="state-name">来源不可访问</h2>
+          </div>
+          <span class="state-tag">健康 · 异常</span>
+        </div>
+        <div class="state-provider">
+          <span class="provider-icon" aria-hidden="true"><svg class="ico"><use href="#i-bot"/></svg></span>
+          <div>
+            <div class="provider-title-row"><h3>Codex</h3><span class="inline-health is-amber"><i></i>不可用</span></div>
+            <p class="provider-subtitle">桌面应用内置 CLI <span>·</span> <span class="mono">codex-cli 0.180.0-alpha.5</span></p>
+          </div>
+        </div>
+        <dl class="provider-facts state-facts">
+          <div class="provider-fact"><dt class="fact-label">来源健康</dt><dd class="fact-value"><span class="status-badge is-amber"><i></i>UNAVAILABLE</span><span class="fact-cn">不可用</span></dd><dd class="fact-sub">19:42:18 检查</dd></div>
+          <div class="provider-fact"><dt class="fact-label">数据鲜度</dt><dd class="fact-value"><span class="status-badge is-neutral"><i></i>UNVERIFIED</span><span class="fact-cn">尚未确认</span></dd><dd class="fact-sub">没有新的成功确认</dd></div>
+          <div class="provider-fact"><dt class="fact-label">最近同步</dt><dd class="fact-value"><span class="status-badge is-amber"><i></i>FAILED</span><span class="fact-cn">失败</span></dd><dd class="fact-sub">19:42:28–19:42:31</dd></div>
+          <div class="provider-fact"><dt class="fact-label">最近成功确认</dt><dd class="fact-value"><span class="fact-cn">尚无成功确认</span></dd><dd class="fact-sub">已有快照仍保留，不改写状态</dd></div>
+        </dl>
+        <div class="state-message is-amber">
+          <span class="state-message-icon" aria-hidden="true"><svg class="ico"><use href="#i-unplug"/></svg></span>
+          <div>
+            <h4>找不到 Codex 来源</h4>
+            <p class="state-reason">未找到随桌面应用安装的 Codex CLI。<span class="code">codex-not-found</span></p>
+            <span class="state-action">重试检查</span>
+          </div>
+        </div>
+      </article>
+
+      <article class="state-card">
+        <div class="state-card-top">
+          <div>
+            <div class="state-kicker">03 · UNSUPPORTED</div>
+            <h2 class="state-name">版本尚未验证</h2>
+          </div>
+          <span class="state-tag">不解析，不猜测</span>
+        </div>
+        <div class="state-provider">
+          <span class="provider-icon" aria-hidden="true"><svg class="ico"><use href="#i-bot"/></svg></span>
+          <div>
+            <div class="provider-title-row"><h3>Codex</h3><span class="inline-health is-neutral"><i></i>不支持</span></div>
+            <p class="provider-subtitle">桌面应用内置 CLI <span>·</span> <span class="mono">codex-cli 0.181.0-alpha.1</span></p>
+          </div>
+        </div>
+        <dl class="provider-facts state-facts">
+          <div class="provider-fact"><dt class="fact-label">来源健康</dt><dd class="fact-value"><span class="status-badge is-neutral"><i></i>UNSUPPORTED</span><span class="fact-cn">不支持</span></dd><dd class="fact-sub">19:42:18 检查</dd></div>
+          <div class="provider-fact"><dt class="fact-label">数据鲜度</dt><dd class="fact-value"><span class="status-badge is-neutral"><i></i>UNVERIFIED</span><span class="fact-cn">尚未确认</span></dd><dd class="fact-sub">尚无成功确认</dd></div>
+          <div class="provider-fact"><dt class="fact-label">最近同步</dt><dd class="fact-value"><span class="status-badge is-amber"><i></i>FAILED</span><span class="fact-cn">失败</span></dd><dd class="fact-sub">19:42:28–19:42:31</dd></div>
+          <div class="provider-fact"><dt class="fact-label">最近成功确认</dt><dd class="fact-value"><span class="fact-cn">尚无成功确认</span></dd><dd class="fact-sub">没有读取任何会话结构</dd></div>
+        </dl>
+        <div class="state-message is-neutral">
+          <span class="state-message-icon" aria-hidden="true"><svg class="ico"><use href="#i-shield"/></svg></span>
+          <div>
+            <h4>这个 Codex 版本还不在验证范围内</h4>
+            <p><span class="mono">codex-cli 0.181.0-alpha.1</span> 没有固定 fixture。读取器拒绝猜测解析，也不会显示格式未确认的会话。</p>
+          </div>
+        </div>
+      </article>
+
+      <article class="state-card">
+        <div class="state-card-top">
+          <div>
+            <div class="state-kicker">04 · PARTIAL + STALE</div>
+            <h2 class="state-name">部分完成，已有数据过期</h2>
+          </div>
+          <span class="state-tag">保留上次成功快照</span>
+        </div>
+        <div class="state-provider">
+          <span class="provider-icon" aria-hidden="true"><svg class="ico"><use href="#i-bot"/></svg></span>
+          <div>
+            <div class="provider-title-row"><h3>Codex</h3><span class="inline-health"><i></i>可用</span></div>
+            <p class="provider-subtitle">桌面应用内置 CLI <span>·</span> <span class="mono">codex-cli 0.180.0-alpha.5</span></p>
+          </div>
+        </div>
+        <dl class="provider-facts state-facts">
+          <div class="provider-fact"><dt class="fact-label">来源健康</dt><dd class="fact-value"><span class="status-badge is-sage"><i></i>AVAILABLE</span><span class="fact-cn">可用</span></dd><dd class="fact-sub">19:12:18 检查</dd></div>
+          <div class="provider-fact"><dt class="fact-label">数据鲜度</dt><dd class="fact-value"><span class="status-badge is-amber"><i></i>STALE</span><span class="fact-cn">已过期</span></dd><dd class="fact-sub">已超过内部 TTL</dd></div>
+          <div class="provider-fact"><dt class="fact-label">最近同步</dt><dd class="fact-value"><span class="status-badge is-amber"><i></i>PARTIAL</span><span class="fact-cn">部分完成</span></dd><dd class="fact-sub">1 个目录未覆盖</dd></div>
+          <div class="provider-fact"><dt class="fact-label">最近成功确认</dt><dd class="fact-value"><time class="fact-time">2026/12/23 18:10:02</time></dd><dd class="fact-sub">保留 64 条已确认会话</dd></div>
+        </dl>
+        <div class="state-message is-amber">
+          <span class="state-message-icon" aria-hidden="true"><svg class="ico"><use href="#i-alert"/></svg></span>
+          <div>
+            <h4>部分会话未能确认</h4>
+            <p>部分文件无法读取，本次同步只覆盖已确认范围。上次成功的会话快照仍保留；健康仍可用，但数据鲜度独立显示为已过期。</p>
+          </div>
+        </div>
+      </article>
+    </div>
+
+    <p class="states-foot">
+      <svg class="ico" aria-hidden="true"><use href="#i-info"/></svg>
+      <span>状态保留原始枚举与中文说明，颜色不是唯一线索。来源健康、同步结果、数据鲜度和 Session 状态是四个独立事实，互不覆盖。</span>
+    </p>
+  </main>
+</body>
+</html>
