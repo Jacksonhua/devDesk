@@ -665,6 +665,11 @@ export interface DesktopApi {
   getProject(projectId: string): Promise<Project>;
   /** Re-reads Git for a confirmed Project; failures keep the last good snapshot. */
   refreshProject(projectId: string): Promise<Project>;
+  /**
+   * Opens one confirmed ProjectPath in Windows Explorer only after the backend re-validates
+   * that the registered root still exists and is a directory. Never changes Git or GitHub.
+   */
+  openProjectPathInExplorer(projectId: string, pathId: string): Promise<void>;
   /** Flips only the user's ACTIVE/ARCHIVED intent; retains every path and snapshot. */
   setProjectArchived(projectId: string, archived: boolean): Promise<Project>;
   /** Non-destructively merges one active Project into another and keeps an archived alias. */
@@ -838,6 +843,8 @@ export const tauriApi: DesktopApi = {
     invoke<Project>('confirm_project_candidate', { rootPath }),
   getProject: (projectId: string) => invoke<Project>('get_project', { projectId }),
   refreshProject: (projectId: string) => invoke<Project>('refresh_project', { projectId }),
+  openProjectPathInExplorer: (projectId: string, pathId: string) =>
+    invoke<void>('open_project_path_in_explorer', { projectId, pathId }),
   setProjectArchived: (projectId: string, archived: boolean) =>
     invoke<Project>('set_project_archived', { projectId, archived }),
   mergeProjects: (sourceProjectId: string, keeperProjectId: string) =>

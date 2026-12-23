@@ -1,24 +1,53 @@
+import { useState } from 'react';
 import {
   ChevronDown,
   Clock3,
   Folder,
   FolderGit2,
+  FolderOpen,
+  LoaderCircle,
   Plus,
   Share2,
 } from 'lucide-react';
 
-import type { Project, ProjectPath } from '../api';
+import { errorMessage, type DesktopApi, type Project, type ProjectPath } from '../api';
 import { Button, StatePanel } from '../ui';
 import { CommitValue, HeadValue, RemotesValue, WorkingTreeBadge } from './ProjectEvidence';
 import { projectPathDisplayName } from './projectDetailModel';
 import { isoDateTime, localTimestamp } from './projectFormat';
 
-function ProjectPathDetail({ path, onRemove }: { path: ProjectPath; onRemove: () => void }) {
+function ProjectPathDetail({
+  api,
+  projectId,
+  path,
+  onRemove,
+}: {
+  api: DesktopApi;
+  projectId: string;
+  path: ProjectPath;
+  onRemove: () => void;
+}) {
   const titleId = `project-workspace-title-${path.id}`;
+  const warningId = `project-workspace-warning-${path.id}`;
   const unavailable = path.availability !== 'available';
   const isGit = path.kind === 'git';
   const snapshot = path.snapshot;
   const hasGitObservation = isGit && snapshot !== null;
+  const [opening, setOpening] = useState(false);
+  const [openError, setOpenError] = useState<string | null>(null);
+
+  async function openInExplorer() {
+    if (unavailable || opening) return;
+    setOpening(true);
+    setOpenError(null);
+    try {
+      await api.openProjectPathInExplorer(projectId, path.id);
+    } catch (error) {
+      setOpenError(errorMessage(error));
+    } finally {
+      setOpening(false);
+    }
+  }
 
   return (
     <section
@@ -44,11 +73,27 @@ function ProjectPathDetail({ path, onRemove }: { path: ProjectPath; onRemove: ()
             <i className="pd-status-dot" aria-hidden="true" />
             {unavailable ? '暂不可访问' : '可访问'}
           </span>
+          <button
+            type="button"
+            className="pd-explorer-button"
+            aria-label={`在资源管理器中打开 ${path.rootPath}`}
+            aria-describedby={unavailable ? warningId : undefined}
+            aria-busy={opening || undefined}
+            title={unavailable ? '暂不可访问，无法打开资源管理器' : '在资源管理器中打开'}
+            disabled={unavailable || opening}
+            onClick={() => { void openInExplorer(); }}
+          >
+            {opening ? (
+              <LoaderCircle className="pd-spin" size={14} strokeWidth={1.75} aria-hidden="true" />
+            ) : (
+              <FolderOpen size={14} strokeWidth={1.75} aria-hidden="true" />
+            )}
+          </button>
         </div>
       </div>
 
       {unavailable && (
-        <p className="pd-warning" role="note">
+        <p className="pd-warning" id={warningId} role="note">
           当前无法访问此路径：
           {path.availabilityIssue
             ? `${path.availabilityIssue.message}（${path.availabilityIssue.code}）`
@@ -58,6 +103,12 @@ function ProjectPathDetail({ path, onRemove }: { path: ProjectPath; onRemove: ()
               ? ' 以下是上一次成功读取的观察，不代表当前状态。'
               : ' 还没有成功读取过的 Git 观察。'
             : ' 这只是路径可访问性观察，不会改变 Project 的活跃／归档状态。'}
+        </p>
+      )}
+
+      {openError && (
+        <p className="form-message is-error pd-open-error" role="alert">
+          {openError}
         </p>
       )}
 
@@ -177,11 +228,13 @@ function ProjectPathDetail({ path, onRemove }: { path: ProjectPath; onRemove: ()
 }
 
 export function ProjectWorkspaces({
+  api,
   project,
   onAdd,
   onShare,
   onRemove,
 }: {
+  api: DesktopApi;
   project: Project;
   onAdd: () => void;
   onShare: () => void;
@@ -231,6 +284,8 @@ export function ProjectWorkspaces({
           {project.paths.map((path) => (
             <ProjectPathDetail
               key={path.id}
+              api={api}
+              projectId={project.id}
               path={path}
               onRemove={() => onRemove(path)}
             />

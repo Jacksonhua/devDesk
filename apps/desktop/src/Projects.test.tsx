@@ -181,7 +181,23 @@ function makeActivity(
 }
 
 function makeApi(overrides: Partial<DesktopApi> = {}): DesktopApi {
-  return {
+  const providedGetProject = overrides.getProject ?? vi.fn();
+  const loadedProjects = new Map<string, Project>();
+  // Project detail automatically re-observes on entry. Unless a test overrides the
+  // observation result, the default returns the just-loaded Project without re-reading it.
+  const getProject = vi.fn(async (projectId: string) => {
+    const project = await providedGetProject(projectId);
+    if (project) loadedProjects.set(projectId, project);
+    return project;
+  });
+  const refreshProject = overrides.refreshProject ?? vi.fn(async (projectId: string) => {
+    const project = loadedProjects.get(projectId);
+    if (!project) {
+      throw { code: 'project-not-found', message: '找不到这个已确认的 Project。' };
+    }
+    return project;
+  });
+  const api: DesktopApi = {
     getStartupStatus: vi.fn().mockResolvedValue({ state: 'ready' }),
     retryStartup: vi.fn(),
     getHealth: vi.fn(),
@@ -191,8 +207,7 @@ function makeApi(overrides: Partial<DesktopApi> = {}): DesktopApi {
     pickProjectDirectory: vi.fn().mockResolvedValue(null),
     scanProjectDirectory: vi.fn(),
     confirmProjectCandidate: vi.fn(),
-    getProject: vi.fn(),
-    refreshProject: vi.fn(),
+    openProjectPathInExplorer: vi.fn().mockResolvedValue(undefined),
     setProjectArchived: vi.fn(),
     mergeProjects: vi.fn(),
     splitProject: vi.fn(),
@@ -237,7 +252,10 @@ function makeApi(overrides: Partial<DesktopApi> = {}): DesktopApi {
     restoreTask: vi.fn(),
     listActivityEvents: vi.fn().mockResolvedValue([]),
     ...overrides,
+    getProject,
+    refreshProject,
   };
+  return api;
 }
 
 function renderAt(path: string, api: DesktopApi) {
@@ -908,7 +926,9 @@ describe('Project detail', () => {
     ).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Projects' }).getAttribute('aria-current')).toBe('page');
     expect(api.listProjects).not.toHaveBeenCalled();
-    expect(api.refreshProject).not.toHaveBeenCalled();
+    // Entering the detail page automatically re-observes the local Project once.
+    expect(api.refreshProject).toHaveBeenCalledWith('project-demo');
+    expect(api.refreshProject).toHaveBeenCalledTimes(1);
     expect(api.getHealth).not.toHaveBeenCalled();
   });
 
@@ -1034,6 +1054,7 @@ describe('Project detail', () => {
     });
     const refreshProject = vi
       .fn()
+      .mockResolvedValueOnce(initial)
       .mockReturnValueOnce(pending.promise)
       .mockRejectedValueOnce({ code: 'git-timeout', message: 'Git 读取超时，本次没有更新观察。' });
     const api = makeApi({
@@ -1042,9 +1063,14 @@ describe('Project detail', () => {
     });
     renderAt('/projects/project-demo', api);
     expect(await screen.findByRole('heading', { level: 1, name: 'demo' })).toBeTruthy();
+    // The entry observation already ran once and did not claim a manual refresh happened.
+    expect(refreshProject).toHaveBeenCalledWith('project-demo');
+    expect(refreshProject).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText('已刷新 Git 观察。')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: '刷新观察' }));
     expect(refreshProject).toHaveBeenCalledWith('project-demo');
+    expect(refreshProject).toHaveBeenCalledTimes(2);
     const refreshing = screen.getByRole('button', { name: '正在刷新…' });
     expect((refreshing as HTMLButtonElement).disabled).toBe(true);
 
@@ -1068,7 +1094,7 @@ describe('Project detail', () => {
       new Date(T0 + 6_000).toISOString(),
     );
     expect(screen.getByRole('button', { name: '刷新观察' })).toBeTruthy();
-    expect(refreshProject).toHaveBeenCalledTimes(2);
+    expect(refreshProject).toHaveBeenCalledTimes(3);
   });
 
   it('shows a real detail load error with retry and a way back to Projects', async () => {

@@ -111,10 +111,22 @@ function makeEvent(overrides: Partial<ActivityEvent> = {}): ActivityEvent {
 }
 
 function makeApi(overrides: Partial<DesktopApi> = {}): DesktopApi {
+  const providedGetProject = overrides.getProject ?? vi.fn();
+  const loadedProjects = new Map<string, Project>();
+  // Detail pages auto-observe once on entry; default it to the Project just loaded.
+  const getProject = vi.fn(async (projectId: string) => {
+    const project = await providedGetProject(projectId);
+    if (project) loadedProjects.set(projectId, project);
+    return project;
+  });
+  const refreshProject = overrides.refreshProject ?? vi.fn(async (projectId: string) => {
+    const project = loadedProjects.get(projectId);
+    if (!project) throw new Error(`Project not loaded: ${projectId}`);
+    return project;
+  });
   return {
     listProjects: vi.fn().mockResolvedValue([]),
-    getProject: vi.fn(),
-    refreshProject: vi.fn(),
+    openProjectPathInExplorer: vi.fn().mockResolvedValue(undefined),
     setProjectArchived: vi.fn(),
     mergeProjects: vi.fn(),
     splitProject: vi.fn(),
@@ -123,6 +135,8 @@ function makeApi(overrides: Partial<DesktopApi> = {}): DesktopApi {
     listActivityEvents: vi.fn().mockResolvedValue([]),
     listProjectRepoGithubMatches: vi.fn().mockResolvedValue([]),
     ...overrides,
+    getProject,
+    refreshProject,
   } as unknown as DesktopApi;
 }
 
