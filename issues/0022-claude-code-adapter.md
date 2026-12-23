@@ -4,8 +4,9 @@ title: Claude Code Adapter
 milestone: M2
 type: AFK
 label: ready-for-agent
-status: open
+status: in_progress
 blocked_by: [21]
+started_at: 2026-12-23T17:49:18.360Z
 ---
 
 # 0022 — Claude Code Adapter
