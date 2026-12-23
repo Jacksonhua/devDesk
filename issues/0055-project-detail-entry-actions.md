@@ -33,7 +33,7 @@ started_at: 2026-12-23T11:02:50.243Z
 - [x] 进入时自动观察和手动刷新都只针对本地 ProjectPath / Git；不触发 GitHub 数据同步、Issue / Pull Request 同步或 ProjectRepo / GitHubRepo 匹配。
 - [x] Windows 下每条可访问的本地工作副本提供“在资源管理器中打开”按钮，点击打开其根目录（Git worktree 根或非 Git 根），且不修改文件、Git 或 GitHub 状态。
 - [x] 路径暂不可访问时资源管理器按钮禁用并说明原因；打开失败显示错误，不能自动打开父目录。
-- [ ] 通过受控的 Tauri 后端命令校验目录存在且可访问后调用 Windows 系统资源管理器；不在前端拼接 explorer.exe 命令行；暂不实现其他平台。
+- [x] 通过受控的 Tauri 后端命令校验目录存在且可访问后调用 Windows 系统资源管理器；不在前端拼接 explorer.exe 命令行；暂不实现其他平台。
 - [ ] 不改数据库结构；不改现有 API 契约语义；原有刷新、路径管理、GitHub 关联、合并、拆分与归档功能保持。
 
 ## Blocked by
