@@ -775,12 +775,7 @@ async fn copies_with_the_same_remote_stay_separate_candidates_with_a_shared_remo
         "a shared remote hint never auto-creates ProjectRepo rows"
     );
 
-    for absent_table in [
-        "project_repo_associations",
-        "agent_sessions",
-        "task_links",
-        "notifications",
-    ] {
+    for absent_table in ["project_repo_associations", "task_links", "notifications"] {
         let count: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?",
         )

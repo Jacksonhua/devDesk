@@ -93,7 +93,11 @@ async fn seeded_sources_are_unique_and_start_unverified() {
             .iter()
             .map(|source| source.id.as_str())
             .collect::<Vec<_>>(),
-        vec![PROJECT_SCANNER_SOURCE_ID, GIT_SOURCE_ID]
+        vec![
+            PROJECT_SCANNER_SOURCE_ID,
+            GIT_SOURCE_ID,
+            devdesk_lib::agents::CODEX_SOURCE_ID
+        ]
     );
     for source in &sources {
         assert!(source.enabled);

@@ -153,7 +153,10 @@ impl<'a> AgentRepository<'a> {
             "SELECT {SESSION_COLUMNS} FROM agent_sessions WHERE provider_id = ? \
              ORDER BY (started_at IS NULL) ASC, started_at DESC, id ASC"
         );
-        let rows = sqlx::query(&query).bind(provider_id).fetch_all(self.pool).await?;
+        let rows = sqlx::query(&query)
+            .bind(provider_id)
+            .fetch_all(self.pool)
+            .await?;
         rows.iter().map(session_from_row).collect()
     }
 }
@@ -168,9 +171,7 @@ pub(crate) async fn apply_scan_in(
     sessions: &[AgentSessionInput],
     now: i64,
 ) -> Result<AgentApplyChanges, sqlx::Error> {
-    let query = format!(
-        "SELECT {SESSION_COLUMNS} FROM agent_sessions WHERE provider_id = ?"
-    );
+    let query = format!("SELECT {SESSION_COLUMNS} FROM agent_sessions WHERE provider_id = ?");
     let existing_rows = sqlx::query(&query)
         .bind(provider_id)
         .fetch_all(&mut *connection)

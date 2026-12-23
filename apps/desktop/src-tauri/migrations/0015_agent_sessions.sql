@@ -43,5 +43,6 @@ CREATE INDEX idx_agent_sessions_project
 INSERT INTO sources
     (id, source_type, provider_key, display_name, enabled, health, config_json,
      refresh_ttl_ms, created_at, updated_at)
-VALUES
-    ('agent_codex', 'AGENT', 'codex', 'Codex', 1, 'UNKNOWN', '{}', 300000, 0, 0);
+SELECT
+    'agent_codex', 'AGENT', 'codex', 'Codex', 1, 'UNKNOWN', '{}', 300000, 0, 0
+WHERE NOT EXISTS (SELECT 1 FROM sources WHERE provider_key = 'codex');

@@ -1486,6 +1486,8 @@ async fn schema_adds_only_two_history_tables_with_oid_checks_and_restrict_foreig
         vec![
             "_sqlx_migrations",
             "activity_events",
+            "agent_providers",
+            "agent_sessions",
             "github_connection",
             "github_issue_pages",
             "github_issues",

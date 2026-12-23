@@ -1525,6 +1525,8 @@ async fn schema_contains_no_out_of_scope_future_entities() {
         tables,
         vec![
             "activity_events",
+            "agent_providers",
+            "agent_sessions",
             "github_connection",
             "github_issue_pages",
             "github_issues",
@@ -1546,7 +1548,7 @@ async fn schema_contains_no_out_of_scope_future_entities() {
             "sources",
             "tasks"
         ],
-        "0006 adds Task and ActivityEvent tables, 0026 adds github_repos, 0028 adds the PR tables, 0029 adds the Issue tables; still no TaskLink, AgentSession, Review or notification placeholders"
+        "0006 adds Task and ActivityEvent tables, 0026 adds github_repos, 0028 adds the PR tables, 0029 adds the Issue tables; TaskLink, Review and notification tables remain absent"
     );
     // Foreign keys stay enabled with the existing RESTRICT boundary: the schema has no
     // Project hard-delete cascade. (project_path_git_snapshots keeps its 0002 per-path

@@ -639,9 +639,7 @@ async fn check_source_health(row: &SourceRow) -> (SourceHealthStatus, Option<Sou
     match row.source_type {
         SourceType::Git => check_git_health().await,
         SourceType::ProjectScanner => check_scanner_health(row),
-        SourceType::Agent => {
-            crate::agents::check_agent_source_health(row.provider_key.as_deref())
-        }
+        SourceType::Agent => crate::agents::check_agent_source_health(row.provider_key.as_deref()),
         SourceType::GitHub => (
             SourceHealthStatus::Unsupported,
             Some(SourceReason::new(
@@ -797,7 +795,16 @@ async fn record_unavailable_sync(
                 });
             }
         }
-        SourceType::Agent | SourceType::GitHub => {}
+        SourceType::Agent => {
+            coverage.push(NewCoverage {
+                scope_key: crate::agents::CODEX_SESSION_SCOPE_KEY.to_string(),
+                scope_label: crate::agents::CODEX_SESSION_SCOPE_LABEL.to_string(),
+                refreshed: false,
+                confirmed_at: None,
+                reason: Some(synthetic_reason.clone()),
+            });
+        }
+        SourceType::GitHub => {}
     }
 
     let sync = NewSyncRecord {

@@ -1882,6 +1882,8 @@ async fn schema_adds_only_project_repos_with_per_project_dedupe_and_restrict_fk(
         tables,
         vec![
             "activity_events",
+            "agent_providers",
+            "agent_sessions",
             "github_connection",
             "github_issue_pages",
             "github_issues",
@@ -1903,7 +1905,7 @@ async fn schema_adds_only_project_repos_with_per_project_dedupe_and_restrict_fk(
             "sources",
             "tasks"
         ],
-        "0006 adds Task and ActivityEvent tables, 0026 adds github_repos, 0028 adds the PR tables, 0029 adds the Issue tables; still no TaskLink, AgentSession, Review or notification tables"
+        "0006 adds Task and ActivityEvent tables, 0026 adds github_repos, 0028 adds the PR tables, 0029 adds the Issue tables; TaskLink, Review and notification tables remain absent"
     );
 
     let foreign_keys: i64 = sqlx::query_scalar("PRAGMA foreign_keys")

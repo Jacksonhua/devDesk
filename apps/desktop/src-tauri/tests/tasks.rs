@@ -1310,6 +1310,8 @@ async fn schema_adds_only_tasks_and_activity_events_with_constraints_fks_and_ind
         tables,
         vec![
             "activity_events",
+            "agent_providers",
+            "agent_sessions",
             "github_connection",
             "github_issue_pages",
             "github_issues",
@@ -1336,7 +1338,6 @@ async fn schema_adds_only_tasks_and_activity_events_with_constraints_fks_and_ind
         "task_links",
         "notifications",
         "notification_rules",
-        "agent_sessions",
         "task_events",
         "task_delete_events",
     ] {

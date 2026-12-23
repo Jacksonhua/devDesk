@@ -2201,6 +2201,8 @@ async fn migration_0009_adds_only_github_repos_with_stable_identity_schema() {
         tables,
         vec![
             "activity_events",
+            "agent_providers",
+            "agent_sessions",
             "github_connection",
             "github_issue_pages",
             "github_issues",

@@ -23,9 +23,7 @@ use crate::domain::ProjectError;
 use crate::source_repository::{
     insert_sync_in, NewCoverage, NewSyncRecord, SourceRepository, SourceRow,
 };
-use crate::sources::{
-    self, SourceHealthStatus, SourceReason, SourceView, SyncResult,
-};
+use crate::sources::{self, SourceHealthStatus, SourceReason, SourceView, SyncResult};
 
 pub const CODEX_PROVIDER_KEY: &str = "codex";
 pub const CODEX_SOURCE_ID: &str = "agent_codex";
@@ -140,8 +138,7 @@ impl CodexAdapter {
                     .map(|value| PathBuf::from(value).join(".codex"))
             })
             .unwrap_or_else(|| PathBuf::from(".codex"));
-        let executable =
-            find_bundled_codex_executable().unwrap_or_else(|| PathBuf::from("codex"));
+        let executable = find_bundled_codex_executable().unwrap_or_else(|| PathBuf::from("codex"));
         Self { home, executable }
     }
 
@@ -155,9 +152,10 @@ impl CodexAdapter {
 
     fn read_meta(path: &Path) -> Result<ScannedMeta, SourceReason> {
         let file = File::open(path).map_err(|error| match error.kind() {
-            std::io::ErrorKind::PermissionDenied => {
-                Self::scan_error("codex-session-permission-denied", "无权读取 Codex 会话文件。")
-            }
+            std::io::ErrorKind::PermissionDenied => Self::scan_error(
+                "codex-session-permission-denied",
+                "无权读取 Codex 会话文件。",
+            ),
             _ => Self::scan_error("codex-session-unreadable", "无法读取 Codex 会话文件。"),
         })?;
 
@@ -280,7 +278,10 @@ impl AgentAdapter for CodexAdapter {
         let mut paths = Vec::new();
         collect_session_paths(&sessions_root, &mut paths).map_err(|error| {
             if error.kind() == std::io::ErrorKind::PermissionDenied {
-                Self::scan_error("codex-sessions-permission-denied", "无权读取 Codex 会话目录。")
+                Self::scan_error(
+                    "codex-sessions-permission-denied",
+                    "无权读取 Codex 会话目录。",
+                )
             } else {
                 Self::scan_error("codex-sessions-unreadable", "无法读取 Codex 会话目录。")
             }
@@ -367,7 +368,10 @@ fn read_bounded_first_line<R: BufRead>(mut reader: R) -> Result<Vec<u8>, SourceR
         .read_until(b'\n', &mut line)
         .map_err(|error| {
             if error.kind() == std::io::ErrorKind::PermissionDenied {
-                SourceReason::new("codex-session-permission-denied", "无权读取 Codex 会话文件。")
+                SourceReason::new(
+                    "codex-session-permission-denied",
+                    "无权读取 Codex 会话文件。",
+                )
             } else {
                 SourceReason::new("codex-session-unreadable", "无法读取 Codex 会话文件。")
             }
@@ -487,15 +491,24 @@ fn find_bundled_codex_executable() -> Option<PathBuf> {
             .ok()?
             .filter_map(Result::ok)
             .filter(|entry| {
-                entry.file_name().to_string_lossy().starts_with("OpenAI.Codex_")
+                entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with("OpenAI.Codex_")
                     && entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false)
             })
             .collect();
-        packages.sort_by(|left, right| right.file_name().cmp(&left.file_name()));
-        return packages
+        packages.sort_by_key(|entry| std::cmp::Reverse(entry.file_name()));
+        packages
             .into_iter()
-            .map(|package| package.path().join("app").join("resources").join("codex.exe"))
-            .find(|candidate| candidate.is_file());
+            .map(|package| {
+                package
+                    .path()
+                    .join("app")
+                    .join("resources")
+                    .join("codex.exe")
+            })
+            .find(|candidate| candidate.is_file())
     }
     #[cfg(not(windows))]
     {
@@ -564,6 +577,7 @@ fn sync_error(code: &str, message: impl Into<String>) -> ProjectError {
     ProjectError::new(code, message)
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn write_agent_sync(
     database: &Database,
     source_id: &str,
@@ -664,10 +678,7 @@ async fn refresh_agent_adapter(
     };
     let (result, coverage, error) = if all_failed {
         let reason = first_error.clone().unwrap_or_else(|| {
-            SourceReason::new(
-                "codex-session-unreadable",
-                "无法读取 Codex 会话文件。",
-            )
+            SourceReason::new("codex-session-unreadable", "无法读取 Codex 会话文件。")
         });
         (
             SyncResult::Failed,
@@ -749,21 +760,28 @@ mod tests {
             parse_codex_cli_version("codex-cli 0.180.0-alpha.5\n"),
             Some("0.180.0-alpha.5".to_string())
         );
-        assert_eq!(parse_codex_cli_version("0.171.0-alpha.13.2"), Some("0.171.0-alpha.13.2".to_string()));
+        assert_eq!(
+            parse_codex_cli_version("0.171.0-alpha.13.2"),
+            Some("0.171.0-alpha.13.2".to_string())
+        );
         assert_eq!(parse_codex_cli_version("codex-cli <not a version>"), None);
         assert_eq!(parse_codex_cli_version(""), None);
     }
 
     #[test]
     fn metadata_parser_keeps_only_explicit_fields() {
-        let line = br#"{"timestamp":"2026-12-23T11:00:00Z","type":"session_meta","payload":{"id":"session-1","session_id":"root-1","timestamp":"2026-12-23T09:00:00Z","cwd":"C:\\work\\demo","cli_version":"0.180.0-alpha.5","base_instructions":"BODY-PROBE","messages":["TOOL-PROBE"]}}"#;
-        let meta = parse_session_meta(line).unwrap();
-        assert_eq!(meta.external_session_id, "session-1");
-        assert_eq!(meta.working_directory.as_deref(), Some(r"C:\work\demo"));
+        let fixture = include_str!("../tests/fixtures/codex/rollout-0.180.0-alpha.5.jsonl");
+        let line = fixture.lines().next().unwrap();
+        let meta = parse_session_meta(line.as_bytes()).unwrap();
+        assert_eq!(meta.external_session_id, "fixture-session-1");
+        assert_eq!(
+            meta.working_directory.as_deref(),
+            Some(r"C:\work\fixture-app")
+        );
         assert_eq!(meta.title, None);
         assert!(meta.started_at.is_some());
         assert!(!format!("{meta:?}").contains("BODY-PROBE"));
-        assert!(!format!("{meta:?}").contains("TOOL-PROBE"));
+        assert!(!format!("{meta:?}").contains("TOOL-OUTPUT-PROBE"));
     }
 
     #[test]
@@ -773,7 +791,8 @@ mod tests {
             parse_session_meta(unsupported).unwrap_err().code,
             "codex-session-version-unsupported"
         );
-        let not_meta = br#"{"type":"response_item","payload":{"type":"message","content":"BODY-PROBE"}}"#;
+        let not_meta =
+            br#"{"type":"response_item","payload":{"type":"message","content":"BODY-PROBE"}}"#;
         assert_eq!(
             parse_session_meta(not_meta).unwrap_err().code,
             "codex-session-invalid"
@@ -816,7 +835,11 @@ mod tests {
         for session in &scan.sessions {
             assert_eq!(session.title, None);
             assert_eq!(session.working_directory.as_deref(), Some(r"C:\work\demo"));
-            assert!(session.source_reference.as_deref().unwrap().starts_with("sessions/"));
+            assert!(session
+                .source_reference
+                .as_deref()
+                .unwrap()
+                .starts_with("sessions/"));
             assert!(session.started_at.is_some());
             assert!(!format!("{session:?}").contains("BODY-PROBE"));
             assert!(!format!("{session:?}").contains("TOOL-PROBE"));
@@ -859,7 +882,9 @@ mod tests {
         assert_eq!(first_session.status.as_db_str(), "UNKNOWN");
         assert_eq!(first_session.updated_at, 10_000);
         assert_eq!(first_session.collected_at, 10_000);
-        assert!(!serde_json::to_string(&first).unwrap().contains("BODY-PROBE"));
+        assert!(!serde_json::to_string(&first)
+            .unwrap()
+            .contains("BODY-PROBE"));
 
         refresh_agent_adapter(&database, &source, &adapter, 11_000)
             .await
@@ -867,7 +892,10 @@ mod tests {
         let second = list_agents(&database, 11_000).await.unwrap();
         let unchanged = &second[0].sessions[0];
         assert_eq!(second[0].sessions.len(), 1);
-        assert_eq!(unchanged.updated_at, 10_000, "unchanged scan must not touch updated_at");
+        assert_eq!(
+            unchanged.updated_at, 10_000,
+            "unchanged scan must not touch updated_at"
+        );
         assert_eq!(unchanged.collected_at, 11_000);
 
         fs::write(&path, make("session-1", r"C:\\work\\changed")).unwrap();
@@ -888,7 +916,10 @@ mod tests {
             .fetch_one(database.pool())
             .await
             .unwrap();
-        assert_eq!(activity_count, 0, "first collection is a baseline, not activity");
+        assert_eq!(
+            activity_count, 0,
+            "first collection is a baseline, not activity"
+        );
     }
 
     #[tokio::test]
@@ -912,7 +943,12 @@ mod tests {
         refresh_agent_adapter(&database, &source, &adapter, 1_000)
             .await
             .unwrap();
-        assert_eq!(list_agents(&database, 1_000).await.unwrap()[0].sessions.len(), 2);
+        assert_eq!(
+            list_agents(&database, 1_000).await.unwrap()[0]
+                .sessions
+                .len(),
+            2
+        );
 
         fs::remove_file(&two).unwrap();
         fs::write(
@@ -924,7 +960,11 @@ mod tests {
             .await
             .unwrap();
         let view = &list_agents(&database, 2_000).await.unwrap()[0];
-        assert_eq!(view.sessions.len(), 2, "a missing file is not deletion evidence");
+        assert_eq!(
+            view.sessions.len(),
+            2,
+            "a missing file is not deletion evidence"
+        );
         assert_eq!(
             view.source.latest_sync.as_ref().unwrap().result,
             SyncResult::Partial
@@ -932,7 +972,11 @@ mod tests {
         assert!(view.source.latest_sync.as_ref().unwrap().error.is_some());
         assert_eq!(view.sessions[0].status.as_db_str(), "UNKNOWN");
 
-        let health = CodexAdapter::with_paths(PathBuf::from("missing-codex-home"), PathBuf::from("missing-codex.exe")).detect();
+        let health = CodexAdapter::with_paths(
+            PathBuf::from("missing-codex-home"),
+            PathBuf::from("missing-codex.exe"),
+        )
+        .detect();
         assert_eq!(health.health, SourceHealthStatus::Unavailable);
         assert!(health.reason.is_some());
     }
