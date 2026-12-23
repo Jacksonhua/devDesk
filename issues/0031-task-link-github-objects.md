@@ -4,9 +4,10 @@ title: TaskLink 到 GitHub PR／Issue
 milestone: M3
 type: AFK
 label: ready-for-agent
-status: in_progress
+status: done
 blocked_by: [20, 28, 29]
 started_at: 2026-12-23T18:25:03.740Z
+completed_at: 2026-12-23T18:41:36.102Z
 ---
 
 # 0031 — TaskLink 到 GitHub PR／Issue
