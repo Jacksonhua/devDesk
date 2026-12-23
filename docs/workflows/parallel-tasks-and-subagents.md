@@ -203,3 +203,51 @@ Review 预算：reviewer 结论 ≤10 分钟；一轮针对性修复 ≤10 分�
 - 一旦任一硬停点被突破，马上在任务报告按 §4.1 格式记下实际时间线、已用分钟与最少一个具体纠正动作；不要等用户问“怎么又超时”。
 - 汇报只写里程碑、阻塞、已用分钟与结果；不重复贴整段 DOM、全量 diff 或每次小检查。把日志留档，结果引用计数和失败名即可。
 - 规则只有在下一次任务中按 §4.2 硬停点执行、§4.3 预检、§4.4 一次门禁和 §4.5 缓存诊断都做出来才算生效；写进文档本身不减少一分钟。
+
+### 4.7 0017 前的 `bindgen.rs` 最小诊断（2026-12-23）
+
+**结论（证据支持的部分）：不是没生成，而是成功编译后被删除。**
+
+- `libsqlite3-sys 0.30.1` 的 bundled build script 在 `build.rs` 中无条件把
+  `bindgen_bundled_version.rs` 复制成 `$OUT_DIR/bindgen.rs`；0016 target 的
+  `libsqlite3_sys-*.d` 仍引用该缺失路径，`liblibsqlite3_sys-*.rlib` 也已生成。
+  所以不是 build script 未生成或 feature 未启用。
+- `...\devdesk-targets\0016\debug\build\libsqlite3-sys\5252a6e4c01dcc69\out`
+  的 `sqlite3.o`、`libsqlite3.a`、`sqlite3.lib` mtime 都是 12:16，`out` 目录
+  mtime 却是 12:58:01；rlib 在 12:16:16 已生成。即先成功复制并编译，随后
+  `bindgen.rs` 才从目录里消失。
+- 多个旧 target 的缺失时间成串：旧 0010 release 12:57:46，0012 12:57:57，
+  0014 12:57:59，0016 12:58:01；0016-final-fresh 12-20 20:17:07；
+  0016-release-fresh 12-21 20:09:59；0040 12-21 20:10:01。这些时间与
+  `out` 目录 mtime 一致，且相邻目标只间隔数秒，像一次跨 target 的扫描，而不是
+  各自构建的编译失败。
+- 现在仍健康的 `bindgen.rs`（0047-test、preview-0045-open、0053-qa-debug、
+  open-fresh 等）**mtime 全是 `2006-07-24 09:21:28`**，`CreationTime` 才是
+  实际构建时间。原因是 `std::fs::copy` 复制了 crate 源文件的时间戳。这使它们
+  成为“按文件年龄清理”工具的特殊目标；这是目前最强的线索，但**还不是已锁定
+  的根因**。
+
+**已排除或未发现证据的方向：**
+
+- 检查 DSH 会话工具日志的 `12:57:30–12:58:10`、`20:16:50–20:17:20`、
+  `20:09:40–20:10:10` 三个窗口：没有 `bindgen.rs` 删除命令；全量工具调用中也
+  没有 `Remove-Item`/`robocopy` 清理这些 target 的记录。触发时点的命令分别是
+  前端测试、Chrome 概念图和稍后启动的 Cargo；均未操作 target。
+- 没有 `.cargo/config.toml`，`RUSTC_WRAPPER` 为空；没有 cargo/rustc 常驻进程。
+  12:56:10 的进程快照只见 node（当时的 Cargo 全量尚未在 12:58:03 启动），未见
+  并发 Cargo 改写该 target。不能把并发 Cargo 当作已证实原因。
+- Windows Defender 的检测历史没有 `bindgen.rs`/`devdesk-targets`，受控文件夹
+  访问未启用；没有匹配的计划任务；任务计划程序 Operational 日志未启用，无法
+  查看历史任务触发器。Storage Sense/磁盘清理在对应时刻的 System/Application
+  日志中也无可归因记录。
+- **本次没有在受控条件下再次复现删除**；以上是事后取证，不能由此确定具体清理
+  程序。保留所有旧 target，不能删除现场。
+
+**对 0017 的临时措施：**
+
+- 不要把 `%TEMP%\devdesk-targets` 下的旧 target 当作干净缓存复用；首次建立
+  0017 target 时先用 **不在 `%TEMP%` 下的独立目录**（F: 有余量），并记录
+  构建前后的 `ls`/mtime；不要为验证而清空共享目录。
+- 若复用缓存，构建前检查 `out/bindgen.rs`，构建后和最终门禁前再核对一次。
+  若再次丢失，保留现场并尽快用文件系统监视/句柄工具抓取删除者——根因仍未闭环，
+  不能把“换 target”写成已解决。
