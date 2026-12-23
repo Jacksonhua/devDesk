@@ -58,7 +58,7 @@ started_at: 2026-12-23T11:57:32.413Z
 
 ## Acceptance criteria
 
-- [ ] Projects 对未确认的 github.com remote 候选显示「发现了一个 GitHub 地址，还没确认」和唯一「确认关联」按钮，点击打开已有确认弹层并带 remote 证据；确认后进入读取许可流程。无 github.com remote、非 GitHub remote、无 remote 不显示 GitHub 引导。
+- [x] Projects 对未确认的 github.com remote 候选显示「发现了一个 GitHub 地址，还没确认」和唯一「确认关联」按钮，点击打开已有确认弹层并带 remote 证据；确认后进入读取许可流程。无 github.com remote、非 GitHub remote、无 remote 不显示 GitHub 引导。
 - [ ] 首次账号未允许 GitHub App `DevDesk-Jacksonhua` 时，卡片只显示约定的一句用户结果和唯一按钮「登录 GitHub 并允许 DevDesk」；完成账号允许后在同一流程继续「选择 DevDesk 可以读取的仓库」，之后的其他 Project 不再要求账号允许。
 - [ ] GitHub 账号已允许但 GitHub App 未安装、该 GitHub 仓库不在仓库访问范围或组织尚未批准时，统一显示「DevDesk 现在读不到这个 GitHub 仓库」并只给一个「去 GitHub 允许读取这个 GitHub 仓库」按钮；不出现内部状态词或第二个重试按钮。
 - [ ] 因网络、限流或 API 异常导致检查失败时，用户看到的仍是「DevDesk 现在读不到这个 GitHub 仓库」，保留真实错误详情，唯一按钮是「重新检查」，不误说成没有权限；账号允许失效时才给「登录 GitHub 并允许 DevDesk」。
