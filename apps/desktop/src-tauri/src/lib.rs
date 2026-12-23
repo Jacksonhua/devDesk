@@ -1,5 +1,6 @@
 pub mod activity;
 pub mod activity_repository;
+pub mod agent_projects;
 pub mod agent_repository;
 pub mod agents;
 pub mod application;
@@ -177,6 +178,7 @@ pub fn run() {
             commands::set_source_enabled,
             commands::refresh_source,
             commands::list_agents,
+            commands::assign_agent_session_project,
             commands::confirm_project_repo,
             commands::update_project_repo,
             commands::remove_project_repo,

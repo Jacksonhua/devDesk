@@ -1,4 +1,5 @@
 use crate::activity;
+use crate::agent_projects;
 use crate::agents::{self, AgentProviderView};
 use crate::application;
 use crate::credential_store::OsCredentialStore;
@@ -346,6 +347,21 @@ pub async fn list_agents(
         .database()
         .map_err(|_| sources_database_unavailable())?;
     agents::list_agents(&database, application::unix_time_ms()).await
+}
+
+#[tauri::command]
+pub async fn assign_agent_session_project(
+    session_id: String,
+    project_id: Option<String>,
+    state: tauri::State<'_, AppState>,
+) -> Result<Vec<AgentProviderView>, ProjectError> {
+    let database = state
+        .database()
+        .map_err(|_| sources_database_unavailable())?;
+    let now = application::unix_time_ms();
+    agent_projects::assign_session_project(&database, &session_id, project_id.as_deref(), now)
+        .await?;
+    agents::list_agents(&database, now).await
 }
 
 fn github_database_unavailable() -> ProjectError {

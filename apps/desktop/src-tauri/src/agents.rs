@@ -5,21 +5,29 @@
 //! reasoning or tool output. Session status stays UNKNOWN because Codex does not
 //! supply an explicit session-level lifecycle value in this verified shape.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
+use sqlx::sqlite::SqliteConnectOptions;
+use sqlx::{Connection, Row};
 use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
 
+use crate::agent_projects::{
+    active_roots, canonical_working_directory, reconcile_auto_associations,
+    resolve_session_association, AgentProjectAssociation, AgentProjectCandidate, AgentProjectRef,
+};
 use crate::agent_repository::{
-    apply_scan_in, AgentRepository, AgentSessionInput, AgentSessionRow, AgentSessionStatus,
+    apply_scan_in, AgentRepository, AgentSessionInput, AgentSessionStatus,
 };
 use crate::database::Database;
 use crate::domain::ProjectError;
+use crate::project_repository::ProjectRepository;
 use crate::source_repository::{
     insert_sync_in, NewCoverage, NewSyncRecord, SourceRepository, SourceRow,
 };
@@ -54,6 +62,11 @@ pub struct AgentSessionView {
     pub provider_id: String,
     pub external_session_id: String,
     pub project_id: Option<String>,
+    pub project: Option<AgentProjectRef>,
+    pub project_association: AgentProjectAssociation,
+    pub candidate_projects: Vec<AgentProjectCandidate>,
+    pub source_group_key: Option<String>,
+    pub source_group_label: Option<String>,
     pub title: Option<String>,
     pub working_directory: Option<String>,
     pub source_reference: Option<String>,
@@ -64,27 +77,6 @@ pub struct AgentSessionView {
     pub collected_at: i64,
     pub created_at: i64,
     pub updated_at: i64,
-}
-
-impl From<AgentSessionRow> for AgentSessionView {
-    fn from(row: AgentSessionRow) -> Self {
-        Self {
-            id: row.id,
-            provider_id: row.provider_id,
-            external_session_id: row.external_session_id,
-            project_id: row.project_id,
-            title: row.title,
-            working_directory: row.working_directory,
-            source_reference: row.source_reference,
-            status: row.status,
-            started_at: row.started_at,
-            ended_at: row.ended_at,
-            last_activity_at: row.last_activity_at,
-            collected_at: row.collected_at,
-            created_at: row.created_at,
-            updated_at: row.updated_at,
-        }
-    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -111,14 +103,16 @@ pub struct AgentScan {
     pub files_seen: usize,
     pub failed_files: usize,
     pub error: Option<SourceReason>,
+    pub grouping_available: bool,
 }
 
 /// Adapter boundary shared by future providers. Registration/display metadata is
 /// static; all runtime state stays in the provider's unique Source row.
+#[async_trait::async_trait]
 pub trait AgentAdapter: Send + Sync {
     fn provider_key(&self) -> &'static str;
     fn detect(&self) -> AgentDetection;
-    fn scan(&self) -> Result<AgentScan, SourceReason>;
+    async fn scan(&self) -> Result<AgentScan, SourceReason>;
 }
 
 #[derive(Debug, Clone)]
@@ -171,6 +165,7 @@ impl CodexAdapter {
     }
 }
 
+#[async_trait::async_trait]
 impl AgentAdapter for CodexAdapter {
     fn provider_key(&self) -> &'static str {
         CODEX_PROVIDER_KEY
@@ -264,7 +259,7 @@ impl AgentAdapter for CodexAdapter {
         }
     }
 
-    fn scan(&self) -> Result<AgentScan, SourceReason> {
+    async fn scan(&self) -> Result<AgentScan, SourceReason> {
         let sessions_root = self.home.join("sessions");
         if !sessions_root.exists() {
             return Ok(AgentScan::default());
@@ -322,6 +317,9 @@ impl AgentAdapter for CodexAdapter {
                         external_session_id: meta.external_session_id,
                         title: meta.title,
                         working_directory: meta.working_directory,
+                        working_directory_canonical: None,
+                        source_group_key: None,
+                        source_group_label: None,
                         source_reference: reference,
                         started_at: meta.started_at,
                     });
@@ -331,6 +329,16 @@ impl AgentAdapter for CodexAdapter {
                     scan.error.get_or_insert(reason);
                 }
             }
+        }
+        if let Some(catalog) = load_codex_project_catalog(&self.home).await {
+            for session in &mut scan.sessions {
+                if let Some((key, label)) = catalog.group_for(session.working_directory.as_deref())
+                {
+                    session.source_group_key = Some(key);
+                    session.source_group_label = Some(label);
+                }
+            }
+            scan.grouping_available = true;
         }
         Ok(scan)
     }
@@ -482,6 +490,85 @@ fn collect_session_paths(dir: &Path, paths: &mut Vec<PathBuf>) -> std::io::Resul
     Ok(())
 }
 
+#[derive(Debug, Clone)]
+struct CodexProjectCatalog {
+    names: HashMap<String, String>,
+    roots: Vec<(String, String)>,
+}
+
+impl CodexProjectCatalog {
+    fn group_for(&self, cwd: Option<&str>) -> Option<(String, String)> {
+        let cwd = cwd?;
+        let cwd_key = crate::agent_projects::path_key(cwd);
+        let mut exact: BTreeMap<String, String> = BTreeMap::new();
+        let mut ancestors: BTreeMap<String, String> = BTreeMap::new();
+        for (project_id, root_key) in &self.roots {
+            let Some(name) = self.names.get(project_id) else {
+                continue;
+            };
+            if cwd_key == *root_key {
+                exact.insert(project_id.clone(), name.clone());
+            } else if cwd_key.len() > root_key.len()
+                && cwd_key.starts_with(root_key)
+                && cwd_key.as_bytes().get(root_key.len()) == Some(&b'\\')
+            {
+                ancestors.insert(project_id.clone(), name.clone());
+            }
+        }
+        if exact.len() == 1 {
+            return exact.into_iter().next();
+        }
+        if exact.is_empty() && ancestors.len() == 1 {
+            return ancestors.into_iter().next();
+        }
+        None
+    }
+}
+
+/// Read the Codex desktop/app's own project catalog from its read-only state
+/// database. A missing or unreadable database is not a session failure: it
+/// just leaves sessions ungrouped. This does not claim an unverified format is
+/// permanently supported.
+async fn load_codex_project_catalog(home: &Path) -> Option<CodexProjectCatalog> {
+    let database_path = home.join("state_5.sqlite");
+    if !database_path.is_file() {
+        return None;
+    }
+    let options = SqliteConnectOptions::new()
+        .filename(&database_path)
+        .read_only(true)
+        .busy_timeout(Duration::from_secs(2));
+    let mut connection = sqlx::SqliteConnection::connect_with(&options).await.ok()?;
+    let project_rows = sqlx::query("SELECT id, name FROM projects ORDER BY position, id")
+        .fetch_all(&mut connection)
+        .await
+        .ok()?;
+    let root_rows =
+        sqlx::query("SELECT project_id, path FROM project_roots ORDER BY project_id, position")
+            .fetch_all(&mut connection)
+            .await
+            .ok()?;
+    let _ = connection.close().await;
+
+    let mut names = HashMap::new();
+    for row in &project_rows {
+        let id: String = row.try_get("id").ok()?;
+        let name: String = row.try_get("name").ok()?;
+        if !name.trim().is_empty() {
+            names.insert(id, name.trim().to_string());
+        }
+    }
+    let mut roots = Vec::new();
+    for row in &root_rows {
+        let project_id: String = row.try_get("project_id").ok()?;
+        let path: String = row.try_get("path").ok()?;
+        if names.contains_key(&project_id) {
+            roots.push((project_id, crate::agent_projects::path_key(&path)));
+        }
+    }
+    Some(CodexProjectCatalog { names, roots })
+}
+
 fn find_bundled_codex_executable() -> Option<PathBuf> {
     #[cfg(windows)]
     {
@@ -580,8 +667,15 @@ pub async fn list_agents(
     database: &Database,
     now: i64,
 ) -> Result<Vec<AgentProviderView>, ProjectError> {
+    reconcile_auto_associations(database.pool(), now).await?;
     let repository = AgentRepository::new(database.pool());
     let providers = repository.list_providers().await?;
+    let projects = ProjectRepository::new(database.pool())
+        .list_projects()
+        .await?;
+    let roots = active_roots(&projects);
+    let mut root_common_cache = HashMap::new();
+    let mut cwd_common_cache = HashMap::new();
     let source_repository = SourceRepository::new(database.pool());
     let mut views = Vec::with_capacity(providers.len());
     for provider in providers {
@@ -592,12 +686,49 @@ pub async fn list_agents(
             continue;
         };
         let source = sources::get_source(database, &source_row.id, now).await?;
-        let sessions = repository
-            .list_sessions(&provider.id)
-            .await?
-            .into_iter()
-            .map(AgentSessionView::from)
-            .collect();
+        let rows = repository.list_sessions(&provider.id).await?;
+        let mut sessions = Vec::with_capacity(rows.len());
+        for row in rows {
+            let project = row.project_id.as_ref().and_then(|project_id| {
+                projects
+                    .iter()
+                    .find(|project| &project.id == project_id)
+                    .map(|project| AgentProjectRef {
+                        id: project.id.clone(),
+                        name: project.name.clone(),
+                        status: project.status,
+                    })
+            });
+            let (project_association, candidate_projects) = resolve_session_association(
+                &row,
+                &projects,
+                &roots,
+                &mut root_common_cache,
+                &mut cwd_common_cache,
+            )
+            .await?;
+            sessions.push(AgentSessionView {
+                id: row.id,
+                provider_id: row.provider_id,
+                external_session_id: row.external_session_id,
+                project_id: row.project_id,
+                project,
+                project_association,
+                candidate_projects,
+                source_group_key: row.source_group_key,
+                source_group_label: row.source_group_label,
+                title: row.title,
+                working_directory: row.working_directory,
+                source_reference: row.source_reference,
+                status: row.status,
+                started_at: row.started_at,
+                ended_at: row.ended_at,
+                last_activity_at: row.last_activity_at,
+                collected_at: row.collected_at,
+                created_at: row.created_at,
+                updated_at: row.updated_at,
+            });
+        }
         views.push(AgentProviderView {
             id: provider.id,
             provider_key: provider.provider_key,
@@ -620,6 +751,7 @@ async fn write_agent_sync(
     source_id: &str,
     provider_id: Option<&str>,
     sessions: &[AgentSessionInput],
+    grouping_available: bool,
     result: SyncResult,
     error: Option<SourceReason>,
     coverage: NewCoverage,
@@ -635,7 +767,14 @@ async fn write_agent_sync(
     };
     let mut transaction = database.pool().begin().await?;
     if let Some(provider_id) = provider_id {
-        apply_scan_in(&mut transaction, provider_id, sessions, now).await?;
+        apply_scan_in(
+            &mut transaction,
+            provider_id,
+            sessions,
+            grouping_available,
+            now,
+        )
+        .await?;
     }
     insert_sync_in(&mut transaction, &sync).await?;
     transaction.commit().await?;
@@ -675,7 +814,7 @@ async fn refresh_agent_adapter(
         ));
     };
 
-    let scan = match adapter.scan() {
+    let mut scan = match adapter.scan().await {
         Ok(scan) => scan,
         Err(reason) => {
             let coverage = NewCoverage {
@@ -691,6 +830,7 @@ async fn refresh_agent_adapter(
                 &source.id,
                 None,
                 &[],
+                false,
                 SyncResult::Failed,
                 Some(reason),
                 coverage,
@@ -700,6 +840,12 @@ async fn refresh_agent_adapter(
             return Err(sync_error("codex-sync-failed", message));
         }
     };
+    for session in &mut scan.sessions {
+        if session.working_directory_canonical.is_none() {
+            session.working_directory_canonical =
+                canonical_working_directory(session.working_directory.as_deref());
+        }
+    }
 
     let some_failed = scan.failed_files > 0;
     let all_failed = some_failed && scan.sessions.is_empty() && scan.files_seen > 0;
@@ -759,6 +905,7 @@ async fn refresh_agent_adapter(
         &source.id,
         Some(&provider.id),
         &scan.sessions,
+        scan.grouping_available,
         result,
         error,
         coverage,
@@ -841,8 +988,8 @@ mod tests {
         );
     }
 
-    #[test]
-    fn scans_plain_and_zstd_rollout_without_exposing_probes() {
+    #[tokio::test]
+    async fn scans_plain_and_zstd_rollout_without_exposing_probes() {
         let root = tempdir().unwrap();
         let home = root.path().join("codex-home");
         let sessions = home.join("sessions").join("2026").join("12").join("23");
@@ -859,7 +1006,7 @@ mod tests {
         .unwrap();
 
         let adapter = CodexAdapter::with_paths(home, PathBuf::from("unused-codex.exe"));
-        let scan = adapter.scan().unwrap();
+        let scan = adapter.scan().await.unwrap();
         assert_eq!(scan.files_seen, 2);
         assert_eq!(scan.failed_files, 0);
         assert_eq!(scan.sessions.len(), 2);
@@ -1016,5 +1163,97 @@ mod tests {
         .detect();
         assert_eq!(health.health, SourceHealthStatus::Unavailable);
         assert!(health.reason.is_some());
+    }
+
+    #[tokio::test]
+    async fn scan_groups_sessions_by_codex_native_project_roots_and_keeps_unknown_unclassified() {
+        let root = tempdir().unwrap();
+        let home = root.path().join("codex-home");
+        let alpha = root.path().join("project-alpha");
+        let beta = root.path().join("project-beta");
+        let outside = root.path().join("outside");
+        fs::create_dir_all(alpha.join("packages").join("api")).unwrap();
+        fs::create_dir_all(&beta).unwrap();
+        fs::create_dir_all(&outside).unwrap();
+        let sessions = home.join("sessions").join("2026").join("12").join("23");
+        fs::create_dir_all(&sessions).unwrap();
+        let mut state_path = home.join("state_5.sqlite");
+        state_path.pop();
+        fs::create_dir_all(&state_path).unwrap();
+        let state_path = state_path.join("state_5.sqlite");
+        let options = SqliteConnectOptions::new()
+            .filename(&state_path)
+            .create_if_missing(true);
+        let mut state = sqlx::SqliteConnection::connect_with(&options)
+            .await
+            .unwrap();
+        sqlx::query("CREATE TABLE projects (id TEXT PRIMARY KEY, name TEXT NOT NULL, position INTEGER NOT NULL DEFAULT 0)")
+            .execute(&mut state)
+            .await
+            .unwrap();
+        sqlx::query(
+            "CREATE TABLE project_roots (project_id TEXT NOT NULL, position INTEGER NOT NULL, \
+             path TEXT NOT NULL, PRIMARY KEY (project_id, position))",
+        )
+        .execute(&mut state)
+        .await
+        .unwrap();
+        sqlx::query("INSERT INTO projects (id, name, position) VALUES ('p-alpha', 'Alpha', 0), ('p-beta', 'Beta', 1)")
+            .execute(&mut state)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO project_roots (project_id, position, path) VALUES ('p-alpha', 0, ?), ('p-beta', 0, ?)")
+            .bind(alpha.to_string_lossy().as_ref())
+            .bind(beta.to_string_lossy().as_ref())
+            .execute(&mut state)
+            .await
+            .unwrap();
+        let _ = state.close().await;
+
+        let write_session = |id: &str, cwd: &Path| {
+            let line = serde_json::json!({
+                "timestamp": "2026-12-23T11:00:00Z",
+                "type": "session_meta",
+                "payload": {
+                    "id": id,
+                    "timestamp": "2026-12-23T09:00:00Z",
+                    "cwd": cwd.to_string_lossy(),
+                    "cli_version": "0.180.0-alpha.5",
+                    "base_instructions": "BODY-PROBE"
+                }
+            });
+            fs::write(
+                sessions.join(format!("rollout-{id}.jsonl")),
+                format!("{line}\n"),
+            )
+            .unwrap();
+        };
+        write_session("s-alpha", &alpha);
+        write_session("s-alpha-sub", &alpha.join("packages").join("api"));
+        write_session("s-outside", &outside);
+        let adapter = CodexAdapter::with_paths(home, PathBuf::from("unused-codex.exe"));
+        let scan = adapter.scan().await.unwrap();
+        assert!(scan.grouping_available);
+        let by_id = |id: &str| {
+            scan.sessions
+                .iter()
+                .find(|session| session.external_session_id == id)
+                .unwrap()
+        };
+        assert_eq!(
+            by_id("s-alpha").source_group_key.as_deref(),
+            Some("p-alpha")
+        );
+        assert_eq!(
+            by_id("s-alpha").source_group_label.as_deref(),
+            Some("Alpha")
+        );
+        assert_eq!(
+            by_id("s-alpha-sub").source_group_key.as_deref(),
+            Some("p-alpha")
+        );
+        assert_eq!(by_id("s-outside").source_group_key, None);
+        assert_eq!(by_id("s-outside").source_group_label, None);
+        assert!(!format!("{scan:?}").contains("BODY-PROBE"));
     }
 }
