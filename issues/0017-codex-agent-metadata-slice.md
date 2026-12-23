@@ -4,9 +4,10 @@ title: Codex Adapter 完整纵向切片
 milestone: M2
 type: AFK
 label: ready-for-agent
-status: in_progress
+status: done
 blocked_by: [3, 11]
 started_at: 2026-12-23T13:19:17.721Z
+completed_at: 2026-12-23T14:05:43.161Z
 ---
 
 # 0017 — Codex Adapter 完整纵向切片
