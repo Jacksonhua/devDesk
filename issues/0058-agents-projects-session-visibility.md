@@ -26,7 +26,7 @@ started_at: 2026-12-23T16:27:47.881Z
 - [x] Agents 的每个 Codex 项目分组（含未归类）可点击折叠/展开，显示会话数，键盘可操作且 aria-expanded 正确；收起时本组会话行不可见。
 - [x] Projects 列表为存在已确认 AgentSession 直接关联的项目显示真实计数或明确标记；没有关联的不显示假计数。
 - [x] Project 详情展示“Agent 会话”区块，只列出 project_id 指向该项目且关联来源为 AUTO/USER 的真实 Session，候选待确认与未关联不会出现在 Project 侧。
-- [ ] Project 侧的会话条目仅使用既有 metadata-only 字段（显式标题为空就留空，状态 UNKNOWN 不表示失败），包含空态／不可用态，不读取会话正文、推理或工具输出。
+- [x] Project 侧的会话条目仅使用既有 metadata-only 字段（显式标题为空就留空，状态 UNKNOWN 不表示失败），包含空态／不可用态，不读取会话正文、推理或工具输出。
 - [ ] 在 Agents 更改或解除关联、项目合并或归档后重新读取 Projects 时，计数与列表与数据库持久化结果一致；不新增 ActivityEvent。
 - [ ] 页面沿用 Graphite Ledger / Daylight Paper tokens、主题切换和窄屏布局；补 Agents 折叠、Projects 列表/详情关联展示以及不误算候选的测试。
 
