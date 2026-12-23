@@ -23,7 +23,7 @@ use crate::agent_projects::{
     resolve_session_association, AgentProjectAssociation, AgentProjectCandidate, AgentProjectRef,
 };
 use crate::agent_repository::{
-    apply_scan_in, AgentRepository, AgentSessionInput, AgentSessionStatus,
+    apply_scan_in, AgentRepository, AgentSessionInput, AgentSessionStatus, AgentStatusObservation,
 };
 use crate::database::Database;
 use crate::domain::ProjectError;
@@ -54,6 +54,17 @@ pub const SUPPORTED_CODEX_CLI_VERSIONS: &[&str] = &[
 ];
 
 const MAX_META_LINE_BYTES: usize = 512 * 1024;
+/// Lifecycle metadata can follow large response/tool lines in a rollout. Each
+/// line is bounded so a hostile/oversized file cannot force unbounded memory;
+/// exceeding the bound marks the status observation incomplete instead of
+/// replacing the last reliable state.
+const MAX_STATUS_LINE_BYTES: usize = 8 * 1024 * 1024;
+const CODEX_TASK_STARTED_NATIVE: &str = "task_started";
+const CODEX_TASK_COMPLETE_NATIVE: &str = "task_complete";
+const CODEX_TASK_COMPLETE_ERROR_NATIVE: &str = "task_complete:error";
+const CODEX_TURN_ABORTED_NATIVE: &str = "turn_aborted";
+const CODEX_TURN_STARTED_TIME_SOURCE: &str = "codex_turn_started_at";
+const CODEX_TURN_COMPLETED_TIME_SOURCE: &str = "codex_turn_completed_at";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -71,6 +82,8 @@ pub struct AgentSessionView {
     pub working_directory: Option<String>,
     pub source_reference: Option<String>,
     pub status: AgentSessionStatus,
+    pub status_native: Option<String>,
+    pub status_observed_at: Option<i64>,
     pub started_at: Option<i64>,
     pub ended_at: Option<i64>,
     pub last_activity_at: Option<i64>,
@@ -144,7 +157,7 @@ impl CodexAdapter {
         SourceReason::new(code, message)
     }
 
-    fn read_meta(path: &Path) -> Result<ScannedMeta, SourceReason> {
+    fn read_rollout(path: &Path) -> Result<ScannedRollout, SourceReason> {
         let file = File::open(path).map_err(|error| match error.kind() {
             std::io::ErrorKind::PermissionDenied => Self::scan_error(
                 "codex-session-permission-denied",
@@ -153,15 +166,23 @@ impl CodexAdapter {
             _ => Self::scan_error("codex-session-unreadable", "无法读取 Codex 会话文件。"),
         })?;
 
-        let line = if path.to_string_lossy().ends_with(".jsonl.zst") {
+        let mut reader: Box<dyn BufRead> = if path.to_string_lossy().ends_with(".jsonl.zst") {
             let decoder = zstd::stream::read::Decoder::new(BufReader::new(file)).map_err(|_| {
                 Self::scan_error("codex-session-invalid", "Codex 会话压缩文件无法解压。")
             })?;
-            read_bounded_first_line(BufReader::new(decoder))?
+            Box::new(BufReader::new(decoder))
         } else {
-            read_bounded_first_line(BufReader::new(file))?
+            Box::new(BufReader::new(file))
         };
-        parse_session_meta(&line)
+        let line = read_bounded_first_line(&mut *reader)?;
+        let meta = parse_session_meta(&line)?;
+        let (status_observations, status_error) = read_status_observations(&mut *reader);
+        Ok(ScannedRollout {
+            meta,
+            status_observations,
+            status_scan_complete: status_error.is_none(),
+            status_error,
+        })
     }
 }
 
@@ -290,8 +311,9 @@ impl AgentAdapter for CodexAdapter {
         };
         let mut seen = HashSet::new();
         for path in paths {
-            match Self::read_meta(&path) {
-                Ok(meta) => {
+            match Self::read_rollout(&path) {
+                Ok(rollout) => {
+                    let meta = rollout.meta;
                     if !seen.insert(meta.external_session_id.clone()) {
                         scan.failed_files += 1;
                         scan.error.get_or_insert_with(|| {
@@ -322,7 +344,13 @@ impl AgentAdapter for CodexAdapter {
                         source_group_label: None,
                         source_reference: reference,
                         started_at: meta.started_at,
+                        status_observations: rollout.status_observations,
+                        status_scan_complete: rollout.status_scan_complete,
                     });
+                    if let Some(reason) = rollout.status_error {
+                        scan.failed_files += 1;
+                        scan.error.get_or_insert(reason);
+                    }
                 }
                 Err(reason) => {
                     scan.failed_files += 1;
@@ -352,12 +380,42 @@ struct ScannedMeta {
     started_at: Option<i64>,
 }
 
+#[derive(Debug, Clone)]
+struct ScannedRollout {
+    meta: ScannedMeta,
+    status_observations: Vec<AgentStatusObservation>,
+    status_scan_complete: bool,
+    status_error: Option<SourceReason>,
+}
+
 #[derive(Debug, Deserialize)]
 struct RolloutRecord {
     #[serde(rename = "type")]
     record_type: String,
     timestamp: Option<String>,
     payload: Option<SessionMetaPayload>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RolloutHeader {
+    #[serde(rename = "type")]
+    record_type: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct StatusEventRecord {
+    payload: Option<StatusEventPayload>,
+}
+
+#[derive(Debug, Deserialize)]
+struct StatusEventPayload {
+    #[serde(rename = "type")]
+    kind: Option<String>,
+    turn_id: Option<String>,
+    started_at: Option<i64>,
+    completed_at: Option<i64>,
+    #[serde(default)]
+    error: Option<serde::de::IgnoredAny>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -368,10 +426,9 @@ struct SessionMetaPayload {
     cli_version: Option<String>,
 }
 
-fn read_bounded_first_line<R: BufRead>(mut reader: R) -> Result<Vec<u8>, SourceReason> {
+fn read_bounded_first_line(reader: &mut dyn BufRead) -> Result<Vec<u8>, SourceReason> {
     let mut line = Vec::new();
-    let read = reader
-        .by_ref()
+    let read = (&mut *reader)
         .take((MAX_META_LINE_BYTES + 1) as u64)
         .read_until(b'\n', &mut line)
         .map_err(|error| {
@@ -397,6 +454,144 @@ fn read_bounded_first_line<R: BufRead>(mut reader: R) -> Result<Vec<u8>, SourceR
         ));
     }
     Ok(line)
+}
+
+fn codex_status_invalid() -> SourceReason {
+    SourceReason::new(
+        "codex-session-status-invalid",
+        "Codex 会话的状态事件无法完整解析，已保留上次可靠状态。",
+    )
+}
+
+fn codex_turn_id_valid(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 128
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+}
+
+fn codex_source_time(seconds: Option<i64>, time_source: &str) -> (Option<i64>, Option<String>) {
+    // Verified Codex task events encode Unix seconds in these fields. Refuse an
+    // implausible unit/shape instead of publishing a fabricated occurrence time.
+    match seconds
+        .filter(|value| (1_000_000_000..=10_000_000_000).contains(value))
+        .and_then(|value| value.checked_mul(1_000))
+    {
+        Some(milliseconds) => (Some(milliseconds), Some(time_source.to_string())),
+        None => (None, None),
+    }
+}
+
+/// Read the remainder of a verified-version rollout strictly as lifecycle
+/// metadata. Unknown fields (message text, tool output, reasoning, token data)
+/// are skipped by serde and never retained or logged. Only a complete,
+/// ordered read is usable as status evidence; any malformed/oversized line
+/// returns an incomplete observation so the repository can preserve the last
+/// reliable state rather than infer a change from missing data.
+fn read_status_observations(
+    reader: &mut dyn BufRead,
+) -> (Vec<AgentStatusObservation>, Option<SourceReason>) {
+    let mut observations = Vec::new();
+    let mut seen = HashSet::new();
+    loop {
+        let mut line = Vec::new();
+        let read = (&mut *reader)
+            .take((MAX_STATUS_LINE_BYTES + 1) as u64)
+            .read_until(b'\n', &mut line);
+        let bytes = match read {
+            Ok(bytes) => bytes,
+            Err(_) => {
+                return (
+                    observations,
+                    Some(SourceReason::new(
+                        "codex-session-status-unreadable",
+                        "无法继续读取 Codex 会话的状态事件，已保留上次可靠状态。",
+                    )),
+                )
+            }
+        };
+        if bytes == 0 {
+            break;
+        }
+        if line.len() > MAX_STATUS_LINE_BYTES {
+            return (
+                observations,
+                Some(SourceReason::new(
+                    "codex-session-status-invalid",
+                    "Codex 会话中有一条记录超出安全长度上限，无法完整确认状态。",
+                )),
+            );
+        }
+        if line.iter().all(|byte| byte.is_ascii_whitespace()) {
+            continue;
+        }
+        let header: RolloutHeader = match serde_json::from_slice(&line) {
+            Ok(header) => header,
+            Err(_) => return (observations, Some(codex_status_invalid())),
+        };
+        if header.record_type.as_deref() != Some("event_msg") {
+            continue;
+        }
+        let record: StatusEventRecord = match serde_json::from_slice(&line) {
+            Ok(record) => record,
+            Err(_) => return (observations, Some(codex_status_invalid())),
+        };
+        let Some(payload) = record.payload else {
+            continue;
+        };
+        let Some(kind) = payload.kind.as_deref() else {
+            continue;
+        };
+        let (native_status, status, source_seconds, time_source) = match kind {
+            "task_started" => (
+                CODEX_TASK_STARTED_NATIVE,
+                AgentSessionStatus::Active,
+                payload.started_at,
+                CODEX_TURN_STARTED_TIME_SOURCE,
+            ),
+            "task_complete" if payload.error.is_some() => (
+                CODEX_TASK_COMPLETE_ERROR_NATIVE,
+                AgentSessionStatus::Failed,
+                payload.completed_at,
+                CODEX_TURN_COMPLETED_TIME_SOURCE,
+            ),
+            "task_complete" => (
+                CODEX_TASK_COMPLETE_NATIVE,
+                AgentSessionStatus::Completed,
+                payload.completed_at,
+                CODEX_TURN_COMPLETED_TIME_SOURCE,
+            ),
+            "turn_aborted" => (
+                CODEX_TURN_ABORTED_NATIVE,
+                AgentSessionStatus::Unknown,
+                payload.completed_at,
+                CODEX_TURN_COMPLETED_TIME_SOURCE,
+            ),
+            _ => continue,
+        };
+        let Some(turn_id) = payload
+            .turn_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| codex_turn_id_valid(value))
+        else {
+            return (observations, Some(codex_status_invalid()));
+        };
+        let token = format!("{turn_id}:{native_status}");
+        if !seen.insert(token.clone()) {
+            continue;
+        }
+        let (occurred_at, time_source) = codex_source_time(source_seconds, time_source);
+        observations.push(AgentStatusObservation {
+            token,
+            status,
+            native_status: native_status.to_string(),
+            occurred_at,
+            time_source,
+        });
+    }
+    (observations, None)
 }
 
 fn parse_session_meta(line: &[u8]) -> Result<ScannedMeta, SourceReason> {
@@ -721,6 +916,8 @@ pub async fn list_agents(
                 working_directory: row.working_directory,
                 source_reference: row.source_reference,
                 status: row.status,
+                status_native: row.status_native,
+                status_observed_at: row.status_observed_at,
                 started_at: row.started_at,
                 ended_at: row.ended_at,
                 last_activity_at: row.last_activity_at,
@@ -926,6 +1123,10 @@ async fn refresh_agent_adapter(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::agent_repository::{
+        AGENT_SESSION_COMPLETED_EVENT, AGENT_SESSION_FAILED_EVENT, AGENT_SESSION_INTERRUPTED_EVENT,
+        AGENT_SESSION_STARTED_EVENT,
+    };
     use crate::database::initialize_database;
     use crate::sources::DataFreshness;
     use tempfile::tempdir;
@@ -1255,5 +1456,622 @@ mod tests {
         assert_eq!(by_id("s-outside").source_group_key, None);
         assert_eq!(by_id("s-outside").source_group_label, None);
         assert!(!format!("{scan:?}").contains("BODY-PROBE"));
+    }
+
+    #[tokio::test]
+    async fn status_fixture_maps_native_lifecycle_to_standard_states_only() {
+        let root = tempdir().unwrap();
+        let home = root.path().join("codex-home");
+        let sessions = home.join("sessions").join("2026").join("12").join("23");
+        fs::create_dir_all(&sessions).unwrap();
+        fs::write(
+            sessions.join("rollout-status.jsonl"),
+            include_str!("../tests/fixtures/codex/rollout-0.180.0-alpha.5-status.jsonl"),
+        )
+        .unwrap();
+        let adapter = CodexAdapter::with_paths(home, PathBuf::from("unused-codex.exe"));
+        let scan = adapter.scan().await.unwrap();
+        assert_eq!(scan.failed_files, 0);
+        assert!(scan.error.is_none());
+        let session = &scan.sessions[0];
+        assert!(session.status_scan_complete);
+        let natives: Vec<_> = session
+            .status_observations
+            .iter()
+            .map(|observation| observation.native_status.as_str())
+            .collect();
+        assert_eq!(
+            natives,
+            vec![
+                "task_started",
+                "task_started",
+                "task_complete",
+                "task_started",
+                "task_complete:error",
+                "task_started",
+                "turn_aborted",
+            ]
+        );
+        let states: Vec<_> = session
+            .status_observations
+            .iter()
+            .map(|observation| observation.status)
+            .collect();
+        assert_eq!(
+            states,
+            vec![
+                AgentSessionStatus::Active,
+                AgentSessionStatus::Active,
+                AgentSessionStatus::Completed,
+                AgentSessionStatus::Active,
+                AgentSessionStatus::Failed,
+                AgentSessionStatus::Active,
+                AgentSessionStatus::Unknown,
+            ]
+        );
+        let failed = &session.status_observations[4];
+        assert_eq!(failed.occurred_at, Some(1_798_016_406_000));
+        assert_eq!(
+            failed.time_source.as_deref(),
+            Some("codex_turn_completed_at")
+        );
+        let started = &session.status_observations[0];
+        assert_eq!(started.occurred_at, Some(1_798_016_400_000));
+        assert_eq!(
+            started.time_source.as_deref(),
+            Some("codex_turn_started_at")
+        );
+        assert!(!format!("{session:?}").contains("BODY-PROBE"));
+        assert!(!format!("{session:?}").contains("TOOL-OUTPUT-PROBE"));
+    }
+
+    #[tokio::test]
+    async fn incomplete_status_rollout_is_partial_and_never_becomes_status_evidence() {
+        let root = tempdir().unwrap();
+        let home = root.path().join("codex-home");
+        let sessions = home.join("sessions").join("2026").join("12").join("23");
+        fs::create_dir_all(&sessions).unwrap();
+        let mut fixture =
+            include_str!("../tests/fixtures/codex/rollout-0.180.0-alpha.5-status.jsonl")
+                .trim_end()
+                .to_string();
+        fixture.push_str("\n{\"type\":\"event_msg\",\"payload\":\n");
+        fs::write(sessions.join("rollout-status.jsonl"), fixture).unwrap();
+        let adapter = CodexAdapter::with_paths(home, PathBuf::from("unused-codex.exe"));
+        let scan = adapter.scan().await.unwrap();
+        assert_eq!(scan.sessions.len(), 1);
+        assert!(!scan.sessions[0].status_scan_complete);
+        assert_eq!(scan.failed_files, 1);
+        assert_eq!(
+            scan.error.as_ref().unwrap().code,
+            "codex-session-status-invalid"
+        );
+    }
+
+    fn status_meta_line(external_id: &str) -> String {
+        serde_json::json!({
+            "timestamp": "2026-12-23T11:00:00Z",
+            "type": "session_meta",
+            "payload": {
+                "id": external_id,
+                "timestamp": "2026-12-23T09:00:00Z",
+                "cwd": "C:\\work\\status-fixture",
+                "cli_version": "0.180.0-alpha.5",
+                "base_instructions": "BODY-PROBE"
+            }
+        })
+        .to_string()
+    }
+
+    fn status_event_line(
+        kind: &str,
+        turn_id: &str,
+        started_at: Option<i64>,
+        completed_at: Option<i64>,
+        error: bool,
+    ) -> String {
+        let mut payload = serde_json::json!({
+            "type": kind,
+            "turn_id": turn_id,
+        });
+        if let Some(value) = started_at {
+            payload["started_at"] = serde_json::json!(value);
+        }
+        if let Some(value) = completed_at {
+            payload["completed_at"] = serde_json::json!(value);
+        }
+        if error {
+            payload["error"] = serde_json::json!({"message": "BODY-PROBE"});
+            payload["last_agent_message"] = serde_json::json!("BODY-PROBE");
+        }
+        serde_json::json!({
+            "timestamp": "2026-12-23T11:00:01Z",
+            "type": "event_msg",
+            "payload": payload,
+        })
+        .to_string()
+    }
+
+    fn write_status_rollout(path: &Path, lines: &[String]) {
+        fs::write(path, format!("{}\n", lines.join("\n"))).unwrap();
+    }
+
+    async fn agent_activity_events(database: &Database) -> Vec<crate::domain::ActivityEvent> {
+        crate::activity::list_visible_activity_events(database)
+            .await
+            .unwrap()
+            .into_iter()
+            .filter(|event| event.source_type == "AGENT")
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn status_refresh_baselines_then_records_real_resume_and_completion_transitions() {
+        let app_data = tempdir().unwrap();
+        let database = initialize_database(app_data.path()).await.unwrap();
+        let source = SourceRepository::new(database.pool())
+            .get_row(CODEX_SOURCE_ID)
+            .await
+            .unwrap()
+            .unwrap();
+        let root = tempdir().unwrap();
+        let home = root.path().join("codex-home");
+        let sessions = home.join("sessions").join("2026").join("12").join("23");
+        fs::create_dir_all(&sessions).unwrap();
+        let path = sessions.join("rollout-status.jsonl");
+        let turn_one = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+        let turn_two = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+        let start_one = 1_798_016_400_i64;
+        let mut lines = vec![
+            status_meta_line("status-session"),
+            status_event_line("task_started", turn_one, Some(start_one), None, false),
+        ];
+        write_status_rollout(&path, &lines);
+        let adapter = CodexAdapter::with_paths(home, PathBuf::from("unused-codex.exe"));
+        refresh_agent_adapter(&database, &source, &adapter, 10_000)
+            .await
+            .unwrap();
+        let view = list_agents(&database, 10_000).await.unwrap();
+        let session_id = view[0].sessions[0].id.clone();
+        assert_eq!(view[0].sessions[0].status, AgentSessionStatus::Active);
+        assert_eq!(
+            view[0].sessions[0].status_native.as_deref(),
+            Some("task_started")
+        );
+        assert_eq!(view[0].sessions[0].status_observed_at, Some(10_000));
+        let baseline_updated_at = view[0].sessions[0].updated_at;
+        assert!(
+            agent_activity_events(&database).await.is_empty(),
+            "initial import is a baseline, not a fabricated start event"
+        );
+
+        refresh_agent_adapter(&database, &source, &adapter, 11_000)
+            .await
+            .unwrap();
+        let view = list_agents(&database, 11_000).await.unwrap();
+        assert_eq!(view[0].sessions[0].status, AgentSessionStatus::Active);
+        assert_eq!(view[0].sessions[0].status_observed_at, Some(11_000));
+        assert_eq!(view[0].sessions[0].updated_at, baseline_updated_at);
+        assert_eq!(view[0].sessions[0].collected_at, 11_000);
+        assert!(agent_activity_events(&database).await.is_empty());
+
+        lines.push(status_event_line(
+            "task_complete",
+            turn_one,
+            Some(start_one),
+            Some(start_one + 3),
+            false,
+        ));
+        write_status_rollout(&path, &lines);
+        refresh_agent_adapter(&database, &source, &adapter, 12_000)
+            .await
+            .unwrap();
+        let view = list_agents(&database, 12_000).await.unwrap();
+        assert_eq!(view[0].sessions[0].status, AgentSessionStatus::Completed);
+        assert_eq!(
+            view[0].sessions[0].status_native.as_deref(),
+            Some("task_complete")
+        );
+        let events = agent_activity_events(&database).await;
+        assert_eq!(events.len(), 1);
+        let completed = &events[0];
+        assert_eq!(completed.source_id, session_id);
+        assert_eq!(completed.event_type, AGENT_SESSION_COMPLETED_EVENT);
+        assert_eq!(completed.occurred_at, Some((start_one + 3) * 1_000));
+        assert_eq!(completed.collected_at, 12_000);
+        assert_eq!(
+            completed.time_source.as_deref(),
+            Some("codex_turn_completed_at")
+        );
+        assert!(!completed.is_backfilled);
+        assert!(completed.description.as_deref().unwrap().contains("ACTIVE"));
+        let payload: serde_json::Value =
+            serde_json::from_str(completed.payload_json.as_deref().unwrap()).unwrap();
+        assert_eq!(payload["fromStatus"], "ACTIVE");
+        assert_eq!(payload["toStatus"], "COMPLETED");
+        assert_eq!(payload["nativeStatus"], "task_complete");
+        assert!(completed.dedupe_key.is_some());
+
+        let start_two = start_one + 20;
+        lines.push(status_event_line(
+            "task_started",
+            turn_two,
+            Some(start_two),
+            None,
+            false,
+        ));
+        write_status_rollout(&path, &lines);
+        refresh_agent_adapter(&database, &source, &adapter, 13_000)
+            .await
+            .unwrap();
+        let view = list_agents(&database, 13_000).await.unwrap();
+        assert_eq!(view[0].sessions[0].status, AgentSessionStatus::Active);
+        let events = agent_activity_events(&database).await;
+        assert_eq!(events.len(), 2);
+        let started = events
+            .iter()
+            .find(|event| event.event_type == AGENT_SESSION_STARTED_EVENT)
+            .unwrap();
+        assert_eq!(started.occurred_at, Some(start_two * 1_000));
+        assert_eq!(
+            started.time_source.as_deref(),
+            Some("codex_turn_started_at")
+        );
+        let payload: serde_json::Value =
+            serde_json::from_str(started.payload_json.as_deref().unwrap()).unwrap();
+        assert_eq!(payload["fromStatus"], "COMPLETED");
+        assert_eq!(payload["toStatus"], "ACTIVE");
+
+        lines.push(status_event_line(
+            "task_complete",
+            turn_two,
+            Some(start_two),
+            Some(start_two + 5),
+            false,
+        ));
+        write_status_rollout(&path, &lines);
+        refresh_agent_adapter(&database, &source, &adapter, 14_000)
+            .await
+            .unwrap();
+        let view = list_agents(&database, 14_000).await.unwrap();
+        assert_eq!(view[0].sessions[0].status, AgentSessionStatus::Completed);
+        assert_eq!(agent_activity_events(&database).await.len(), 3);
+
+        refresh_agent_adapter(&database, &source, &adapter, 15_000)
+            .await
+            .unwrap();
+        assert_eq!(agent_activity_events(&database).await.len(), 3);
+        let unique: i64 = sqlx::query_scalar(
+            "SELECT COUNT(DISTINCT dedupe_key) FROM activity_events WHERE source_type = 'AGENT'",
+        )
+        .fetch_one(database.pool())
+        .await
+        .unwrap();
+        assert_eq!(unique, 3);
+    }
+
+    #[tokio::test]
+    async fn first_import_with_history_has_no_activity_and_failed_or_aborted_states_are_mapped() {
+        let app_data = tempdir().unwrap();
+        let database = initialize_database(app_data.path()).await.unwrap();
+        let source = SourceRepository::new(database.pool())
+            .get_row(CODEX_SOURCE_ID)
+            .await
+            .unwrap()
+            .unwrap();
+        let root = tempdir().unwrap();
+        let home = root.path().join("codex-home");
+        let sessions = home.join("sessions").join("2026").join("12").join("23");
+        fs::create_dir_all(&sessions).unwrap();
+        let path = sessions.join("rollout-status.jsonl");
+        let turn_one = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+        let turn_two = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+        let turn_three = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+        let base = 1_798_016_500_i64;
+        let mut lines = vec![
+            status_meta_line("status-history-session"),
+            status_event_line("task_started", turn_one, Some(base), None, false),
+            status_event_line("task_complete", turn_one, Some(base), Some(base + 1), false),
+        ];
+        write_status_rollout(&path, &lines);
+        let adapter = CodexAdapter::with_paths(home, PathBuf::from("unused-codex.exe"));
+        refresh_agent_adapter(&database, &source, &adapter, 20_000)
+            .await
+            .unwrap();
+        let view = list_agents(&database, 20_000).await.unwrap();
+        assert_eq!(view[0].sessions[0].status, AgentSessionStatus::Completed);
+        assert!(agent_activity_events(&database).await.is_empty());
+        let processed: Option<i64> =
+            sqlx::query_scalar("SELECT status_processed_count FROM agent_sessions")
+                .fetch_one(database.pool())
+                .await
+                .unwrap();
+        assert_eq!(processed, Some(2));
+
+        lines.push(status_event_line(
+            "task_complete",
+            turn_two,
+            Some(base + 10),
+            Some(base + 11),
+            true,
+        ));
+        write_status_rollout(&path, &lines);
+        refresh_agent_adapter(&database, &source, &adapter, 21_000)
+            .await
+            .unwrap();
+        let view = list_agents(&database, 21_000).await.unwrap();
+        assert_eq!(view[0].sessions[0].status, AgentSessionStatus::Failed);
+        assert_eq!(
+            view[0].sessions[0].status_native.as_deref(),
+            Some("task_complete:error")
+        );
+        let events = agent_activity_events(&database).await;
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].event_type, AGENT_SESSION_FAILED_EVENT);
+        assert_eq!(events[0].title, "Agent 会话失败");
+        let payload: serde_json::Value =
+            serde_json::from_str(events[0].payload_json.as_deref().unwrap()).unwrap();
+        assert_eq!(payload["toStatus"], "FAILED");
+        assert_eq!(payload["nativeStatus"], "task_complete:error");
+
+        lines.push(status_event_line(
+            "task_started",
+            turn_three,
+            Some(base + 20),
+            None,
+            false,
+        ));
+        lines.push(status_event_line(
+            "turn_aborted",
+            turn_three,
+            Some(base + 20),
+            Some(base + 21),
+            false,
+        ));
+        write_status_rollout(&path, &lines);
+        refresh_agent_adapter(&database, &source, &adapter, 22_000)
+            .await
+            .unwrap();
+        let view = list_agents(&database, 22_000).await.unwrap();
+        assert_eq!(view[0].sessions[0].status, AgentSessionStatus::Unknown);
+        assert_eq!(
+            view[0].sessions[0].status_native.as_deref(),
+            Some("turn_aborted")
+        );
+        let events = agent_activity_events(&database).await;
+        assert_eq!(events.len(), 3);
+        let interrupted = events
+            .iter()
+            .find(|event| event.event_type == AGENT_SESSION_INTERRUPTED_EVENT)
+            .unwrap();
+        assert_eq!(interrupted.title, "Agent 会话回合被中断，状态未知");
+        let payload: serde_json::Value =
+            serde_json::from_str(interrupted.payload_json.as_deref().unwrap()).unwrap();
+        assert_eq!(payload["fromStatus"], "ACTIVE");
+        assert_eq!(payload["toStatus"], "UNKNOWN");
+        assert_eq!(payload["nativeStatus"], "turn_aborted");
+    }
+
+    #[tokio::test]
+    async fn failed_status_collection_preserves_last_status_and_freshness_is_separate() {
+        let app_data = tempdir().unwrap();
+        let database = initialize_database(app_data.path()).await.unwrap();
+        let source = SourceRepository::new(database.pool())
+            .get_row(CODEX_SOURCE_ID)
+            .await
+            .unwrap()
+            .unwrap();
+        let root = tempdir().unwrap();
+        let home = root.path().join("codex-home");
+        let sessions_root = home.join("sessions");
+        let sessions = home.join("sessions").join("2026").join("12").join("23");
+        fs::create_dir_all(&sessions).unwrap();
+        let path = sessions.join("rollout-status.jsonl");
+        let turn = "ffffffff-ffff-4fff-8fff-ffffffffffff";
+        let mut lines = vec![
+            status_meta_line("status-failure-session"),
+            status_event_line("task_started", turn, Some(1_798_016_600), None, false),
+        ];
+        write_status_rollout(&path, &lines);
+        let adapter = CodexAdapter::with_paths(home, PathBuf::from("unused-codex.exe"));
+        refresh_agent_adapter(&database, &source, &adapter, 30_000)
+            .await
+            .unwrap();
+        lines.push(status_event_line(
+            "task_complete",
+            turn,
+            Some(1_798_016_600),
+            Some(1_798_016_601),
+            false,
+        ));
+        write_status_rollout(&path, &lines);
+        refresh_agent_adapter(&database, &source, &adapter, 31_000)
+            .await
+            .unwrap();
+        let stale_at = 31_000 + CODEX_TTL_MS + 1;
+        let view = list_agents(&database, stale_at).await.unwrap();
+        assert_eq!(view[0].source.freshness, DataFreshness::Stale);
+        assert_eq!(view[0].sessions[0].status, AgentSessionStatus::Completed);
+
+        lines.push("{\"type\":\"event_msg\",\"payload\":".to_string());
+        write_status_rollout(&path, &lines);
+        refresh_agent_adapter(&database, &source, &adapter, 32_000)
+            .await
+            .unwrap();
+        let view = list_agents(&database, 32_000).await.unwrap();
+        let session = &view[0].sessions[0];
+        assert_eq!(session.status, AgentSessionStatus::Completed);
+        assert_eq!(session.status_native.as_deref(), Some("task_complete"));
+        assert_eq!(session.status_observed_at, Some(31_000));
+        assert_eq!(session.collected_at, 32_000);
+        let sync = view[0].source.latest_sync.as_ref().unwrap();
+        assert_eq!(sync.result, SyncResult::Partial);
+        assert!(sync.error.is_some());
+        assert_eq!(agent_activity_events(&database).await.len(), 1);
+
+        fs::remove_dir_all(&sessions_root).unwrap();
+        fs::write(&sessions_root, b"not a directory").unwrap();
+        let failed = refresh_agent_adapter(&database, &source, &adapter, 33_000).await;
+        assert!(failed.is_err());
+        let view = list_agents(&database, 33_000).await.unwrap();
+        assert_eq!(view[0].sessions[0].status, AgentSessionStatus::Completed);
+        assert_eq!(view[0].sessions[0].status_observed_at, Some(31_000));
+        let sync = view[0].source.latest_sync.as_ref().unwrap();
+        assert_eq!(sync.result, SyncResult::Failed);
+        assert!(sync.error.is_some());
+    }
+
+    #[tokio::test]
+    async fn status_event_insert_failure_rolls_back_and_retry_dedupes() {
+        let app_data = tempdir().unwrap();
+        let database = initialize_database(app_data.path()).await.unwrap();
+        let source = SourceRepository::new(database.pool())
+            .get_row(CODEX_SOURCE_ID)
+            .await
+            .unwrap()
+            .unwrap();
+        let root = tempdir().unwrap();
+        let home = root.path().join("codex-home");
+        let sessions = home.join("sessions").join("2026").join("12").join("23");
+        fs::create_dir_all(&sessions).unwrap();
+        let path = sessions.join("rollout-status.jsonl");
+        let turn_one = "12121212-1212-4121-8121-121212121212";
+        let turn_two = "34343434-3434-4343-8343-343434343434";
+        let mut lines = vec![
+            status_meta_line("status-rollback-session"),
+            status_event_line("task_started", turn_one, Some(1_798_016_700), None, false),
+        ];
+        write_status_rollout(&path, &lines);
+        let adapter = CodexAdapter::with_paths(home, PathBuf::from("unused-codex.exe"));
+        refresh_agent_adapter(&database, &source, &adapter, 40_000)
+            .await
+            .unwrap();
+        lines.push(status_event_line(
+            "task_complete",
+            turn_one,
+            Some(1_798_016_700),
+            Some(1_798_016_701),
+            false,
+        ));
+        write_status_rollout(&path, &lines);
+        refresh_agent_adapter(&database, &source, &adapter, 41_000)
+            .await
+            .unwrap();
+        assert_eq!(agent_activity_events(&database).await.len(), 1);
+        lines.push(status_event_line(
+            "task_started",
+            turn_two,
+            Some(1_798_016_720),
+            None,
+            false,
+        ));
+        write_status_rollout(&path, &lines);
+        sqlx::query(
+            "CREATE TRIGGER inject_status_event_failure \
+             BEFORE INSERT ON activity_events \
+             WHEN NEW.event_type = 'AGENT_SESSION_STARTED' \
+             BEGIN SELECT RAISE(ABORT, 'injected status event failure'); END",
+        )
+        .execute(database.pool())
+        .await
+        .unwrap();
+        let before: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM source_sync_records")
+            .fetch_one(database.pool())
+            .await
+            .unwrap();
+        let failed = refresh_agent_adapter(&database, &source, &adapter, 42_000).await;
+        assert!(failed.is_err());
+        let after: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM source_sync_records")
+            .fetch_one(database.pool())
+            .await
+            .unwrap();
+        assert_eq!(after, before, "sync record must roll back with the event");
+        let view = list_agents(&database, 42_000).await.unwrap();
+        assert_eq!(view[0].sessions[0].status, AgentSessionStatus::Completed);
+        assert_eq!(view[0].sessions[0].status_observed_at, Some(41_000));
+        assert_eq!(agent_activity_events(&database).await.len(), 1);
+        sqlx::query("DROP TRIGGER inject_status_event_failure")
+            .execute(database.pool())
+            .await
+            .unwrap();
+
+        refresh_agent_adapter(&database, &source, &adapter, 43_000)
+            .await
+            .unwrap();
+        let view = list_agents(&database, 43_000).await.unwrap();
+        assert_eq!(view[0].sessions[0].status, AgentSessionStatus::Active);
+        let events = agent_activity_events(&database).await;
+        assert_eq!(events.len(), 2);
+        let ids_before: Vec<_> = events.iter().map(|event| event.id.clone()).collect();
+        let session_id = view[0].sessions[0].id.clone();
+        // Replay the same transition with a manifestly deduped key. The insert
+        // is ignored and the existing Activity identity must remain unchanged.
+        sqlx::query(
+            "UPDATE agent_sessions \
+             SET status = 'COMPLETED', status_native = 'task_complete', \
+                 status_processed_count = 2, status_cursor = ? \
+             WHERE id = ?",
+        )
+        .bind(format!("{turn_one}:task_complete"))
+        .bind(&session_id)
+        .execute(database.pool())
+        .await
+        .unwrap();
+        refresh_agent_adapter(&database, &source, &adapter, 44_000)
+            .await
+            .unwrap();
+        let view = list_agents(&database, 44_000).await.unwrap();
+        assert_eq!(view[0].sessions[0].status, AgentSessionStatus::Active);
+        let after_events = agent_activity_events(&database).await;
+        assert_eq!(after_events.len(), 2);
+        let mut ids_after: Vec<_> = after_events.iter().map(|event| event.id.clone()).collect();
+        let mut expected = ids_before;
+        ids_after.sort();
+        expected.sort();
+        assert_eq!(ids_after, expected);
+    }
+
+    #[tokio::test]
+    async fn status_transition_without_source_time_is_only_detected_not_backfilled() {
+        let app_data = tempdir().unwrap();
+        let database = initialize_database(app_data.path()).await.unwrap();
+        let source = SourceRepository::new(database.pool())
+            .get_row(CODEX_SOURCE_ID)
+            .await
+            .unwrap()
+            .unwrap();
+        let root = tempdir().unwrap();
+        let home = root.path().join("codex-home");
+        let sessions = home.join("sessions").join("2026").join("12").join("23");
+        fs::create_dir_all(&sessions).unwrap();
+        let path = sessions.join("rollout-status.jsonl");
+        let turn = "56565656-5656-4565-8565-565656565656";
+        let mut lines = vec![
+            status_meta_line("status-no-time-session"),
+            status_event_line("task_started", turn, Some(1_798_016_800), None, false),
+        ];
+        write_status_rollout(&path, &lines);
+        let adapter = CodexAdapter::with_paths(home, PathBuf::from("unused-codex.exe"));
+        refresh_agent_adapter(&database, &source, &adapter, 50_000)
+            .await
+            .unwrap();
+        lines.push(status_event_line(
+            "task_complete",
+            turn,
+            Some(1_798_016_800),
+            None,
+            false,
+        ));
+        write_status_rollout(&path, &lines);
+        refresh_agent_adapter(&database, &source, &adapter, 51_000)
+            .await
+            .unwrap();
+        let events = agent_activity_events(&database).await;
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].event_type, AGENT_SESSION_COMPLETED_EVENT);
+        assert_eq!(events[0].occurred_at, None);
+        assert_eq!(events[0].time_source, None);
+        assert_eq!(events[0].collected_at, 51_000);
+        assert!(!events[0].is_backfilled);
     }
 }

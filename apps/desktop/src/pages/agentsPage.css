@@ -285,7 +285,7 @@
     minmax(0, 1.3fr)
     minmax(0, 1.55fr)
     minmax(118px, 1fr)
-    84px;
+    132px;
   column-gap: 16px;
   align-items: center;
 }
@@ -476,7 +476,10 @@
   overflow-wrap: anywhere;
 }
 .agents-time-cell { color: var(--ds-text-muted); font-family: var(--ds-font-mono); font-size: 11px; line-height: 1.5; white-space: nowrap; }
-.agents-status-cell { justify-self: start; }
+.agents-status-cell { justify-self: start; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-width: 0; }
+.agents-status-evidence { color: var(--ds-text-muted); font-family: var(--ds-font-mono); font-size: 10px; line-height: 1.45; overflow-wrap: anywhere; }
+.agents-status-evidence.is-empty { color: var(--ds-text-faint); font-family: var(--ds-font-sans); }
+.agents-status-observed { color: var(--ds-text-faint); font-family: var(--ds-font-mono); font-size: 9.5px; line-height: 1.4; overflow-wrap: anywhere; }
 .agents-state-panel { max-width: none; margin: 0 20px 18px; }
 .agents-scope-note {
   display: flex;
@@ -503,7 +506,7 @@
       minmax(0, 1.2fr)
       minmax(0, 1.45fr)
       minmax(112px, 1fr)
-      80px;
+      124px;
     column-gap: 12px;
   }
 }
@@ -530,7 +533,7 @@
   .agents-session-ident, .agents-dir-cell, .agents-project-cell { grid-column: 1 / -1; }
   .agents-source-group-head { padding: 8px 16px; }
   .agents-time-cell { font-size: 10.5px; }
-  .agents-status-cell { justify-self: end; }
+  .agents-status-cell { justify-self: end; align-items: flex-end; }
   .agents-state-panel { margin: 0 16px 16px; }
   .agents-scope-note { font-size: 11px; }
 }

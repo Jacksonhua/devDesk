@@ -22,6 +22,8 @@ function session(overrides: Partial<AgentSession> = {}): AgentSession {
     workingDirectory: 'C:\\work\\demo',
     sourceReference: null,
     status: 'UNKNOWN',
+    statusNative: null,
+    statusObservedAt: null,
     startedAt: T,
     endedAt: null,
     lastActivityAt: null,

@@ -63,6 +63,20 @@ export function describeTaskStatus(value: unknown): string | null {
   return `${value} · ${TASK_STATUS_LABELS[value as TaskStatus]}`;
 }
 
+const AGENT_STATUS_LABELS: Record<string, string> = {
+  ACTIVE: 'ACTIVE · 运行中',
+  COMPLETED: 'COMPLETED · 已完成',
+  FAILED: 'FAILED · 失败',
+  UNKNOWN: 'UNKNOWN · 未知',
+};
+
+function describeAgentStatus(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  return Object.prototype.hasOwnProperty.call(AGENT_STATUS_LABELS, value)
+    ? AGENT_STATUS_LABELS[value]
+    : null;
+}
+
 function parsePayload(payloadJson: string | null): Record<string, unknown> | null {
   if (payloadJson === null || payloadJson.trim() === '') return null;
   try {
@@ -139,6 +153,30 @@ export function describeActivityEvent(event: ActivityEvent): ActivityEventDescri
     return {
       headline: title,
       detail: '转换前后的工作区类别未知（事件数据不完整）。',
+      payloadIncomplete: true,
+    };
+  }
+
+  if (
+    event.sourceType === 'AGENT' &&
+    (event.eventType === 'AGENT_SESSION_STARTED' ||
+      event.eventType === 'AGENT_SESSION_COMPLETED' ||
+      event.eventType === 'AGENT_SESSION_FAILED' ||
+      event.eventType === 'AGENT_SESSION_INTERRUPTED')
+  ) {
+    const payload = parsePayload(event.payloadJson);
+    const from = describeAgentStatus(payload?.fromStatus);
+    const to = describeAgentStatus(payload?.toStatus);
+    if (to !== null) {
+      return {
+        headline: title,
+        detail: from !== null ? `${from} → ${to}` : `→ ${to}`,
+        payloadIncomplete: false,
+      };
+    }
+    return {
+      headline: title,
+      detail: '状态转换数据不完整。',
       payloadIncomplete: true,
     };
   }

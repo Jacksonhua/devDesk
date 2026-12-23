@@ -585,6 +585,8 @@ function agentSessionFixture(overrides: Partial<AgentSession> = {}): AgentSessio
     workingDirectory: 'C:\\work\\demo',
     sourceReference: null,
     status: 'UNKNOWN',
+    statusNative: null,
+    statusObservedAt: null,
     startedAt: T0,
     endedAt: null,
     lastActivityAt: null,

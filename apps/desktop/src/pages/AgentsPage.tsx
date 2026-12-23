@@ -7,6 +7,7 @@ import {
   type AgentProjectAssociation,
   type AgentProvider,
   type AgentSession,
+  type AgentSessionStatus,
   type DesktopApi,
   type Project,
   type Source,
@@ -43,6 +44,23 @@ const ASSOCIATION_LABEL: Record<AgentProjectAssociation, string> = {
   CANDIDATE: '候选待确认',
   USER: '用户确认',
   UNASSOCIATED: '未关联',
+};
+
+const SESSION_STATUS_TONE: Record<
+  AgentSessionStatus,
+  'neutral' | 'success' | 'attention' | 'info'
+> = {
+  ACTIVE: 'info',
+  COMPLETED: 'success',
+  FAILED: 'attention',
+  UNKNOWN: 'neutral',
+};
+
+const NATIVE_STATUS_LABEL: Record<string, string> = {
+  task_started: 'task_started · 开始',
+  task_complete: 'task_complete · 完成',
+  'task_complete:error': 'task_complete · 错误',
+  turn_aborted: 'turn_aborted · 中断',
 };
 
 function SessionRow({
@@ -145,7 +163,24 @@ function SessionRow({
         <span className="agents-missing-value">未提供</span>
       )}
       <div className="agents-status-cell">
-        <StatusBadge tone="neutral">{session.status}</StatusBadge>
+        <StatusBadge tone={SESSION_STATUS_TONE[session.status]}>{session.status}</StatusBadge>
+        {session.statusNative ? (
+          <>
+            <span className="agents-status-evidence">
+              来源 {NATIVE_STATUS_LABEL[session.statusNative] ?? session.statusNative}
+            </span>
+            {session.statusObservedAt !== null && (
+              <time
+                className="agents-status-observed"
+                dateTime={isoDateTime(session.statusObservedAt)}
+              >
+                最近观察 {localTimestamp(session.statusObservedAt)}
+              </time>
+            )}
+          </>
+        ) : (
+          <span className="agents-status-evidence is-empty">尚无状态证据</span>
+        )}
       </div>
     </article>
   );
@@ -638,8 +673,9 @@ export default function AgentsPage({ api = tauriApi }: { api?: DesktopApi }) {
         <p className="agents-scope-note">
           <Info size={13} strokeWidth={1.8} aria-hidden="true" />
           <span>
-            来源未提供会话级显式标题或状态时，缺失字段保持为空，状态显示{' '}
-            <span className="agents-mono">UNKNOWN</span>（不是失败）；不会从正文、提示词或最后一条记录推断。
+            状态只按已验证来源的显式事件映射（Codex：task_started → ACTIVE、task_complete →
+            COMPLETED、带 error 的 task_complete → FAILED、turn_aborted →
+            UNKNOWN）。无证据保持 <span className="agents-mono">UNKNOWN</span>（不是失败）；来源新鲜度单独显示在来源卡片，不会从静默、时长或正文推断。
           </span>
         </p>
       )}

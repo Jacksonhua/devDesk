@@ -6,6 +6,7 @@ import {
   CircleDot,
   CircleHelp,
   CirclePlus,
+  CircleX,
   Folder,
   FolderGit2,
   GitBranch,
@@ -35,6 +36,7 @@ const ICONS: Record<ActivityIconName, LucideIcon> = {
   bot: Bot,
   activity: ActivityIcon,
   'circle-help': CircleHelp,
+  'circle-x': CircleX,
 };
 
 export function ActivityEventIcon({
