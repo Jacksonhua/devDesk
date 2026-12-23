@@ -1,14 +1,28 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, ChevronDown, ExternalLink } from 'lucide-react';
 
-import type { GitHubRepositoryProblem, Project, ProjectRepo } from '../api';
+import type {
+  DesktopApi,
+  GitHubRepositoryProblem,
+  Project,
+  ProjectRepo,
+  ProjectRepoCandidate,
+} from '../api';
 import { Button, Modal } from '../ui';
+import { ConfirmRepoModal } from './ProjectRepoModals';
 import {
-  GITHUB_APP_INSTALL_LABEL,
+  GITHUB_ACCOUNT_NOT_ALLOWED,
+  GITHUB_ALLOW_REPO_LABEL,
   GITHUB_APP_INSTALL_URL,
+  GITHUB_LOGIN_LABEL,
+  GITHUB_NO_CANDIDATE,
+  GITHUB_REMOTE_UNCONFIRMED,
+  GITHUB_REPO_UNREADABLE,
   deriveProjectGitHubGuide,
   isGitHubProjectRepo,
+  parseGitHubRepoRef,
+  unconfirmedGitHubRemoteCandidates,
   type GitHubGuideIssue,
   type ProjectGitHubGuide,
 } from './projectGithubGuideModel';
@@ -33,7 +47,7 @@ function GitHubProblemDetails({ problems }: { problems: GitHubRepositoryProblem[
   if (problems.length === 0) return null;
   return (
     <details className="project-github-problem-details">
-      <summary>{problems.length} 条访问问题</summary>
+      <summary>查看详细原因</summary>
       <ul>
         {problems.map((problem, index) => (
           <li key={`${problem.code}-${problem.installationId ?? 'global'}-${index}`}>
@@ -106,16 +120,16 @@ function CandidateSelectionDialog({
   return (
     <Modal
       open
-      title="确认匹配 GitHubRepo"
+      title="选择 GitHub 仓库"
       onClose={() => {
         if (!dialogBusy) onClose();
       }}
     >
       <p className="project-github-dialog-copy">
-        remote 与多个已同步的 GitHubRepo 匹配。请选择要确认的一个；确认前不会保存匹配，也不会修改 GitHub。
+        这个项目对应多个 GitHub 仓库候选。请手动选择其中一个；选择前不会做任何关联，也不会修改 GitHub。
       </p>
       <fieldset className="project-github-candidates">
-        <legend>选择 GitHubRepo</legend>
+        <legend>选择 GitHub 仓库</legend>
         {candidates.map((candidate) => (
           <label
             key={candidate.repositoryId}
@@ -132,7 +146,7 @@ function CandidateSelectionDialog({
             <span className="project-github-candidate-body">
               <strong>{candidate.fullName}</strong>
               <span>
-                Repository ID {candidate.repositoryId}
+                GitHub 仓库 ID {candidate.repositoryId}
                 {candidate.private ? ' · 私有' : ''}
                 {candidate.archived ? ' · 已归档' : ''}
               </span>
@@ -151,7 +165,7 @@ function CandidateSelectionDialog({
           取消
         </Button>
         <Button disabled={!selectedId || dialogBusy} onClick={() => { void confirm(); }}>
-          {dialogBusy ? '正在确认…' : '确认匹配'}
+          {dialogBusy ? '正在关联…' : '确认关联'}
         </Button>
       </div>
     </Modal>
@@ -176,113 +190,74 @@ function ProjectGitHubGuideRow({
   const busy = pending !== null;
   const error = controller.errorFor(project.id, guide.projectRepoId);
   const step = guide.step;
-
-  const pendingLabel = (normal: string, active: string):
-    string => (thisPending ? active : normal);
+  const checking = thisPending === 'recheck' || thisPending === 'reload';
 
   let actions;
   switch (step.kind) {
-    case 'connect':
-    case 'reauthorize':
-      actions = (
-        <Link
-          className="ghost-button project-github-next"
-          to="/settings"
-          state={{ scrollTo: 'github-connection' }}
-        >
-          {step.kind === 'reauthorize' ? '重新授权' : '连接 GitHub'}
-          <ArrowRight size={12} strokeWidth={1.8} aria-hidden="true" />
-        </Link>
-      );
-      break;
-    case 'install-app':
+    case 'login':
       actions = (
         <>
+          <span className="project-github-short-state">{GITHUB_ACCOUNT_NOT_ALLOWED}</span>
+          <Link
+            className="ghost-button project-github-next"
+            to="/settings"
+            state={{ scrollTo: 'github-connection' }}
+          >
+            {GITHUB_LOGIN_LABEL}
+            <ArrowRight size={12} strokeWidth={1.8} aria-hidden="true" />
+          </Link>
+        </>
+      );
+      break;
+    case 'needs-access':
+      actions = (
+        <>
+          <span className="project-github-short-state">{GITHUB_REPO_UNREADABLE}</span>
           <a
             className="ghost-button project-github-next"
             href={GITHUB_APP_INSTALL_URL}
             target="_blank"
             rel="noreferrer"
           >
-            {GITHUB_APP_INSTALL_LABEL}
+            {GITHUB_ALLOW_REPO_LABEL}
             <ExternalLink size={12} strokeWidth={1.9} aria-hidden="true" />
           </a>
-          <Button
-            variant="quiet"
-            className="project-github-quiet"
-            aria-label={
-              thisPending === 'refresh-catalog' ? '正在刷新可用仓库' : '刷新可用仓库'
-            }
-            disabled={busy}
-            onClick={() => { void controller.refreshCatalog(project.id, guide.projectRepoId); }}
-          >
-            {pendingLabel('刷新', '正在刷新…')}
-          </Button>
         </>
       );
       break;
     case 'add-to-scope':
-      actions = (
-        <Button
-          variant="ghost"
-          className="project-github-next"
-          disabled={busy}
-          onClick={() => {
-            void controller.addToScope(project.id, guide.projectRepoId, step.repositoryId);
-          }}
-        >
-          {pendingLabel('加入同步范围', '正在加入…')}
-        </Button>
-      );
-      break;
     case 'sync-repository':
-      actions = (
-        <Button
-          variant="ghost"
-          className="project-github-next"
-          disabled={busy}
-          onClick={() => {
-            void controller.syncRepository(project.id, guide.projectRepoId, step.repositoryId);
-          }}
-        >
-          {pendingLabel('同步仓库信息', '正在同步…')}
-        </Button>
-      );
+      actions = <span className="project-github-short-state">正在读取…</span>;
       break;
     case 'confirm-candidates':
-      actions = (
-        <Button
-          variant="ghost"
-          className="project-github-next"
-          disabled={busy}
-          onClick={() => {
-            if (step.candidates.length === 1) {
-              void controller.confirmCandidate(
-                project.id,
-                guide.projectRepoId,
-                step.candidates[0]!.repositoryId,
-              );
-              return;
-            }
-            controller.clearError(project.id, guide.projectRepoId);
-            setChooserOpen(true);
-          }}
-        >
-          {pendingLabel('确认匹配 GitHubRepo', '正在确认…')}
-        </Button>
-      );
+      actions =
+        step.candidates.length === 1 ? (
+          <span className="project-github-short-state">正在读取…</span>
+        ) : (
+          <Button
+            variant="ghost"
+            className="project-github-next"
+            disabled={busy}
+            onClick={() => {
+              controller.clearError(project.id, guide.projectRepoId);
+              setChooserOpen(true);
+            }}
+          >
+            选择 GitHub 仓库
+          </Button>
+        );
       break;
     case 'no-candidate':
       actions = (
         <>
-          <span className="project-github-short-state">没有匹配的已同步仓库</span>
+          <span className="project-github-short-state">{GITHUB_NO_CANDIDATE}</span>
           <Button
             variant="quiet"
             className="project-github-quiet"
             disabled={busy}
             onClick={() => { void controller.recheck(project.id, guide.projectRepoId); }}
           >
-            {pendingLabel('重新检查', '正在检查…')}
+            {checking ? '正在检查…' : '重新检查'}
           </Button>
         </>
       );
@@ -293,12 +268,27 @@ function ProjectGitHubGuideRow({
           className="quiet-link project-github-detail-link"
           to={`/github/${step.linkedRepo.repositoryId}`}
         >
-          查看 GitHubRepo 详情
+          查看 GitHub 仓库
           <ArrowRight size={12} strokeWidth={1.8} aria-hidden="true" />
         </Link>
       );
       break;
-    case 'catalog-error':
+    case 'check-failed':
+      actions = (
+        <>
+          <span className="project-github-short-state">{GITHUB_REPO_UNREADABLE}</span>
+          <Button
+            variant="quiet"
+            className="project-github-quiet"
+            disabled={busy}
+            onClick={() => { void controller.recheck(project.id, guide.projectRepoId); }}
+          >
+            {checking ? '正在检查…' : '重新检查'}
+          </Button>
+        </>
+      );
+      break;
+    case 'read-failed':
       actions = (
         <>
           <span className="project-github-short-state">读取失败</span>
@@ -306,24 +296,9 @@ function ProjectGitHubGuideRow({
             variant="quiet"
             className="project-github-quiet"
             disabled={busy}
-            onClick={() => { void controller.refreshCatalog(project.id, guide.projectRepoId); }}
-          >
-            {pendingLabel('重试', '正在刷新…')}
-          </Button>
-        </>
-      );
-      break;
-    case 'match-error':
-      actions = (
-        <>
-          <span className="project-github-short-state">匹配状态读取失败</span>
-          <Button
-            variant="quiet"
-            className="project-github-quiet"
-            disabled={busy}
             onClick={() => { void controller.recheck(project.id, guide.projectRepoId); }}
           >
-            {pendingLabel('重试', '正在检查…')}
+            {checking ? '正在检查…' : '重试'}
           </Button>
         </>
       );
@@ -332,6 +307,11 @@ function ProjectGitHubGuideRow({
       actions = null;
   }
 
+  const autoReading =
+    step.kind === 'add-to-scope' ||
+    step.kind === 'sync-repository' ||
+    (step.kind === 'confirm-candidates' && step.candidates.length === 1);
+
   return (
     <div
       className="project-github-guide"
@@ -339,12 +319,13 @@ function ProjectGitHubGuideRow({
       data-project-repo-id={guide.projectRepoId}
       data-github-step={step.kind}
       aria-label={`GitHub：${guide.displayFullName}`}
-      aria-busy={busy || undefined}
+      aria-busy={busy || autoReading || undefined}
     >
       <GitHubGuideIdentity fullName={guide.displayFullName} />
       <div className="project-github-actions">{actions}</div>
-      {step.kind === 'catalog-error' && <GitHubIssueDetails issue={step.error} />}
-      {step.kind === 'install-app' && guide.problems.length > 0 && (
+      {step.kind === 'check-failed' && <GitHubIssueDetails issue={step.error} />}
+      {step.kind === 'read-failed' && <GitHubIssueDetails issue={step.error} />}
+      {step.kind === 'needs-access' && guide.problems.length > 0 && (
         <GitHubProblemDetails problems={guide.problems} />
       )}
       {error && !chooserOpen && (
@@ -399,7 +380,7 @@ function GitHubStateRow({
             disabled={retrying}
             onClick={onRetry}
           >
-            {retrying ? '正在重试…' : '重试'}
+            {retrying ? '正在检查…' : '重新检查'}
           </Button>
         )}
       </div>
@@ -408,68 +389,141 @@ function GitHubStateRow({
   );
 }
 
-/** Renders the Projects-card GitHub footer (nothing at all when no eligible repo exists). */
+function RemoteCandidateGuide({
+  candidate,
+  onConfirm,
+}: {
+  candidate: ProjectRepoCandidate;
+  onConfirm: (candidate: ProjectRepoCandidate) => void;
+}) {
+  const ref = parseGitHubRepoRef(candidate.normalizedLocator);
+  if (!ref) return null;
+  return (
+    <div
+      className="project-github-guide"
+      role="group"
+      data-github-step="remote-unconfirmed"
+      aria-label={`GitHub：${ref.fullName}`}
+    >
+      <GitHubGuideIdentity fullName={ref.fullName} />
+      <div className="project-github-actions">
+        <span className="project-github-short-state">{GITHUB_REMOTE_UNCONFIRMED}</span>
+        <Button
+          variant="ghost"
+          className="project-github-next"
+          onClick={() => { onConfirm(candidate); }}
+        >
+          确认关联
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** Renders the Projects-card GitHub footer (nothing at all when no GitHub evidence exists). */
 export function ProjectGitHubGuides({
   project,
   controller,
+  api,
+  onProjectUpdated,
 }: {
   project: Project;
   controller: ProjectGitHubGuideController;
+  api: DesktopApi;
+  onProjectUpdated: (project: Project) => void;
 }) {
+  const [confirming, setConfirming] = useState<ProjectRepoCandidate | null>(null);
+  const mutationEpoch = useRef(0);
   const githubRepos: ProjectRepo[] = project.repos.filter(isGitHubProjectRepo);
-  if (githubRepos.length === 0) return null;
-  const state = controller.state;
+  const remoteCandidates = unconfirmedGitHubRemoteCandidates(project);
+  if (githubRepos.length === 0 && remoteCandidates.length === 0) return null;
 
-  if (state.status === 'idle' || state.status === 'loading') {
-    return <GitHubStateRow label="检查中…" />;
-  }
-  if (state.status === 'error') {
-    return (
-      <GitHubStateRow
-        label="检查失败"
-        issue={state.error}
-        onRetry={() => { void controller.reload(); }}
-      />
-    );
-  }
+  let confirmedContent = null;
+  if (githubRepos.length > 0) {
+    const state = controller.state;
+    if (state.status === 'idle' || state.status === 'loading') {
+      confirmedContent = <GitHubStateRow label="检查中…" />;
+    } else if (state.status === 'error') {
+      confirmedContent = (
+        <GitHubStateRow
+          label={GITHUB_REPO_UNREADABLE}
+          issue={state.error}
+          onRetry={() => { void controller.reload(); }}
+          retrying={controller.pending !== null}
+        />
+      );
+    } else {
+      const guides = githubRepos
+        .map((repo) =>
+          deriveProjectGitHubGuide(repo, project.id, {
+            ...state.data,
+            readFailures: controller.readFailures,
+          }),
+        )
+        .filter((guide): guide is ProjectGitHubGuide => guide !== null);
 
-  const guides = githubRepos
-    .map((repo) => deriveProjectGitHubGuide(repo, project.id, state.data))
-    .filter((guide): guide is ProjectGitHubGuide => guide !== null);
-
-  if (guides.length === 0) return null;
-  if (guides.length === 1) {
-    return (
-      <ProjectGitHubGuideRow
-        project={project}
-        guide={guides[0]!}
-        controller={controller}
-      />
-    );
-  }
-
-  const unresolved = guides.filter((guide) => guide.step.kind !== 'matched').length;
-  return (
-    <details className="project-github-multi">
-      <summary>
-        <GitHubMarkIcon className="project-github-mark" />
-        <span className="project-github-word">GitHub</span>
-        <span className="project-github-multi-count">{guides.length} 个仓库</span>
-        {unresolved > 0 && (
-          <span className="project-github-multi-pending">{unresolved} 个待处理</span>
-        )}
-        <ChevronDown className="project-github-multi-chevron" size={14} aria-hidden="true" />
-      </summary>
-      <div className="project-github-multi-body">
-        {guides.map((guide) => (
+      if (guides.length === 1) {
+        confirmedContent = (
           <ProjectGitHubGuideRow
-            key={guide.projectRepoId}
             project={project}
-            guide={guide}
+            guide={guides[0]!}
             controller={controller}
           />
-        ))}
-      </div>
-    </details>
+        );
+      } else if (guides.length > 1) {
+        const unresolved = guides.filter((guide) => guide.step.kind !== 'matched').length;
+        confirmedContent = (
+          <details className="project-github-multi">
+            <summary>
+              <GitHubMarkIcon className="project-github-mark" />
+              <span className="project-github-word">GitHub</span>
+              <span className="project-github-multi-count">{guides.length} 个仓库</span>
+              {unresolved > 0 && (
+                <span className="project-github-multi-pending">{unresolved} 个待处理</span>
+              )}
+              <ChevronDown className="project-github-multi-chevron" size={14} aria-hidden="true" />
+            </summary>
+            <div className="project-github-multi-body">
+              {guides.map((guide) => (
+                <ProjectGitHubGuideRow
+                  key={guide.projectRepoId}
+                  project={project}
+                  guide={guide}
+                  controller={controller}
+                />
+              ))}
+            </div>
+          </details>
+        );
+      }
+    }
+  }
+
+  const candidate = remoteCandidates[0] ?? null;
+  return (
+    <>
+      {confirmedContent}
+      {candidate && (
+        <RemoteCandidateGuide candidate={candidate} onConfirm={setConfirming} />
+      )}
+      {confirming && (
+        <ConfirmRepoModal
+          project={project}
+          candidate={confirming}
+          api={api}
+          guide
+          onClose={() => { setConfirming(null); }}
+          onDone={(result) => {
+            setConfirming(null);
+            onProjectUpdated(result.project);
+          }}
+          onMutationStart={() => {
+            const epoch = ++mutationEpoch.current;
+            return { run: 0, epoch, projectId: project.id };
+          }}
+          onMutationEnd={() => undefined}
+        />
+      )}
+    </>
   );
 }

@@ -104,6 +104,7 @@ export function ConfirmRepoModal({
   onMutationStart,
   onMutationEnd,
   disabled = false,
+  guide = false,
 }: {
   project: Project;
   candidate: ProjectRepoCandidate | null;
@@ -113,6 +114,8 @@ export function ConfirmRepoModal({
   onMutationStart: () => ProjectMutationTicket;
   onMutationEnd: () => void;
   disabled?: boolean;
+  /** Projects-card guide copy: the same evidence and internal write, in user language. */
+  guide?: boolean;
 }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -150,18 +153,30 @@ export function ConfirmRepoModal({
   return (
     <Modal
       open
-      title="确认 ProjectRepo 关联？"
+      title={guide ? '确认关联这个 GitHub 地址？' : '确认 ProjectRepo 关联？'}
       onClose={() => {
         if (!pending) onClose();
       }}
     >
-      <p>
-        本地观察到的 remote URL 只是证据。确认只会创建 DevDesk 内部的 ProjectRepo 关联，不会访问、同步或修改任何远程仓库，也不会修改
-        Project 的名称、状态、ProjectPath 或 Git remote 配置；只会写入这条关联并更新关联与 Project 的 updated_at 时间记录。
-      </p>
-      <p>
-        将确认以下规范化候选地址（它是用户确认的当前显示地址，不是稳定的外部仓库身份）：
-      </p>
+      {guide ? (
+        <>
+          <p>
+            这是 DevDesk 从本地 Git remote 读到的 GitHub 地址。确认后只会在 DevDesk 中把项目和这个
+            GitHub 地址关联起来，不会访问、同步或修改 GitHub。
+          </p>
+          <p>确认前它只是一个候选；请核对以下 remote 证据：</p>
+        </>
+      ) : (
+        <>
+          <p>
+            本地观察到的 remote URL 只是证据。确认只会创建 DevDesk 内部的 ProjectRepo 关联，不会访问、同步或修改任何远程仓库，也不会修改
+            Project 的名称、状态、ProjectPath 或 Git remote 配置；只会写入这条关联并更新关联与 Project 的 updated_at 时间记录。
+          </p>
+          <p>
+            将确认以下规范化候选地址（它是用户确认的当前显示地址，不是稳定的外部仓库身份）：
+          </p>
+        </>
+      )}
       <div className="project-repo-badges">
         <StatusBadge tone="neutral">{LOCATOR_KIND_LABEL[candidate.locatorKind]}</StatusBadge>
       </div>
@@ -177,7 +192,7 @@ export function ConfirmRepoModal({
           取消
         </Button>
         <Button disabled={pending || disabled} onClick={() => { void confirm(); }}>
-          {pending ? '正在确认…' : '确认 ProjectRepo 关联'}
+          {pending ? '正在确认…' : guide ? '确认关联' : '确认 ProjectRepo 关联'}
         </Button>
       </div>
     </Modal>

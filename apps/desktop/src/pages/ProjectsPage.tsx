@@ -186,17 +186,21 @@ function CandidateCard({
 }
 
 function ConfirmedProjectCard({
+  api,
   project,
   projects,
   activityEvents,
   nowMs,
   githubGuides,
+  onProjectUpdated,
 }: {
+  api: DesktopApi;
   project: Project;
   projects: readonly Project[];
   activityEvents: readonly ActivityEvent[];
   nowMs: number;
   githubGuides: ProjectGitHubGuideController;
+  onProjectUpdated: (project: Project) => void;
 }) {
   const summary: ProjectCardModel = buildProjectCardModel(project, projects, activityEvents);
   const branchTitle =
@@ -285,7 +289,12 @@ function ConfirmedProjectCard({
             )}
           </div>
         </Link>
-        <ProjectGitHubGuides project={project} controller={githubGuides} />
+        <ProjectGitHubGuides
+          project={project}
+          controller={githubGuides}
+          api={api}
+          onProjectUpdated={onProjectUpdated}
+        />
       </div>
     </li>
   );
@@ -483,6 +492,12 @@ export default function ProjectsPage({ api = tauriApi }: ProjectsPageProps) {
         : projects;
   const nowMs = Date.now();
   const githubGuides = useProjectGitHubGuides(api, projects);
+
+  function handleProjectUpdated(updated: Project) {
+    setProjects((current) =>
+      sortProjects(current.map((project) => (project.id === updated.id ? updated : project))),
+    );
+  }
 
   return (
     <div className="page-frame projects-page projects-index-page">
@@ -750,11 +765,13 @@ export default function ProjectsPage({ api = tauriApi }: ProjectsPageProps) {
               {visibleProjects.map((project) => (
                 <ConfirmedProjectCard
                   key={project.id}
+                  api={api}
                   project={project}
                   projects={projects}
                   activityEvents={activityEvents}
                   nowMs={nowMs}
                   githubGuides={githubGuides}
+                  onProjectUpdated={handleProjectUpdated}
                 />
               ))}
             </ul>

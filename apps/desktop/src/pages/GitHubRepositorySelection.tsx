@@ -148,7 +148,11 @@ export function GitHubRepositorySelection({
       const added = result.selected.filter(
         (repository) => !beforeIds.has(repository.repositoryId),
       ).length;
-      setNotice(added > 0 ? `已加入 ${added} 个同步仓库。` : '没有仓库被加入同步范围。');
+      setNotice(
+        added > 0
+          ? `已把 ${added} 个仓库加入 DevDesk 的读取列表。`
+          : '没有仓库加入 DevDesk 的读取列表。',
+      );
     } catch (error) {
       setActionError(errorMessage(error));
       if (authWasInvalidated(error)) onConnectionRefresh?.();
@@ -166,7 +170,7 @@ export function GitHubRepositorySelection({
       const next = await api.removeGithubSyncRepositories([repository.repositoryId]);
       setSelected(next);
       setPickedIds((current) => current.filter((id) => id !== repository.repositoryId));
-      setNotice(`已从同步范围移除 ${repository.fullName}；历史数据保留。`);
+      setNotice(`已从 DevDesk 的读取列表移除 ${repository.fullName}；历史数据保留。`);
     } catch (error) {
       setActionError(errorMessage(error));
     } finally {
@@ -190,11 +194,11 @@ export function GitHubRepositorySelection({
     >
       <div className="github-scope-heading">
         <div>
-          <p className="eyebrow">GITHUB SYNC SCOPE</p>
-          <h3 id="github-repository-title">同步仓库范围</h3>
+          <p className="eyebrow">GITHUB REPOSITORY ACCESS</p>
+          <h3 id="github-repository-title">DevDesk 可以读取的仓库</h3>
           <p className="panel-copy">
-            只有你明确加入、且当前 App 安装且账号可访问的仓库才会成为同步目标；初始范围为空。
-            DevDesk 不会修改 GitHub 上的 App 安装范围或仓库权限。
+            这里是你允许 GitHub App `DevDesk-Jacksonhua` 只读的仓库。只有加入读取列表的仓库，
+            DevDesk 才会读取它的资料；DevDesk 不会修改 GitHub 上的仓库访问范围。
           </p>
         </div>
         {connected && (
@@ -203,26 +207,26 @@ export function GitHubRepositorySelection({
             onClick={() => { void loadCatalog(); }}
             disabled={catalogLoading || busy}
           >
-            {catalogLoading ? '正在读取可用仓库…' : '刷新可用仓库'}
+            {catalogLoading ? '正在检查 DevDesk 可以读取的仓库…' : '重新检查'}
           </Button>
         )}
       </div>
 
       {!connected && (
         <p className="github-scope-paused" role="status">
-          GitHub 未连接或需要重新授权，后台同步已暂停；已选范围仍保留，重新授权后可继续。
-          你可以移除范围，历史数据不会被删除。
+          DevDesk 现在读不到你的 GitHub 仓库；需要重新登录 GitHub 并允许 DevDesk 后才能继续读取。
+          已加入读取列表的仓库和历史数据仍保留，你也可以移除读取列表中的仓库。
         </p>
       )}
 
       {selectedError && (
         <StatePanel
           kind="error"
-          title="无法读取已选同步范围"
+          title="无法读取 DevDesk 的仓库列表"
           description={selectedError}
           action={(
             <Button onClick={() => { void loadSelected(); }}>
-              重试读取已选范围
+              重试读取仓库列表
             </Button>
           )}
         />
@@ -231,16 +235,16 @@ export function GitHubRepositorySelection({
       {selected === null && !selectedError && (
         <StatePanel
           kind="loading"
-          title="正在读取已选同步范围…"
-          description="读取本地保存的显式选择；不会自动加入任何仓库。"
+          title="正在读取 DevDesk 的仓库列表…"
+          description="读取 DevDesk 保存的仓库列表；不会自动扩大 GitHub App 的仓库访问范围。"
         />
       )}
 
       {selected !== null && (
         <section className="github-scope-block" aria-labelledby="github-selected-title">
-          <h4 id="github-selected-title">已选同步范围（{selected.length}）</h4>
+          <h4 id="github-selected-title">已加入读取列表（{selected.length}）</h4>
           {selected.length === 0 ? (
-            <p className="source-empty">尚未选择任何同步仓库。</p>
+            <p className="source-empty">还没有仓库加入 DevDesk 的读取列表。</p>
           ) : (
             <ul className="github-selected-list">
               {selected.map((repository) => {
@@ -257,7 +261,8 @@ export function GitHubRepositorySelection({
                       </span>
                       {missingFromCatalog && (
                         <span className="source-reason">
-                          当前未出现在可访问仓库列表中，可能需要检查 App 安装、仓库权限或组织审批。
+                          当前未出现在可读取的仓库中，可能需要到 GitHub 检查 GitHub App
+                          `DevDesk-Jacksonhua` 的安装、仓库访问范围或组织审批。
                         </span>
                       )}
                     </div>
@@ -290,27 +295,28 @@ export function GitHubRepositorySelection({
 
       {connected && (
         <section className="github-scope-block" aria-labelledby="github-available-title">
-          <h4 id="github-available-title">可选择的仓库</h4>
+          <h4 id="github-available-title">可以加入读取列表的仓库</h4>
           {catalogLoading && catalog === null && (
             <StatePanel
               kind="loading"
-              title="正在读取可访问仓库…"
-              description="通过只读 GitHub API 读取 App 安装且当前账号可访问的仓库；不会自动选择。"
+              title="正在检查 DevDesk 可以读取的仓库…"
+              description="通过只读 GitHub API 读取你允许 GitHub App `DevDesk-Jacksonhua` 读取的仓库；不会自动加入读取列表。"
             />
           )}
           {catalogError && (
             <StatePanel
               kind="error"
-              title="无法读取可选择的 GitHub 仓库"
+              title="无法检查 DevDesk 可以读取的 GitHub 仓库"
               description={catalogError}
-              action={<Button onClick={() => { void loadCatalog(); }}>重试读取可用仓库</Button>}
+              action={<Button onClick={() => { void loadCatalog(); }}>重试检查</Button>}
             />
           )}
           {catalog && (
             <>
               {catalog.available.length === 0 && (
                 <p className="source-empty">
-                  未发现 App 已安装且当前账号可访问的仓库。请到 GitHub 检查 App 安装范围、仓库访问权限或组织审批，然后刷新。
+                  还没有在 GitHub 上允许 DevDesk 读取的仓库。请到 GitHub 允许 GitHub App
+                  `DevDesk-Jacksonhua` 读取这个仓库，然后重新检查。
                 </p>
               )}
               {availableToPick.length > 0 && (
@@ -337,7 +343,7 @@ export function GitHubRepositorySelection({
                 </ul>
               )}
               {availableToPick.length === 0 && catalog.available.length > 0 && (
-                <p className="source-empty">当前可访问的仓库都已加入同步范围。</p>
+                <p className="source-empty">DevDesk 可以读取的仓库都已加入读取列表。</p>
               )}
               <div className="github-scope-actions">
                 <Button
@@ -346,16 +352,16 @@ export function GitHubRepositorySelection({
                 >
                   {busy
                     ? '正在处理…'
-                    : `将选中的 ${pickedIds.length} 个仓库加入同步`}
+                    : `将选中的 ${pickedIds.length} 个仓库加入读取列表`}
                 </Button>
               </div>
               <RepositoryProblems problems={problems} />
               <p className="source-time">
-                目录读取于{' '}
+                检查于{' '}
                 <time dateTime={isoDateTime(catalog.fetchedAt)}>
                   {localTimestamp(catalog.fetchedAt)}
                 </time>
-                。可见但未选中的仓库不会进入后续 Repo／PR／Issue 同步计划。
+                。未加入读取列表的仓库，DevDesk 不会读取它的资料和 Pull Request／Issue。
               </p>
             </>
           )}
