@@ -2921,6 +2921,34 @@ describe('Projects card GitHub guide', () => {
     expect(listCatalog).not.toHaveBeenCalled();
   });
 
+  it('keeps the GitHub link when a later read-only GitHub check fails', async () => {
+    const project = githubProject([githubProjectRepo()]);
+    const getConnection = vi
+      .fn()
+      .mockResolvedValueOnce(githubConnection('CONNECTED'))
+      .mockRejectedValueOnce(new Error('GitHub 暂时不可访问'));
+    const api = guideApi(project, {
+      getGitHubConnection: getConnection,
+      listProjectRepoGithubMatches: vi.fn().mockResolvedValue([
+        repoMatch('CONFIRMED', { linkedRepo: matchInfo() }),
+      ]),
+    });
+    renderAt('/projects', api);
+
+    await screen.findByRole('link', { name: 'demo' });
+    const card = cardFor();
+    expect(await within(card).findByRole('link', { name: '查看 GitHub 仓库' })).toBeTruthy();
+    expect(getConnection).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    await waitFor(() => expect(getConnection).toHaveBeenCalledTimes(2));
+    expect(within(card).getByRole('link', { name: '查看 GitHub 仓库' })).toBeTruthy();
+    expect(within(card).queryByText('DevDesk 现在读不到这个 GitHub 仓库')).toBeNull();
+    expect(within(card).queryByRole('link', { name: '登录 GitHub 并允许 DevDesk' })).toBeNull();
+  });
+
   it('offers only the GitHub access link when the App cannot read this repository', async () => {
     const problem = {
       code: 'github-installation-access-blocked',
@@ -3159,10 +3187,13 @@ describe('Projects card GitHub guide', () => {
 
     act(() => {
       window.dispatchEvent(new Event('focus'));
+      document.dispatchEvent(new Event('visibilitychange'));
     });
     await waitFor(() => expect(listCatalog).toHaveBeenCalledTimes(2));
     expect(await within(card).findByText('没找到能和这个项目对上的 GitHub 仓库')).toBeTruthy();
     expect(within(card).queryByRole('button', { name: '重新检查' })).toBeTruthy();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(listCatalog).toHaveBeenCalledTimes(2);
   });
 
   it('summarizes multiple GitHub repositories and expands to each one', async () => {

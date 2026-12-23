@@ -104,6 +104,11 @@ export function useProjectGitHubGuides(
   const requestRef = useRef(0);
   const pendingRef = useRef<ProjectGitHubGuidePending | null>(null);
   const readFailuresRef = useRef<Readonly<Record<string, GitHubGuideIssue>>>({});
+  const lastFocusRecheckRef = useRef(0);
+  const allLinkedSnapshotRef = useRef<{
+    layoutKey: string;
+    data: ProjectGitHubGuideData;
+  } | null>(null);
   const [state, setState] = useState<ProjectGitHubGuidesState>({ status: 'idle' });
   const [pending, setPending] = useState<ProjectGitHubGuidePending | null>(null);
   const [actionErrors, setActionErrors] = useState<Record<string, GitHubGuideIssue>>({});
@@ -194,19 +199,33 @@ export function useProjectGitHubGuides(
         }
         if (request !== requestRef.current) return;
 
-        setState({
-          status: 'ready',
-          data: {
-            connection,
-            selected: selected as GitHubSyncRepository[],
-            synced: synced as GitHubRepo[],
-            matchesByProject: Object.fromEntries(matchEntries),
-            catalog,
-          },
-        });
+        const data: ProjectGitHubGuideData = {
+          connection,
+          selected: selected as GitHubSyncRepository[],
+          synced: synced as GitHubRepo[],
+          matchesByProject: Object.fromEntries(matchEntries),
+          catalog,
+        };
+        const everyTargetLinked =
+          currentTargets.length > 0 &&
+          currentTargets.every((target) =>
+            (data.matchesByProject[target.projectId] ?? []).some(
+              (match) =>
+                match.projectRepoId === target.repoId && match.state === 'CONFIRMED',
+            ),
+          );
+        // A confirmed external link is durable. Keep the last known link-only view so a
+        // failed GitHub recheck never replaces it with a permission/reading state.
+        allLinkedSnapshotRef.current = everyTargetLinked ? { layoutKey, data } : null;
+        setState({ status: 'ready', data });
       } catch (error) {
         if (request !== requestRef.current) return;
-        setState({ status: 'error', error: githubGuideIssueFromUnknown(error) });
+        const linked = allLinkedSnapshotRef.current;
+        if (linked !== null && linked.layoutKey === layoutKey) {
+          setState({ status: 'ready', data: linked.data });
+        } else {
+          setState({ status: 'error', error: githubGuideIssueFromUnknown(error) });
+        }
       }
     },
     [api, layoutKey],
@@ -240,6 +259,11 @@ export function useProjectGitHubGuides(
     const recheckWhenVisible = () => {
       if (document.visibilityState === 'hidden') return;
       if (pendingRef.current !== null) return;
+      // WebView2 may report focus and visibility together; one return to DevDesk is one
+      // read-only check, not two back-to-back network calls.
+      const now = Date.now();
+      if (now - lastFocusRecheckRef.current < 300) return;
+      lastFocusRecheckRef.current = now;
       void load(true);
     };
     window.addEventListener('focus', recheckWhenVisible);
