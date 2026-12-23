@@ -126,6 +126,13 @@
   line-height: 1.5;
 }
 .task-link-facts time { font-family: var(--ds-font-mono); font-size: 10px; }
+.task-link-github-state {
+  color: var(--ds-text-muted);
+  font-family: var(--ds-font-mono);
+  font-size: 10px;
+  line-height: 1.4;
+}
+.task-link-freshness.is-stale { color: var(--ds-amber); }
 .task-link-unavailable {
   margin: 6px 0 0;
   color: var(--ds-amber);

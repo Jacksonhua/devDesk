@@ -334,6 +334,7 @@ export interface TaskLifecycleResult {
 }
 
 export type TaskLinkAvailability = 'available' | 'unavailable' | 'missing';
+export type TaskLinkTargetType = 'AGENT_SESSION' | 'GITHUB_PULL_REQUEST' | 'GITHUB_ISSUE';
 
 /** Current metadata for a linked AgentSession; never message or tool content. */
 export interface TaskLinkAgentSession {
@@ -349,9 +350,41 @@ export interface TaskLinkAgentSession {
   project: AgentProjectRef | null;
 }
 
+export interface TaskLinkProjectRef {
+  id: string;
+  name: string;
+  status: ProjectStatus;
+}
+
+/** Current synced GitHub object metadata; identity stays repositoryId + objectId. */
+export interface TaskLinkGithubTarget {
+  repositoryId: string;
+  repositoryFullName: string;
+  objectId: string;
+  number: number;
+  title: string;
+  state: 'OPEN' | 'CLOSED' | 'MERGED';
+  htmlUrl: string;
+  authorLogin: string | null;
+  draft: boolean | null;
+  sourceUpdatedAt: number | null;
+  lastSyncedAt: number;
+  lastConfirmedAt: number;
+  missingAt: number | null;
+  freshness: DataFreshness;
+  refreshedInLatest: boolean;
+  /** Explicit active ProjectRepo links to this GitHub repository; never guessed. */
+  projects: TaskLinkProjectRef[];
+}
+
+/** Stable composite TaskLink target_id for GitHub PR/Issue identities. */
+export function githubTaskLinkTargetId(repositoryId: string, objectId: string): string {
+  return `${repositoryId}:${objectId}`;
+}
+
 /**
- * A link to a stable internal target identity. This slice only creates
- * AGENT_SESSION targets. Links survive task deletion (hidden with the task and
+ * A link to a stable internal target identity: AGENT_SESSION, GITHUB_PULL_REQUEST
+ * or GITHUB_ISSUE. Links survive task deletion (hidden with the task and
  * restored), unavailable sources, and missing targets; unavailable/missing
  * links remain visible with an explicit reason and an unlink control.
  */
@@ -365,6 +398,7 @@ export interface TaskLink {
   unavailableCode: string | null;
   unavailableMessage: string | null;
   agentSession: TaskLinkAgentSession | null;
+  githubTarget: TaskLinkGithubTarget | null;
 }
 
 /**
@@ -929,7 +963,7 @@ export interface DesktopApi {
   /** Idempotently links one known internal AgentSession; POST-like, but only internal state. */
   createTaskLink(
     taskId: string,
-    targetType: 'AGENT_SESSION',
+    targetType: TaskLinkTargetType,
     targetId: string,
   ): Promise<TaskLink[]>;
   /** Explicitly removes one TaskLink; repeated unlink is a benign no-op. */
@@ -1093,7 +1127,7 @@ export const tauriApi: DesktopApi = {
   listTaskLinks: (taskId: string) => invoke<TaskLink[]>('list_task_links', { taskId }),
   createTaskLink: (
     taskId: string,
-    targetType: 'AGENT_SESSION',
+    targetType: TaskLinkTargetType,
     targetId: string,
   ) => invoke<TaskLink[]>('create_task_link', { taskId, targetType, targetId }),
   unlinkTaskLink: (taskId: string, linkId: string) =>
