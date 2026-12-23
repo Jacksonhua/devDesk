@@ -66,7 +66,7 @@ started_at: 2026-12-23T11:57:32.413Z
 - [x] DevDesk 已确认能读取某个 GitHub 仓库后，自动把它加入读取列表并读取 GitHub 仓库资料；界面不再出现「加入同步范围」或「获取仓库信息」按钮，读取中显示「正在读取…」，失败显示「读取失败」+ 唯一「重试」。
 - [x] 自动读取成功且只有一个匹配的 GitHub 仓库时，直接建立 ProjectRepo 与 GitHubRepo 关联并只显示「查看 GitHub 仓库」，不再出现第二次确认；该入口进入 DevDesk 的 /github/<repositoryId> 详情页。
 - [x] 同一 remote 命中多个 GitHub 仓库候选时，让用户选择一个且不预选；没有候选时显示「没找到能和这个项目对上的 GitHub 仓库」+ 唯一「重新检查」。
-- [ ] 已关联的 Project 在 GitHub 断开、许可失效、读取失败时仍只显示「查看 GitHub 仓库」并保留原关联，不退回授权或读取状态。
+- [x] 已关联的 Project 在 GitHub 断开、许可失效、读取失败时仍只显示「查看 GitHub 仓库」并保留原关联，不退回授权或读取状态。
 - [ ] 正常用户流程不再出现 ProjectRepo、GitHubRepo、同步范围、确认匹配、安装 / 配置 GitHub App、获取仓库信息、连接 GitHub / 接通 GitHub / 授权 GitHub App 等实现或含糊用语；用户文案分得清 DevDesk、GitHub 和 GitHub App DevDesk-Jacksonhua。
 - [ ] 卡片任一正常状态同一时刻最多一个引导动作按钮，没有主按钮旁边的文本“重新检查”；确认弹窗可保留取消/确认。卡片原项目信息链接、动作独立可聚焦、键盘可达；多 GitHub 仓库汇总可展开逐项处理仍成立。
 - [ ] 页面加载/扫描不得自动扩大 GitHub App 的仓库访问范围；整个工单不调用 GitHub 写 API、不新增 PAT 输入、不修改 Project 详情页；用户仍在 GitHub 网页允许 GitHub App 及选择仓库访问范围。
