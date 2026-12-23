@@ -61,7 +61,7 @@ started_at: 2026-12-23T11:57:32.413Z
 - [x] Projects 对未确认的 github.com remote 候选显示「发现了一个 GitHub 地址，还没确认」和唯一「确认关联」按钮，点击打开已有确认弹层并带 remote 证据；确认后进入读取许可流程。无 github.com remote、非 GitHub remote、无 remote 不显示 GitHub 引导。
 - [x] 首次账号未允许 GitHub App `DevDesk-Jacksonhua` 时，卡片只显示约定的一句用户结果和唯一按钮「登录 GitHub 并允许 DevDesk」；完成账号允许后在同一流程继续「选择 DevDesk 可以读取的仓库」，之后的其他 Project 不再要求账号允许。
 - [x] GitHub 账号已允许但 GitHub App 未安装、该 GitHub 仓库不在仓库访问范围或组织尚未批准时，统一显示「DevDesk 现在读不到这个 GitHub 仓库」并只给一个「去 GitHub 允许读取这个 GitHub 仓库」按钮；不出现内部状态词或第二个重试按钮。
-- [ ] 因网络、限流或 API 异常导致检查失败时，用户看到的仍是「DevDesk 现在读不到这个 GitHub 仓库」，保留真实错误详情，唯一按钮是「重新检查」，不误说成没有权限；账号允许失效时才给「登录 GitHub 并允许 DevDesk」。
+- [x] 因网络、限流或 API 异常导致检查失败时，用户看到的仍是「DevDesk 现在读不到这个 GitHub 仓库」，保留真实错误详情，唯一按钮是「重新检查」，不误说成没有权限；账号允许失效时才给「登录 GitHub 并允许 DevDesk」。
 - [ ] 用户从 GitHub 完成选择返回 DevDesk 后（窗口重新获得焦点）自动做只读重新检查，正常返回无需再点“重新检查”；检查中的等待状态不要求用户操作。
 - [ ] DevDesk 已确认能读取某个 GitHub 仓库后，自动把它加入读取列表并读取 GitHub 仓库资料；界面不再出现「加入同步范围」或「获取仓库信息」按钮，读取中显示「正在读取…」，失败显示「读取失败」+ 唯一「重试」。
 - [ ] 自动读取成功且只有一个匹配的 GitHub 仓库时，直接建立 ProjectRepo 与 GitHubRepo 关联并只显示「查看 GitHub 仓库」，不再出现第二次确认；该入口进入 DevDesk 的 /github/<repositoryId> 详情页。
