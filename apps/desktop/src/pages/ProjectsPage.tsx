@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 
 import { Link } from 'react-router-dom';
 import {
   ArrowRight,
+  Bot,
   CircleHelp,
   Clock3,
   Folder,
@@ -193,6 +194,7 @@ function ConfirmedProjectCard({
   nowMs,
   githubGuides,
   onProjectUpdated,
+  agentSessionCount,
 }: {
   api: DesktopApi;
   project: Project;
@@ -201,6 +203,7 @@ function ConfirmedProjectCard({
   nowMs: number;
   githubGuides: ProjectGitHubGuideController;
   onProjectUpdated: (project: Project) => void;
+  agentSessionCount: number | null;
 }) {
   const summary: ProjectCardModel = buildProjectCardModel(project, projects, activityEvents);
   const branchTitle =
@@ -287,6 +290,15 @@ function ConfirmedProjectCard({
             ) : (
               <span className="project-tile-activity is-empty">暂无活动</span>
             )}
+            {agentSessionCount !== null && agentSessionCount > 0 && (
+              <span
+                className="project-tile-agents"
+                title={`已关联 ${agentSessionCount} 个 Agent 会话`}
+              >
+                <Bot size={12} strokeWidth={1.7} aria-hidden="true" />
+                <span>{agentSessionCount} 个会话</span>
+              </span>
+            )}
           </div>
         </Link>
         <ProjectGitHubGuides
@@ -306,6 +318,10 @@ export default function ProjectsPage({ api = tauriApi }: ProjectsPageProps) {
   const [projectsError, setProjectsError] = useState<string | null>(null);
   const [activityEvents, setActivityEvents] = useState<ActivityEvent[]>([]);
   const [activityError, setActivityError] = useState<string | null>(null);
+  const [agentSessionCounts, setAgentSessionCounts] = useState<Record<string, number> | null>(
+    null,
+  );
+  const [agentSessionError, setAgentSessionError] = useState<string | null>(null);
   const [root, setRoot] = useState('');
   const [scanning, setScanning] = useState(false);
   const [pickingDirectory, setPickingDirectory] = useState(false);
@@ -322,6 +338,7 @@ export default function ProjectsPage({ api = tauriApi }: ProjectsPageProps) {
     setProjectsLoading(true);
     setProjectsError(null);
     setActivityError(null);
+    void loadAgentSessionCounts();
     void Promise.resolve()
       .then(() => api.listActivityEvents())
       .then(
@@ -339,6 +356,31 @@ export default function ProjectsPage({ api = tauriApi }: ProjectsPageProps) {
       if (request === projectsRequest.current) setProjectsError(errorMessage(error));
     } finally {
       if (request === projectsRequest.current) setProjectsLoading(false);
+    }
+  }
+
+  async function loadAgentSessionCounts() {
+    const request = projectsRequest.current;
+    setAgentSessionError(null);
+    try {
+      const providers = await api.listAgents();
+      if (request !== projectsRequest.current) return;
+      const counts: Record<string, number> = {};
+      for (const provider of providers) {
+        for (const session of provider.sessions) {
+          if (
+            session.projectId !== null &&
+            (session.projectAssociation === 'AUTO' || session.projectAssociation === 'USER')
+          ) {
+            counts[session.projectId] = (counts[session.projectId] ?? 0) + 1;
+          }
+        }
+      }
+      setAgentSessionCounts(counts);
+    } catch (error) {
+      if (request !== projectsRequest.current) return;
+      setAgentSessionCounts(null);
+      setAgentSessionError(errorMessage(error));
     }
   }
 
@@ -721,6 +763,14 @@ export default function ProjectsPage({ api = tauriApi }: ProjectsPageProps) {
             </Button>
           </div>
         )}
+        {agentSessionError && (
+          <div className="project-activity-error" role="alert">
+            <p>Agent 会话关联读取失败，项目卡片暂不显示会话标记：{agentSessionError}</p>
+            <Button variant="ghost" onClick={() => { void loadAgentSessionCounts(); }}>
+              重试会话关联
+            </Button>
+          </div>
+        )}
         {projectsError && projects.length > 0 && (
           <p className="form-message is-error" role="alert">{projectsError}</p>
         )}
@@ -772,6 +822,7 @@ export default function ProjectsPage({ api = tauriApi }: ProjectsPageProps) {
                   nowMs={nowMs}
                   githubGuides={githubGuides}
                   onProjectUpdated={handleProjectUpdated}
+                  agentSessionCount={agentSessionCounts?.[project.id] ?? null}
                 />
               ))}
             </ul>

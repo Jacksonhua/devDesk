@@ -1,0 +1,103 @@
+/* 0058 — Project detail view for confirmed AgentSession associations. */
+.project-agent-sessions-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  color: var(--ds-accent);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.4;
+  text-decoration: none;
+}
+.project-agent-sessions-link:hover { color: var(--ds-accent-hover); }
+.project-agent-sessions .ui-state-panel { max-width: none; }
+.project-agent-sessions-list {
+  overflow: hidden;
+  border: 1px solid var(--ds-border);
+  border-radius: 12px;
+  background: var(--ds-surface);
+}
+.project-agent-sessions-columns,
+.project-agent-sessions-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.8fr) minmax(0, 1.5fr) minmax(110px, 1fr) 82px;
+  column-gap: 14px;
+  align-items: center;
+}
+.project-agent-sessions-columns {
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--ds-border);
+  background: var(--ds-surface-inset);
+  color: var(--ds-text-faint);
+  font-size: 10.5px;
+  line-height: 1.4;
+}
+.project-agent-sessions-row {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--ds-border);
+}
+.project-agent-sessions-row:last-child { border-bottom: 0; }
+.project-agent-sessions-row:hover { background: var(--ds-surface-raised); }
+.project-agent-session-identity,
+.project-agent-session-dir { min-width: 0; }
+.project-agent-session-title {
+  display: block;
+  color: var(--ds-text-secondary);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.project-agent-session-title.is-empty { color: var(--ds-text-faint); font-weight: 400; }
+.project-agent-session-id {
+  display: block;
+  margin-top: 2px;
+  color: var(--ds-text-faint);
+  font-family: var(--ds-font-mono);
+  font-size: 10px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.project-agent-session-dir {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  color: var(--ds-text-muted);
+  font-family: var(--ds-font-mono);
+  font-size: 10.5px;
+  line-height: 1.5;
+}
+.project-agent-session-dir > svg { margin-top: 2px; flex: none; color: var(--ds-text-faint); }
+.project-agent-session-dir > span { min-width: 0; overflow-wrap: anywhere; }
+.project-agent-session-dir > span.is-empty,
+.project-agent-session-time.is-empty { color: var(--ds-text-faint); font-family: var(--ds-font-sans); }
+.project-agent-session-time {
+  color: var(--ds-text-muted);
+  font-family: var(--ds-font-mono);
+  font-size: 10.5px;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+.project-agent-session-status { justify-self: start; }
+.project-agent-sessions-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin: 10px 1px 0;
+  color: var(--ds-text-faint);
+  font-size: 11px;
+  line-height: 1.6;
+}
+.project-agent-sessions-note > svg { margin-top: 3px; flex: none; }
+@media (max-width: 760px) {
+  .project-agent-sessions-columns { display: none; }
+  .project-agent-sessions-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 8px;
+    padding: 12px 14px;
+  }
+  .project-agent-session-identity,
+  .project-agent-session-dir { grid-column: 1 / -1; }
+  .project-agent-session-time { font-size: 10px; }
+  .project-agent-session-status { justify-self: end; }
+}
