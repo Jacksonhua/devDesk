@@ -1,6 +1,6 @@
 # DevDesk V1 本地工单
 
-本文件由任务看板从 issues/*.md 生成。共 5 个里程碑、58 个任务；已完成 52／进行中 1／待开始 5。初始 V1 范围为 35 项，0036 是本地任务看板工作流。状态由 pnpm board／pnpm board:build 维护，不要手工改这张表。
+本文件由任务看板从 issues/*.md 生成。共 5 个里程碑、58 个任务；已完成 53／进行中 0／待开始 5。初始 V1 范围为 35 项，0036 是本地任务看板工作流。状态由 pnpm board／pnpm board:build 维护，不要手工改这张表。
 
 范围以 [V1 基线决定](../README.md) 为准，术语以 [GLOSSARY](../GLOSSARY.md) 为准，阶段目标以 [开发计划](../DevDesk_Documentation/development/DEVELOPMENT_PLAN.md) 为准。
 
@@ -82,7 +82,7 @@
 | 0054 | [Tasks：中屏六列自适应看板](0054-tasks-medium-six-column-board.md) | M1 | AFK | done | 无 |
 | 0055 | [项目详情页：进入自动刷新与 Windows 资源管理器入口](0055-project-detail-entry-actions.md) | M1 | AFK | done | 无 |
 | 0056 | [Projects GitHub 引导：用户语言流程与自动继续](0056-project-github-guide-user-flow.md) | M3 | AFK | done | 0053 |
-| 0057 | [Agents 外部打开入口：会话、工作目录与项目](0057-agents-open-codex-entries.md) | M2 | AFK | in_progress | 0017, 0018 |
+| 0057 | [Agents 外部打开入口：会话、工作目录与项目](0057-agents-open-codex-entries.md) | M2 | AFK | done | 0017, 0018 |
 | 0058 | [AgentSession 项目关联可见性：分组折叠与 Projects 标记](0058-agents-projects-session-visibility.md) | M2 | AFK | done | 0018 |
 
 ## 不在工单中
