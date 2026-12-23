@@ -4,8 +4,8 @@ import './styles.css';
 import { AppShell } from './AppShell';
 import { StartupGate } from './StartupGate';
 import { tauriApi, type DesktopApi } from './api';
-import { MODULES, type PlaceholderKey } from './navigation';
-import { ModulePlaceholder } from './pages/ModulePlaceholder';
+import { MODULES } from './navigation';
+import AgentsPage from './pages/AgentsPage';
 import DiagnosticsPage from './pages/DiagnosticsPage';
 import OverviewPage from './pages/OverviewPage';
 import ProjectsPage from './pages/ProjectsPage';
@@ -23,21 +23,17 @@ interface AppProps {
   api?: DesktopApi;
 }
 
-const PLACEHOLDER_KEYS: PlaceholderKey[] = ['agents'];
-
 export function ApplicationRoutes({ api = tauriApi }: AppProps) {
   return (
     <Routes>
       <Route element={<AppShell />}>
         <Route index element={<Navigate to={MODULES.settings.path} replace />} />
-        {PLACEHOLDER_KEYS.map((key) => (
-          <Route key={key} path={MODULES[key].path.slice(1)} element={<ModulePlaceholder moduleKey={key} />} />
-        ))}
         <Route path="overview" element={<OverviewPage api={api} />} />
         <Route path="projects" element={<ProjectsPage api={api} />} />
         <Route path="projects/:projectId" element={<ProjectDetailPage api={api} />} />
         <Route path="tasks" element={<TasksPage api={api} />} />
         <Route path="activity" element={<ActivityPage api={api} />} />
+        <Route path="agents" element={<AgentsPage api={api} />} />
         <Route path="github" element={<GitHubPage api={api} />} />
         <Route path="github/pull-requests" element={<GitHubPullRequestsPage api={api} />} />
         <Route

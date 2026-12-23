@@ -38,6 +38,7 @@ function makeApi(): DesktopApi {
     shareProjectPath: vi.fn(),
     removeProjectPath: vi.fn(),
     listSources: vi.fn().mockResolvedValue([]),
+    listAgents: vi.fn().mockResolvedValue([]),
     setSourceEnabled: vi.fn(),
     refreshSource: vi.fn(),
     getGitHubConnection: vi.fn().mockResolvedValue({
@@ -128,13 +129,13 @@ describe('application navigation shell', () => {
     expect(screen.queryByRole('link', { name: 'Overview' })?.getAttribute('aria-current')).toBeNull();
   });
 
-  it.each([['/agents', 'Agents']])('%s is an honest, non-fake unavailable module', (path, label) => {
-    const api = renderAt(path);
-    expect(screen.getByRole('heading', { level: 1, name: `${label} 尚未接入` })).toBeTruthy();
-    expect(screen.getByRole('link', { name: label }).getAttribute('aria-current')).toBe('page');
-    expect(screen.getByText('这里不会显示占位统计或虚构数据。')).toBeTruthy();
-    expect(screen.getByRole('status').textContent).toContain('尚未接入');
+  it('renders the real Agents page at /agents and marks Agents current', async () => {
+    const api = renderAt('/agents');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Agents' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Agents' }).getAttribute('aria-current')).toBe('page');
+    expect(await screen.findByText('还没有 Agent 来源')).toBeTruthy();
     expect(screen.queryByText('基础链路就绪')).toBeNull();
+    expect(api.listAgents).toHaveBeenCalledOnce();
     expect(api.getHealth).not.toHaveBeenCalled();
     expect(api.listPersistenceChecks).not.toHaveBeenCalled();
     expect(api.listActivityEvents).not.toHaveBeenCalled();
@@ -214,13 +215,13 @@ describe('application navigation shell', () => {
     expect(api.deleteTask).not.toHaveBeenCalled();
   });
 
-  it('navigates from a placeholder to diagnostics with keyboard-activatable links', async () => {
+  it('navigates from Agents to diagnostics with keyboard-activatable links', async () => {
     const api = renderAt('/agents');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Agents' })).toBeTruthy();
     const settings = screen.getByRole('link', { name: 'Settings' });
     fireEvent.click(settings);
     expect(await screen.findByText('基础链路就绪')).toBeTruthy();
     expect(settings.getAttribute('aria-current')).toBe('page');
     expect(api.getHealth).toHaveBeenCalledOnce();
-    expect(screen.queryByRole('heading', { level: 1, name: 'Agents 尚未接入' })).toBeNull();
   });
 });
