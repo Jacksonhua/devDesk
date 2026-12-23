@@ -4,8 +4,9 @@ title: OpenCode Adapter
 milestone: M2
 type: AFK
 label: ready-for-agent
-status: open
+status: in_progress
 blocked_by: [17, 18, 19]
+started_at: 2026-12-23T17:26:08.571Z
 ---
 
 # 0021 — OpenCode Adapter
