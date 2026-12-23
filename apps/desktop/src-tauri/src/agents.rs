@@ -124,6 +124,8 @@ pub struct AgentScan {
 #[async_trait::async_trait]
 pub trait AgentAdapter: Send + Sync {
     fn provider_key(&self) -> &'static str;
+    fn session_scope_key(&self) -> &'static str;
+    fn session_scope_label(&self) -> &'static str;
     fn detect(&self) -> AgentDetection;
     async fn scan(&self) -> Result<AgentScan, SourceReason>;
 }
@@ -190,6 +192,14 @@ impl CodexAdapter {
 impl AgentAdapter for CodexAdapter {
     fn provider_key(&self) -> &'static str {
         CODEX_PROVIDER_KEY
+    }
+
+    fn session_scope_key(&self) -> &'static str {
+        CODEX_SESSION_SCOPE_KEY
+    }
+
+    fn session_scope_label(&self) -> &'static str {
+        CODEX_SESSION_SCOPE_LABEL
     }
 
     fn detect(&self) -> AgentDetection {
@@ -346,6 +356,9 @@ impl AgentAdapter for CodexAdapter {
                         started_at: meta.started_at,
                         status_observations: rollout.status_observations,
                         status_scan_complete: rollout.status_scan_complete,
+                        status_is_snapshot: false,
+                        ended_at: None,
+                        last_activity_at: None,
                     });
                     if let Some(reason) = rollout.status_error {
                         scan.failed_files += 1;
@@ -838,6 +851,9 @@ fn find_bundled_codex_executable() -> Option<PathBuf> {
 pub fn adapter_for(provider_key: Option<&str>) -> Option<Box<dyn AgentAdapter>> {
     match provider_key {
         Some(CODEX_PROVIDER_KEY) => Some(Box::new(CodexAdapter::for_current_user())),
+        Some(crate::opencode::OPENCODE_PROVIDER_KEY) => Some(Box::new(
+            crate::opencode::OpenCodeAdapter::for_current_user(),
+        )),
         _ => None,
     }
 }
@@ -998,6 +1014,9 @@ async fn refresh_agent_adapter(
     adapter: &dyn AgentAdapter,
     now: i64,
 ) -> Result<(), ProjectError> {
+    let scope_key = adapter.session_scope_key();
+    let scope_label = adapter.session_scope_label();
+    let sync_failed_code = format!("{}-sync-failed", adapter.provider_key());
     let repository = AgentRepository::new(database.pool());
     let Some(provider) = repository
         .list_providers()
@@ -1015,8 +1034,8 @@ async fn refresh_agent_adapter(
         Ok(scan) => scan,
         Err(reason) => {
             let coverage = NewCoverage {
-                scope_key: CODEX_SESSION_SCOPE_KEY.to_string(),
-                scope_label: CODEX_SESSION_SCOPE_LABEL.to_string(),
+                scope_key: scope_key.to_string(),
+                scope_label: scope_label.to_string(),
                 refreshed: false,
                 confirmed_at: None,
                 reason: Some(reason.clone()),
@@ -1034,7 +1053,7 @@ async fn refresh_agent_adapter(
                 now,
             )
             .await?;
-            return Err(sync_error("codex-sync-failed", message));
+            return Err(sync_error(&sync_failed_code, message));
         }
     };
     for session in &mut scan.sessions {
@@ -1049,8 +1068,8 @@ async fn refresh_agent_adapter(
     let first_error = if some_failed {
         Some(scan.error.clone().unwrap_or_else(|| {
             SourceReason::new(
-                "codex-session-partial",
-                "部分 Codex 会话文件无法读取或格式未验证。",
+                format!("{}-session-partial", adapter.provider_key()),
+                "部分 Agent 会话记录无法读取或格式未验证。",
             )
         }))
     } else {
@@ -1058,13 +1077,16 @@ async fn refresh_agent_adapter(
     };
     let (result, coverage, error) = if all_failed {
         let reason = first_error.clone().unwrap_or_else(|| {
-            SourceReason::new("codex-session-unreadable", "无法读取 Codex 会话文件。")
+            SourceReason::new(
+                format!("{}-session-unreadable", adapter.provider_key()),
+                "无法读取 Agent 会话记录。",
+            )
         });
         (
             SyncResult::Failed,
             NewCoverage {
-                scope_key: CODEX_SESSION_SCOPE_KEY.to_string(),
-                scope_label: CODEX_SESSION_SCOPE_LABEL.to_string(),
+                scope_key: scope_key.to_string(),
+                scope_label: scope_label.to_string(),
                 refreshed: false,
                 confirmed_at: None,
                 reason: Some(reason.clone()),
@@ -1075,8 +1097,8 @@ async fn refresh_agent_adapter(
         (
             SyncResult::Partial,
             NewCoverage {
-                scope_key: CODEX_SESSION_SCOPE_KEY.to_string(),
-                scope_label: CODEX_SESSION_SCOPE_LABEL.to_string(),
+                scope_key: scope_key.to_string(),
+                scope_label: scope_label.to_string(),
                 refreshed: true,
                 confirmed_at: Some(now),
                 reason: None,
@@ -1087,8 +1109,8 @@ async fn refresh_agent_adapter(
         (
             SyncResult::Succeeded,
             NewCoverage {
-                scope_key: CODEX_SESSION_SCOPE_KEY.to_string(),
-                scope_label: CODEX_SESSION_SCOPE_LABEL.to_string(),
+                scope_key: scope_key.to_string(),
+                scope_label: scope_label.to_string(),
                 refreshed: true,
                 confirmed_at: Some(now),
                 reason: None,
@@ -1111,10 +1133,10 @@ async fn refresh_agent_adapter(
     .await?;
     if all_failed {
         return Err(sync_error(
-            "codex-sync-failed",
+            &sync_failed_code,
             scan.error
                 .map(|reason| reason.message)
-                .unwrap_or_else(|| "Codex 会话同步没有确认任何文件。".to_string()),
+                .unwrap_or_else(|| "Agent 会话同步没有确认任何记录。".to_string()),
         ));
     }
     Ok(())
@@ -1129,7 +1151,17 @@ mod tests {
     };
     use crate::database::initialize_database;
     use crate::sources::DataFreshness;
+    use sqlx::SqliteConnection;
     use tempfile::tempdir;
+
+    async fn codex_provider_view(database: &Database, now: i64) -> AgentProviderView {
+        list_agents(database, now)
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|provider| provider.provider_key == CODEX_PROVIDER_KEY)
+            .expect("codex provider is registered")
+    }
 
     #[test]
     fn supports_verified_versions_only() {
@@ -1256,12 +1288,11 @@ mod tests {
         refresh_agent_adapter(&database, &source, &adapter, 10_000)
             .await
             .unwrap();
-        let first = list_agents(&database, 10_000).await.unwrap();
-        assert_eq!(first.len(), 1);
-        assert_eq!(first[0].provider_key, CODEX_PROVIDER_KEY);
-        assert_eq!(first[0].source.freshness, DataFreshness::Fresh);
-        assert_eq!(first[0].sessions.len(), 1);
-        let first_session = &first[0].sessions[0];
+        let first = codex_provider_view(&database, 10_000).await;
+        assert_eq!(first.provider_key, CODEX_PROVIDER_KEY);
+        assert_eq!(first.source.freshness, DataFreshness::Fresh);
+        assert_eq!(first.sessions.len(), 1);
+        let first_session = &first.sessions[0];
         assert_eq!(first_session.external_session_id, "session-1");
         assert_eq!(first_session.title, None);
         assert_eq!(first_session.status.as_db_str(), "UNKNOWN");
@@ -1274,9 +1305,9 @@ mod tests {
         refresh_agent_adapter(&database, &source, &adapter, 11_000)
             .await
             .unwrap();
-        let second = list_agents(&database, 11_000).await.unwrap();
-        let unchanged = &second[0].sessions[0];
-        assert_eq!(second[0].sessions.len(), 1);
+        let second = codex_provider_view(&database, 11_000).await;
+        let unchanged = &second.sessions[0];
+        assert_eq!(second.sessions.len(), 1);
         assert_eq!(
             unchanged.updated_at, 10_000,
             "unchanged scan must not touch updated_at"
@@ -1287,9 +1318,9 @@ mod tests {
         refresh_agent_adapter(&database, &source, &adapter, 12_000)
             .await
             .unwrap();
-        let third = list_agents(&database, 12_000).await.unwrap();
-        let changed = &third[0].sessions[0];
-        assert_eq!(third[0].sessions.len(), 1);
+        let third = codex_provider_view(&database, 12_000).await;
+        let changed = &third.sessions[0];
+        assert_eq!(third.sessions.len(), 1);
         assert_eq!(changed.updated_at, 12_000);
         assert_eq!(changed.collected_at, 12_000);
         assert_eq!(
@@ -1329,9 +1360,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(
-            list_agents(&database, 1_000).await.unwrap()[0]
-                .sessions
-                .len(),
+            codex_provider_view(&database, 1_000).await.sessions.len(),
             2
         );
 
@@ -1344,7 +1373,7 @@ mod tests {
         refresh_agent_adapter(&database, &source, &adapter, 2_000)
             .await
             .unwrap();
-        let view = &list_agents(&database, 2_000).await.unwrap()[0];
+        let view = &codex_provider_view(&database, 2_000).await;
         assert_eq!(
             view.sessions.len(),
             2,
@@ -1631,15 +1660,15 @@ mod tests {
         refresh_agent_adapter(&database, &source, &adapter, 10_000)
             .await
             .unwrap();
-        let view = list_agents(&database, 10_000).await.unwrap();
-        let session_id = view[0].sessions[0].id.clone();
-        assert_eq!(view[0].sessions[0].status, AgentSessionStatus::Active);
+        let view = codex_provider_view(&database, 10_000).await;
+        let session_id = view.sessions[0].id.clone();
+        assert_eq!(view.sessions[0].status, AgentSessionStatus::Active);
         assert_eq!(
-            view[0].sessions[0].status_native.as_deref(),
+            view.sessions[0].status_native.as_deref(),
             Some("task_started")
         );
-        assert_eq!(view[0].sessions[0].status_observed_at, Some(10_000));
-        let baseline_updated_at = view[0].sessions[0].updated_at;
+        assert_eq!(view.sessions[0].status_observed_at, Some(10_000));
+        let baseline_updated_at = view.sessions[0].updated_at;
         assert!(
             agent_activity_events(&database).await.is_empty(),
             "initial import is a baseline, not a fabricated start event"
@@ -1648,11 +1677,11 @@ mod tests {
         refresh_agent_adapter(&database, &source, &adapter, 11_000)
             .await
             .unwrap();
-        let view = list_agents(&database, 11_000).await.unwrap();
-        assert_eq!(view[0].sessions[0].status, AgentSessionStatus::Active);
-        assert_eq!(view[0].sessions[0].status_observed_at, Some(11_000));
-        assert_eq!(view[0].sessions[0].updated_at, baseline_updated_at);
-        assert_eq!(view[0].sessions[0].collected_at, 11_000);
+        let view = codex_provider_view(&database, 11_000).await;
+        assert_eq!(view.sessions[0].status, AgentSessionStatus::Active);
+        assert_eq!(view.sessions[0].status_observed_at, Some(11_000));
+        assert_eq!(view.sessions[0].updated_at, baseline_updated_at);
+        assert_eq!(view.sessions[0].collected_at, 11_000);
         assert!(agent_activity_events(&database).await.is_empty());
 
         lines.push(status_event_line(
@@ -1666,10 +1695,10 @@ mod tests {
         refresh_agent_adapter(&database, &source, &adapter, 12_000)
             .await
             .unwrap();
-        let view = list_agents(&database, 12_000).await.unwrap();
-        assert_eq!(view[0].sessions[0].status, AgentSessionStatus::Completed);
+        let view = codex_provider_view(&database, 12_000).await;
+        assert_eq!(view.sessions[0].status, AgentSessionStatus::Completed);
         assert_eq!(
-            view[0].sessions[0].status_native.as_deref(),
+            view.sessions[0].status_native.as_deref(),
             Some("task_complete")
         );
         let events = agent_activity_events(&database).await;
@@ -1704,8 +1733,8 @@ mod tests {
         refresh_agent_adapter(&database, &source, &adapter, 13_000)
             .await
             .unwrap();
-        let view = list_agents(&database, 13_000).await.unwrap();
-        assert_eq!(view[0].sessions[0].status, AgentSessionStatus::Active);
+        let view = codex_provider_view(&database, 13_000).await;
+        assert_eq!(view.sessions[0].status, AgentSessionStatus::Active);
         let events = agent_activity_events(&database).await;
         assert_eq!(events.len(), 2);
         let started = events
@@ -1733,8 +1762,8 @@ mod tests {
         refresh_agent_adapter(&database, &source, &adapter, 14_000)
             .await
             .unwrap();
-        let view = list_agents(&database, 14_000).await.unwrap();
-        assert_eq!(view[0].sessions[0].status, AgentSessionStatus::Completed);
+        let view = codex_provider_view(&database, 14_000).await;
+        assert_eq!(view.sessions[0].status, AgentSessionStatus::Completed);
         assert_eq!(agent_activity_events(&database).await.len(), 3);
 
         refresh_agent_adapter(&database, &source, &adapter, 15_000)
@@ -1778,8 +1807,8 @@ mod tests {
         refresh_agent_adapter(&database, &source, &adapter, 20_000)
             .await
             .unwrap();
-        let view = list_agents(&database, 20_000).await.unwrap();
-        assert_eq!(view[0].sessions[0].status, AgentSessionStatus::Completed);
+        let view = codex_provider_view(&database, 20_000).await;
+        assert_eq!(view.sessions[0].status, AgentSessionStatus::Completed);
         assert!(agent_activity_events(&database).await.is_empty());
         let processed: Option<i64> =
             sqlx::query_scalar("SELECT status_processed_count FROM agent_sessions")
@@ -1799,10 +1828,10 @@ mod tests {
         refresh_agent_adapter(&database, &source, &adapter, 21_000)
             .await
             .unwrap();
-        let view = list_agents(&database, 21_000).await.unwrap();
-        assert_eq!(view[0].sessions[0].status, AgentSessionStatus::Failed);
+        let view = codex_provider_view(&database, 21_000).await;
+        assert_eq!(view.sessions[0].status, AgentSessionStatus::Failed);
         assert_eq!(
-            view[0].sessions[0].status_native.as_deref(),
+            view.sessions[0].status_native.as_deref(),
             Some("task_complete:error")
         );
         let events = agent_activity_events(&database).await;
@@ -1832,10 +1861,10 @@ mod tests {
         refresh_agent_adapter(&database, &source, &adapter, 22_000)
             .await
             .unwrap();
-        let view = list_agents(&database, 22_000).await.unwrap();
-        assert_eq!(view[0].sessions[0].status, AgentSessionStatus::Unknown);
+        let view = codex_provider_view(&database, 22_000).await;
+        assert_eq!(view.sessions[0].status, AgentSessionStatus::Unknown);
         assert_eq!(
-            view[0].sessions[0].status_native.as_deref(),
+            view.sessions[0].status_native.as_deref(),
             Some("turn_aborted")
         );
         let events = agent_activity_events(&database).await;
@@ -1889,22 +1918,22 @@ mod tests {
             .await
             .unwrap();
         let stale_at = 31_000 + CODEX_TTL_MS + 1;
-        let view = list_agents(&database, stale_at).await.unwrap();
-        assert_eq!(view[0].source.freshness, DataFreshness::Stale);
-        assert_eq!(view[0].sessions[0].status, AgentSessionStatus::Completed);
+        let view = codex_provider_view(&database, stale_at).await;
+        assert_eq!(view.source.freshness, DataFreshness::Stale);
+        assert_eq!(view.sessions[0].status, AgentSessionStatus::Completed);
 
         lines.push("{\"type\":\"event_msg\",\"payload\":".to_string());
         write_status_rollout(&path, &lines);
         refresh_agent_adapter(&database, &source, &adapter, 32_000)
             .await
             .unwrap();
-        let view = list_agents(&database, 32_000).await.unwrap();
-        let session = &view[0].sessions[0];
+        let view = codex_provider_view(&database, 32_000).await;
+        let session = &view.sessions[0];
         assert_eq!(session.status, AgentSessionStatus::Completed);
         assert_eq!(session.status_native.as_deref(), Some("task_complete"));
         assert_eq!(session.status_observed_at, Some(31_000));
         assert_eq!(session.collected_at, 32_000);
-        let sync = view[0].source.latest_sync.as_ref().unwrap();
+        let sync = view.source.latest_sync.as_ref().unwrap();
         assert_eq!(sync.result, SyncResult::Partial);
         assert!(sync.error.is_some());
         assert_eq!(agent_activity_events(&database).await.len(), 1);
@@ -1913,10 +1942,10 @@ mod tests {
         fs::write(&sessions_root, b"not a directory").unwrap();
         let failed = refresh_agent_adapter(&database, &source, &adapter, 33_000).await;
         assert!(failed.is_err());
-        let view = list_agents(&database, 33_000).await.unwrap();
-        assert_eq!(view[0].sessions[0].status, AgentSessionStatus::Completed);
-        assert_eq!(view[0].sessions[0].status_observed_at, Some(31_000));
-        let sync = view[0].source.latest_sync.as_ref().unwrap();
+        let view = codex_provider_view(&database, 33_000).await;
+        assert_eq!(view.sessions[0].status, AgentSessionStatus::Completed);
+        assert_eq!(view.sessions[0].status_observed_at, Some(31_000));
+        let sync = view.source.latest_sync.as_ref().unwrap();
         assert_eq!(sync.result, SyncResult::Failed);
         assert!(sync.error.is_some());
     }
@@ -1986,9 +2015,9 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(after, before, "sync record must roll back with the event");
-        let view = list_agents(&database, 42_000).await.unwrap();
-        assert_eq!(view[0].sessions[0].status, AgentSessionStatus::Completed);
-        assert_eq!(view[0].sessions[0].status_observed_at, Some(41_000));
+        let view = codex_provider_view(&database, 42_000).await;
+        assert_eq!(view.sessions[0].status, AgentSessionStatus::Completed);
+        assert_eq!(view.sessions[0].status_observed_at, Some(41_000));
         assert_eq!(agent_activity_events(&database).await.len(), 1);
         sqlx::query("DROP TRIGGER inject_status_event_failure")
             .execute(database.pool())
@@ -1998,12 +2027,12 @@ mod tests {
         refresh_agent_adapter(&database, &source, &adapter, 43_000)
             .await
             .unwrap();
-        let view = list_agents(&database, 43_000).await.unwrap();
-        assert_eq!(view[0].sessions[0].status, AgentSessionStatus::Active);
+        let view = codex_provider_view(&database, 43_000).await;
+        assert_eq!(view.sessions[0].status, AgentSessionStatus::Active);
         let events = agent_activity_events(&database).await;
         assert_eq!(events.len(), 2);
         let ids_before: Vec<_> = events.iter().map(|event| event.id.clone()).collect();
-        let session_id = view[0].sessions[0].id.clone();
+        let session_id = view.sessions[0].id.clone();
         // Replay the same transition with a manifestly deduped key. The insert
         // is ignored and the existing Activity identity must remain unchanged.
         sqlx::query(
@@ -2020,8 +2049,8 @@ mod tests {
         refresh_agent_adapter(&database, &source, &adapter, 44_000)
             .await
             .unwrap();
-        let view = list_agents(&database, 44_000).await.unwrap();
-        assert_eq!(view[0].sessions[0].status, AgentSessionStatus::Active);
+        let view = codex_provider_view(&database, 44_000).await;
+        assert_eq!(view.sessions[0].status, AgentSessionStatus::Active);
         let after_events = agent_activity_events(&database).await;
         assert_eq!(after_events.len(), 2);
         let mut ids_after: Vec<_> = after_events.iter().map(|event| event.id.clone()).collect();
@@ -2073,5 +2102,246 @@ mod tests {
         assert_eq!(events[0].time_source, None);
         assert_eq!(events[0].collected_at, 51_000);
         assert!(!events[0].is_backfilled);
+    }
+
+    async fn open_opencode_writer(path: &Path) -> SqliteConnection {
+        let options = SqliteConnectOptions::new()
+            .filename(path)
+            .create_if_missing(true);
+        let mut connection = SqliteConnection::connect_with(&options).await.unwrap();
+        for statement in [
+            "CREATE TABLE project (id TEXT PRIMARY KEY NOT NULL, name TEXT, worktree TEXT NOT NULL)",
+            "CREATE TABLE session_v2 (\
+                id TEXT PRIMARY KEY NOT NULL, project_id TEXT NOT NULL, title TEXT, \
+                directory TEXT NOT NULL, version TEXT NOT NULL, time_created INTEGER NOT NULL, \
+                time_updated INTEGER NOT NULL, time_busy INTEGER, time_idle INTEGER, \
+                idle_outcome TEXT)",
+        ] {
+            sqlx::query(statement)
+                .execute(&mut connection)
+                .await
+                .unwrap();
+        }
+        sqlx::query("INSERT INTO project (id, name, worktree) VALUES ('project-1', NULL, ?)")
+            .bind(r"C:\work\alpha")
+            .execute(&mut connection)
+            .await
+            .unwrap();
+        connection
+    }
+
+    #[tokio::test]
+    async fn opencode_snapshot_refresh_records_only_real_status_transitions() {
+        let app_data = tempdir().unwrap();
+        let database = initialize_database(app_data.path()).await.unwrap();
+        let source = SourceRepository::new(database.pool())
+            .get_row(crate::opencode::OPENCODE_SOURCE_ID)
+            .await
+            .unwrap()
+            .unwrap();
+        let root = tempdir().unwrap();
+        let home = root.path().join("opencode-home");
+        fs::create_dir_all(&home).unwrap();
+        let database_path = home.join("opencode.db");
+        let base = 1_798_000_000_000_i64;
+        let mut writer = open_opencode_writer(&database_path).await;
+        sqlx::query(
+            "INSERT INTO session_v2 \
+             (id, project_id, title, directory, version, time_created, time_updated, \
+              time_busy, time_idle, idle_outcome) \
+             VALUES ('oc-session', 'project-1', 'OpenCode explicit title', ?, '2.4.1', ?, ?, ?, ?, ?)",
+        )
+        .bind(r"C:\work\alpha")
+        .bind(base)
+        .bind(base + 40)
+        .bind(base + 20)
+        .bind(base + 30)
+        .bind("succeeded")
+        .execute(&mut writer)
+        .await
+        .unwrap();
+        let adapter = crate::opencode::OpenCodeAdapter::with_paths(
+            home.clone(),
+            PathBuf::from("unused-opencode.exe"),
+        );
+        refresh_agent_adapter(&database, &source, &adapter, 1_000)
+            .await
+            .unwrap();
+        let providers = list_agents(&database, 1_000).await.unwrap();
+        let provider = providers
+            .iter()
+            .find(|provider| provider.provider_key == "opencode")
+            .unwrap();
+        assert_eq!(
+            provider.source.latest_sync.as_ref().unwrap().coverage[0].scope_key,
+            "opencode_sessions"
+        );
+        assert_eq!(
+            provider.source.latest_sync.as_ref().unwrap().result,
+            SyncResult::Succeeded
+        );
+        let session = provider
+            .sessions
+            .iter()
+            .find(|session| session.external_session_id == "oc-session")
+            .unwrap();
+        let session_id = session.id.clone();
+        assert_eq!(session.title.as_deref(), Some("OpenCode explicit title"));
+        assert_eq!(session.working_directory.as_deref(), Some(r"C:\work\alpha"));
+        assert_eq!(session.started_at, Some(base));
+        assert_eq!(session.ended_at, Some(base + 30));
+        assert_eq!(session.last_activity_at, Some(base + 40));
+        assert_eq!(session.status, AgentSessionStatus::Completed);
+        assert_eq!(session.status_native.as_deref(), Some("idle:succeeded"));
+        assert_eq!(session.status_observed_at, Some(1_000));
+        assert_eq!(session.collected_at, 1_000);
+        assert_eq!(session.source_group_key.as_deref(), Some("project-1"));
+        assert_eq!(session.source_group_label.as_deref(), Some("alpha"));
+        assert!(agent_activity_events(&database).await.is_empty());
+
+        sqlx::query(
+            "UPDATE session_v2 SET time_busy = ?, time_idle = ?, time_updated = ? WHERE id = 'oc-session'",
+        )
+        .bind(base + 60)
+        .bind(base + 30)
+        .bind(base + 61)
+        .execute(&mut writer)
+        .await
+        .unwrap();
+        refresh_agent_adapter(&database, &source, &adapter, 2_000)
+            .await
+            .unwrap();
+        let providers = list_agents(&database, 2_000).await.unwrap();
+        let session = providers
+            .iter()
+            .flat_map(|provider| provider.sessions.iter())
+            .find(|session| session.id == session_id)
+            .unwrap();
+        assert_eq!(session.status, AgentSessionStatus::Active);
+        assert_eq!(session.status_native.as_deref(), Some("busy"));
+        assert_eq!(session.ended_at, None);
+        assert_eq!(session.last_activity_at, Some(base + 61));
+        let events = agent_activity_events(&database).await;
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].event_type, AGENT_SESSION_STARTED_EVENT);
+        assert_eq!(events[0].occurred_at, Some(base + 60));
+        assert_eq!(events[0].time_source.as_deref(), Some("opencode_time_busy"));
+
+        sqlx::query(
+            "UPDATE session_v2 SET time_busy = ?, time_idle = ?, time_updated = ?, idle_outcome = 'succeeded' WHERE id = 'oc-session'",
+        )
+        .bind(base + 60)
+        .bind(base + 90)
+        .bind(base + 91)
+        .execute(&mut writer)
+        .await
+        .unwrap();
+        refresh_agent_adapter(&database, &source, &adapter, 3_000)
+            .await
+            .unwrap();
+        let providers = list_agents(&database, 3_000).await.unwrap();
+        let session = providers
+            .iter()
+            .flat_map(|provider| provider.sessions.iter())
+            .find(|session| session.id == session_id)
+            .unwrap();
+        assert_eq!(session.status, AgentSessionStatus::Completed);
+        assert_eq!(session.ended_at, Some(base + 90));
+        assert_eq!(agent_activity_events(&database).await.len(), 2);
+        assert_eq!(
+            agent_activity_events(&database).await[0].occurred_at,
+            Some(base + 90)
+        );
+        assert_eq!(
+            agent_activity_events(&database).await[0]
+                .time_source
+                .as_deref(),
+            Some("opencode_time_idle")
+        );
+        refresh_agent_adapter(&database, &source, &adapter, 4_000)
+            .await
+            .unwrap();
+        assert_eq!(agent_activity_events(&database).await.len(), 2);
+
+        sqlx::query(
+            "UPDATE session_v2 SET time_busy = ?, time_idle = ?, time_updated = ?, idle_outcome = 'failed' WHERE id = 'oc-session'",
+        )
+        .bind(base + 100)
+        .bind(base + 120)
+        .bind(base + 121)
+        .execute(&mut writer)
+        .await
+        .unwrap();
+        refresh_agent_adapter(&database, &source, &adapter, 5_000)
+            .await
+            .unwrap();
+        let view = list_agents(&database, 5_000).await.unwrap();
+        let session = view
+            .iter()
+            .flat_map(|provider| provider.sessions.iter())
+            .find(|session| session.id == session_id)
+            .unwrap();
+        assert_eq!(session.status, AgentSessionStatus::Failed);
+        assert_eq!(session.status_native.as_deref(), Some("idle:failed"));
+        assert_eq!(agent_activity_events(&database).await.len(), 3);
+
+        sqlx::query(
+            "UPDATE session_v2 SET time_busy = ?, time_idle = ?, time_updated = ?, idle_outcome = 'interrupted' WHERE id = 'oc-session'",
+        )
+        .bind(base + 130)
+        .bind(base + 150)
+        .bind(base + 151)
+        .execute(&mut writer)
+        .await
+        .unwrap();
+        refresh_agent_adapter(&database, &source, &adapter, 6_000)
+            .await
+            .unwrap();
+        let view = list_agents(&database, 6_000).await.unwrap();
+        let session = view
+            .iter()
+            .flat_map(|provider| provider.sessions.iter())
+            .find(|session| session.id == session_id)
+            .unwrap();
+        assert_eq!(session.status, AgentSessionStatus::Unknown);
+        assert_eq!(session.status_native.as_deref(), Some("idle:interrupted"));
+        let events = agent_activity_events(&database).await;
+        assert_eq!(events.len(), 4);
+        assert_eq!(events[0].event_type, AGENT_SESSION_INTERRUPTED_EVENT);
+
+        let missing = refresh_agent_adapter(
+            &database,
+            &source,
+            &crate::opencode::OpenCodeAdapter::with_paths(
+                root.path().join("missing-home"),
+                PathBuf::from("unused-opencode.exe"),
+            ),
+            7_000,
+        )
+        .await;
+        assert!(missing.is_err());
+        let view = list_agents(&database, 7_000).await.unwrap();
+        let session = view
+            .iter()
+            .flat_map(|provider| provider.sessions.iter())
+            .find(|session| session.id == session_id)
+            .unwrap();
+        assert_eq!(session.status, AgentSessionStatus::Unknown);
+        assert_eq!(session.status_native.as_deref(), Some("idle:interrupted"));
+        let opencode = view
+            .iter()
+            .find(|provider| provider.provider_key == "opencode")
+            .unwrap();
+        assert_eq!(
+            opencode.source.latest_sync.as_ref().unwrap().result,
+            SyncResult::Failed
+        );
+        let codex = view
+            .iter()
+            .find(|provider| provider.provider_key == CODEX_PROVIDER_KEY)
+            .unwrap();
+        assert!(codex.source.latest_sync.is_none());
+        assert!(codex.sessions.is_empty());
+        let _ = writer.close().await;
     }
 }

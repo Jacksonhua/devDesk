@@ -81,6 +81,8 @@ Project 与远程仓库之间经用户确认的关联。关键字段：`id`、`p
 
 V1 不保存摘要、对话正文或工具输出，不从内容推断标题；只保存来源明确提供的元数据、显式标题和来源引用。状态只使用四个标准化值：`ACTIVE`、`COMPLETED`、`FAILED`、`UNKNOWN`；`FAILED` 仅当来源明确表达失败，`UNKNOWN` 不是失败。`COMPLETED` 非终态，来源之后可靠证明同一 Session 恢复运行时可再次变为 `ACTIVE`，只有证据证明真实状态转换时才生成事件；不能从静默、时间流逝或文件消失推断。每个 Provider 的映射必须由其脱敏样本与测试固定。来源暂时不可达时保留上次可靠状态并单独显示新鲜度／不可达，不能将“数据过期”当作“会话状态未知”。
 
+**0021 实现（migration 0019）：** 除 Codex 外新增静态 Provider `opencode` 与唯一 Source `agent_opencode`。OpenCode 2.4.1 读取 `session_v2` 元数据与 `project` 上下文的只读 WAL 数据；`directory/title/time_created/time_updated` 映射 working_directory/title/started_at/last_activity_at，空闲时 `time_idle` 映射 ended_at；`time_busy > time_idle` → ACTIVE，空闲 `idle_outcome` succeeded/failed/interrupted → COMPLETED/FAILED/UNKNOWN（中断不当作失败）；无 outcome 不推断。其状态是 snapshot：`status_processed_count=0` 保留游标语义，首次完整扫描建基线无 Activity，之后只在实际状态转换时写同一套 `AGENT_SESSION_*` Activity。来源自带 project id 写 source_group_key／label（仅显示标签，不创建 DevDesk Project）。详见 [OpenCode Adapter（0021）](../../docs/design/opencode-adapter-0021.md)。
+
 `working_directory` 与 ProjectPath 匹配时，精确命中或唯一归属于一个已确认根路径可自动关联；命中多个 Project，或只能依靠共同 Git 仓库推断时必须保持候选／由用户确认；无候选则保持未关联。monorepo 子目录不创建新 ProjectPath。
 
 ### 2.6 Task

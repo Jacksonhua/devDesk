@@ -31,6 +31,7 @@ pub mod github_repository_api;
 pub mod github_sync;
 pub mod github_sync_repository;
 pub mod logging;
+pub mod opencode;
 pub mod project_grouping;
 pub mod project_repository;
 pub mod projects;

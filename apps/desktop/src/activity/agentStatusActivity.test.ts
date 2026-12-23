@@ -70,6 +70,8 @@ describe('0019 Agent status Activity presentation', () => {
     );
     expect(activityTimeSourceLabel('codex_turn_completed_at')).toBe('Codex 回合结束时间');
     expect(activityTimeSourceLabel('codex_turn_started_at')).toBe('Codex 回合开始时间');
+    expect(activityTimeSourceLabel('opencode_time_busy')).toBe('OpenCode 忙碌开始时间');
+    expect(activityTimeSourceLabel('opencode_time_idle')).toBe('OpenCode 空闲时间');
     const incomplete = agentEvent({ payloadJson: '{broken' });
     expect(describeActivityEvent(incomplete).payloadIncomplete).toBe(true);
     expect(describeActivityEvent(incomplete).detail).toBe('状态转换数据不完整。');

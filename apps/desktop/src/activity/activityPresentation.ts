@@ -368,6 +368,8 @@ const TIME_SOURCE_SUFFIXES: Record<string, string> = {
   github_issue_closed_at: 'Issue 关闭时间',
   codex_turn_started_at: 'Codex 回合开始时间',
   codex_turn_completed_at: 'Codex 回合结束时间',
+  opencode_time_busy: 'OpenCode 忙碌开始时间',
+  opencode_time_idle: 'OpenCode 空闲时间',
 };
 
 export function activityTimeSourceLabel(timeSource: string): string | null {

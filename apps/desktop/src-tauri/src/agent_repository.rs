@@ -133,6 +133,15 @@ impl StatusPlan {
             transitions: Vec::new(),
         }
     }
+
+    /// First successful snapshot-mode scan: store the current state but do not
+    /// fabricate an activity event. The count stays zero so a later snapshot can
+    /// be compared directly with the persisted state.
+    fn snapshot_baseline(observations: &[AgentStatusObservation], now: i64) -> Self {
+        let mut plan = Self::baseline(observations, now);
+        plan.processed_count = Some(0);
+        plan
+    }
 }
 
 /// The only fields the Codex metadata collector currently has evidence for.
@@ -150,6 +159,13 @@ pub struct AgentSessionInput {
     pub started_at: Option<i64>,
     pub status_observations: Vec<AgentStatusObservation>,
     pub status_scan_complete: bool,
+    /// Snapshot providers (for example OpenCode) report only their latest
+    /// lifecycle state. Appending-history providers keep the default cursor
+    /// semantics; snapshot scans compare the latest observation with the
+    /// persisted status and always leave the processed count at zero.
+    pub status_is_snapshot: bool,
+    pub ended_at: Option<i64>,
+    pub last_activity_at: Option<i64>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -313,8 +329,8 @@ pub(crate) async fn apply_scan_in(
                 || row.status_native != plan.native_status
                 || row.status_cursor != plan.cursor
                 || row.status_processed_count != plan.processed_count
-                || row.ended_at.is_some()
-                || row.last_activity_at.is_some();
+                || row.ended_at != input.ended_at
+                || row.last_activity_at != input.last_activity_at;
             if !content_changed {
                 sqlx::query(
                     "UPDATE agent_sessions SET collected_at = ?, status_observed_at = ? WHERE id = ?",
@@ -331,8 +347,8 @@ pub(crate) async fn apply_scan_in(
                      SET title = ?, working_directory = ?, working_directory_canonical = ?, \
                          source_group_key = ?, source_group_label = ?, source_reference = ?, \
                          status = ?, status_native = ?, status_observed_at = ?, status_cursor = ?, \
-                         status_processed_count = ?, started_at = ?, ended_at = NULL, \
-                         last_activity_at = NULL, collected_at = ?, updated_at = ? \
+                         status_processed_count = ?, started_at = ?, ended_at = ?, \
+                         last_activity_at = ?, collected_at = ?, updated_at = ? \
                      WHERE id = ?",
                 )
                 .bind(&input.title)
@@ -347,6 +363,8 @@ pub(crate) async fn apply_scan_in(
                 .bind(&plan.cursor)
                 .bind(plan.processed_count)
                 .bind(input.started_at)
+                .bind(input.ended_at)
+                .bind(input.last_activity_at)
                 .bind(now)
                 .bind(now)
                 .bind(&row.id)
@@ -360,7 +378,11 @@ pub(crate) async fn apply_scan_in(
         } else {
             let id = Uuid::new_v4().to_string();
             let plan = if input.status_scan_complete {
-                StatusPlan::baseline(&input.status_observations, now)
+                if input.status_is_snapshot {
+                    StatusPlan::snapshot_baseline(&input.status_observations, now)
+                } else {
+                    StatusPlan::baseline(&input.status_observations, now)
+                }
             } else {
                 StatusPlan {
                     status: AgentSessionStatus::Unknown,
@@ -378,7 +400,7 @@ pub(crate) async fn apply_scan_in(
                   source_group_key, source_group_label, source_reference, status, \
                   status_native, status_observed_at, status_cursor, status_processed_count, \
                   started_at, ended_at, last_activity_at, collected_at, created_at, updated_at) \
-                 VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?)",
+                 VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             )
             .bind(id)
             .bind(provider_id)
@@ -395,6 +417,8 @@ pub(crate) async fn apply_scan_in(
             .bind(&plan.cursor)
             .bind(plan.processed_count)
             .bind(input.started_at)
+            .bind(input.ended_at)
+            .bind(input.last_activity_at)
             .bind(now)
             .bind(now)
             .bind(now)
@@ -410,6 +434,32 @@ pub(crate) async fn apply_scan_in(
 fn plan_status_update(row: &AgentSessionRow, input: &AgentSessionInput, now: i64) -> StatusPlan {
     if !input.status_scan_complete {
         return StatusPlan::preserve(row);
+    }
+    if input.status_is_snapshot {
+        if row.status_processed_count.is_none() {
+            return StatusPlan::snapshot_baseline(&input.status_observations, now);
+        }
+        let Some(observation) = input.status_observations.last() else {
+            // Snapshot providers expose no lifecycle fields for this row. Keep
+            // the last reliable state instead of turning absence into UNKNOWN.
+            return StatusPlan::preserve(row);
+        };
+        let transitions = if observation.status != row.status {
+            vec![StatusTransition {
+                from: row.status,
+                observation: observation.clone(),
+            }]
+        } else {
+            Vec::new()
+        };
+        return StatusPlan {
+            status: observation.status,
+            native_status: Some(observation.native_status.clone()),
+            observed_at: Some(now),
+            cursor: Some(observation.token.clone()),
+            processed_count: Some(0),
+            transitions,
+        };
     }
     let observations = &input.status_observations;
     let Some(previous_count) = row.status_processed_count else {

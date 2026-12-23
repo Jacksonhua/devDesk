@@ -401,4 +401,68 @@ describe('AgentsPage', () => {
       screen.getAllByText(/最近观察/).some((element) => element.tagName === 'TIME'),
     ).toBe(true);
   });
+
+  it('uses the same generic Agents view for OpenCode lifecycle labels and source grouping', async () => {
+    const sessions = [
+      makeSession({
+        id: 'oc-busy',
+        providerId: 'opencode',
+        externalSessionId: 'oc-busy-session',
+        status: 'ACTIVE',
+        statusNative: 'busy',
+        statusObservedAt: T,
+        sourceGroupKey: 'opencode-project-1',
+        sourceGroupLabel: 'alpha',
+      }),
+      makeSession({
+        id: 'oc-failed',
+        providerId: 'opencode',
+        externalSessionId: 'oc-failed-session',
+        status: 'FAILED',
+        statusNative: 'idle:failed',
+        statusObservedAt: T,
+        sourceGroupKey: 'opencode-project-1',
+        sourceGroupLabel: 'alpha',
+      }),
+      makeSession({
+        id: 'oc-interrupted',
+        providerId: 'opencode',
+        externalSessionId: 'oc-interrupted-session',
+        status: 'UNKNOWN',
+        statusNative: 'idle:interrupted',
+        statusObservedAt: T,
+        sourceGroupKey: 'opencode-project-2',
+        sourceGroupLabel: 'beta',
+      }),
+    ];
+    render(
+      <AgentsPage
+        api={makeApi({
+          listAgents: vi.fn().mockResolvedValue([
+            makeProvider({
+              id: 'opencode',
+              providerKey: 'opencode',
+              displayName: 'OpenCode',
+              adapterKey: 'opencode',
+              source: makeSource({
+                id: 'agent_opencode',
+                providerKey: 'opencode',
+                displayName: 'OpenCode',
+              }),
+              sessions,
+            }),
+          ]),
+        })}
+      />,
+    );
+    expect(await screen.findByRole('heading', { level: 2, name: 'OpenCode' })).toBeTruthy();
+    expect(screen.getByText('来源 busy · 运行中')).toBeTruthy();
+    expect(screen.getByText('来源 idle:failed · 失败')).toBeTruthy();
+    expect(screen.getByText('来源 idle:interrupted · 中断')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'alpha' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'beta' })).toBeTruthy();
+    expect(
+      screen.getByText('按来源自带项目分组 · 组内按来源时间排序 · 未命中项目时归入未归类'),
+    ).toBeTruthy();
+  });
 });
