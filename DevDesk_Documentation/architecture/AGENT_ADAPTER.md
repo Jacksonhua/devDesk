@@ -109,6 +109,8 @@ Provider 健康与兼容状态归属其唯一 Source 实例，只取：
 ### OpenCode
 **第二验证目标。** 确认用户实际使用的版本和数据存储模式。若数据位于本地数据库，使用只读连接／只读快照并注意活动 WAL，不查询正文表；不要在未知 Schema 上写入。其状态映射以验证过的版本与脱敏样本为准。
 
+**0021 实现（已固定到 OpenCode Desktop 2.4.1）：** CLI `opencode v2.4.1`，数据库 `~/.local/share/opencode/opencode.db`，通过 SQLite 原生只读 WAL 连接读取 `session_v2` + `project` 的白名单元数据（不查询 `session_message`／`session_part`／`blob`／凭据表）。`directory` → working_directory，显式 `title` → title，`time_created` → started_at，`time_updated` → last_activity_at，空闲时 `time_idle` → ended_at。状态：`time_busy > time_idle` → ACTIVE（busy）；空闲 `idle_outcome=succeeded|failed|interrupted` → COMPLETED／FAILED／UNKNOWN（后者不映射为失败，单独保留 `idle:interrupted`）；缺少 outcome 证据不推断。该 Provider 用 snapshot 状态观察接入 0019：首次建基线无活动，之后只在实际 status 变化时写统一的 AGENT_SESSION_* Activity，不含追加历史游标。`source_group_key` 来自 OpenCode 自己的 project，名称显示显式 name 或 worktree basename，不创建 DevDesk Project 关联。详见 [OpenCode Adapter（0021）](../../docs/design/opencode-adapter-0021.md)。
+
 ### Claude Code
 **第三验证目标。** 先确认本机数据位置、会话记录格式和项目关联字段。其记录可能把正文与元数据交织，需严格限制读取和立即丢弃正文；只提取会话元数据，只有来源显式状态才映射到标准状态，否则为 UNKNOWN。
 

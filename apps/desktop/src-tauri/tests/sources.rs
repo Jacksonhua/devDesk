@@ -96,7 +96,8 @@ async fn seeded_sources_are_unique_and_start_unverified() {
         vec![
             PROJECT_SCANNER_SOURCE_ID,
             GIT_SOURCE_ID,
-            devdesk_lib::agents::CODEX_SOURCE_ID
+            devdesk_lib::agents::CODEX_SOURCE_ID,
+            devdesk_lib::opencode::OPENCODE_SOURCE_ID
         ]
     );
     for source in &sources {

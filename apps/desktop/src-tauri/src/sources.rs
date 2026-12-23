@@ -796,9 +796,19 @@ async fn record_unavailable_sync(
             }
         }
         SourceType::Agent => {
+            let (scope_key, scope_label) = match row.provider_key.as_deref() {
+                Some(crate::opencode::OPENCODE_PROVIDER_KEY) => (
+                    crate::opencode::OPENCODE_SESSION_SCOPE_KEY,
+                    crate::opencode::OPENCODE_SESSION_SCOPE_LABEL,
+                ),
+                _ => (
+                    crate::agents::CODEX_SESSION_SCOPE_KEY,
+                    crate::agents::CODEX_SESSION_SCOPE_LABEL,
+                ),
+            };
             coverage.push(NewCoverage {
-                scope_key: crate::agents::CODEX_SESSION_SCOPE_KEY.to_string(),
-                scope_label: crate::agents::CODEX_SESSION_SCOPE_LABEL.to_string(),
+                scope_key: scope_key.to_string(),
+                scope_label: scope_label.to_string(),
                 refreshed: false,
                 confirmed_at: None,
                 reason: Some(synthetic_reason.clone()),

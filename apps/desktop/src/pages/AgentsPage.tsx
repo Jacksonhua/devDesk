@@ -61,6 +61,10 @@ const NATIVE_STATUS_LABEL: Record<string, string> = {
   task_complete: 'task_complete · 完成',
   'task_complete:error': 'task_complete · 错误',
   turn_aborted: 'turn_aborted · 中断',
+  busy: 'busy · 运行中',
+  'idle:succeeded': 'idle:succeeded · 完成',
+  'idle:failed': 'idle:failed · 失败',
+  'idle:interrupted': 'idle:interrupted · 中断',
 };
 
 function SessionRow({
@@ -386,7 +390,7 @@ function ProviderBlock({
               </span>
             </div>
             <p className="agents-sessions-sub">
-              按 Codex 项目分组 · 组内按来源时间排序 · 未命中项目根时归入未归类
+            按来源自带项目分组 · 组内按来源时间排序 · 未命中项目时归入未归类
             </p>
           </div>
           <span className="agents-sessions-note">来源明确给出的字段</span>
@@ -673,9 +677,9 @@ export default function AgentsPage({ api = tauriApi }: { api?: DesktopApi }) {
         <p className="agents-scope-note">
           <Info size={13} strokeWidth={1.8} aria-hidden="true" />
           <span>
-            状态只按已验证来源的显式事件映射（Codex：task_started → ACTIVE、task_complete →
-            COMPLETED、带 error 的 task_complete → FAILED、turn_aborted →
-            UNKNOWN）。无证据保持 <span className="agents-mono">UNKNOWN</span>（不是失败）；来源新鲜度单独显示在来源卡片，不会从静默、时长或正文推断。
+            状态只按已验证来源的显式生命周期映射；Codex 的 task_started／task_complete／turn_aborted 与
+            OpenCode 的 time_busy／time_idle + idle_outcome 各有固定映射与脱敏测试。无证据保持{' '}
+            <span className="agents-mono">UNKNOWN</span>（不是失败）；来源新鲜度单独显示，不会从静默、时长或正文推断。
           </span>
         </p>
       )}
