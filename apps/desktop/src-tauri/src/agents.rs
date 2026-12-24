@@ -51,6 +51,7 @@ pub const SUPPORTED_CODEX_CLI_VERSIONS: &[&str] = &[
     "0.163.0-alpha.10.2",
     "0.171.0-alpha.13.2",
     "0.180.0-alpha.5",
+    "0.180.0-alpha.5.1",
 ];
 
 const MAX_META_LINE_BYTES: usize = 512 * 1024;
@@ -318,6 +319,7 @@ impl AgentAdapter for CodexAdapter {
         })?;
         paths.sort();
 
+        let session_titles = load_codex_session_titles(&self.home);
         let files_seen = paths.len();
         let mut scan = AgentScan {
             files_seen,
@@ -349,9 +351,10 @@ impl AgentAdapter for CodexAdapter {
                                 .join("/")
                         })
                         .filter(|value| !value.is_empty());
+                    let title = session_titles.get(&meta.external_session_id).cloned();
                     scan.sessions.push(AgentSessionInput {
                         external_session_id: meta.external_session_id,
-                        title: meta.title,
+                        title,
                         working_directory: meta.working_directory,
                         working_directory_canonical: None,
                         source_group_key: None,
@@ -392,7 +395,6 @@ impl AgentAdapter for CodexAdapter {
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct ScannedMeta {
     external_session_id: String,
-    title: Option<String>,
     working_directory: Option<String>,
     started_at: Option<i64>,
 }
@@ -611,6 +613,67 @@ fn read_status_observations(
     (observations, None)
 }
 
+const MAX_CODEX_INDEX_BYTES: u64 = 8 * 1024 * 1024;
+const MAX_CODEX_TITLE_LINE_BYTES: usize = 16 * 1024;
+const MAX_CODEX_TITLE_CHARS: usize = 512;
+
+/// Codex's rollout metadata has no explicit title field. Its desktop app exposes
+/// user-facing names through the separate `session_index.jsonl` metadata index
+/// (`id` + `thread_name`). Only those explicit index names are read here; title
+/// guesses derived from conversation content (`state_*.sqlite` title/preview or
+/// first-user-message fields) are never read. Missing/invalid index entries simply
+/// leave a session untitled.
+#[derive(Debug, Deserialize)]
+struct CodexSessionIndexEntry {
+    id: Option<String>,
+    thread_name: Option<String>,
+}
+
+fn load_codex_session_titles(home: &Path) -> HashMap<String, String> {
+    let Ok(file) = File::open(home.join("session_index.jsonl")) else {
+        return HashMap::new();
+    };
+    let mut reader = BufReader::new(file.take(MAX_CODEX_INDEX_BYTES));
+    let mut titles = HashMap::new();
+    let mut line = Vec::new();
+    loop {
+        line.clear();
+        let read = match reader.read_until(b'\n', &mut line) {
+            Ok(read) => read,
+            Err(_) => break,
+        };
+        if read == 0 {
+            break;
+        }
+        if line.len() > MAX_CODEX_TITLE_LINE_BYTES {
+            continue;
+        }
+        let Ok(entry) = serde_json::from_slice::<CodexSessionIndexEntry>(&line) else {
+            continue;
+        };
+        let Some(id) = entry
+            .id
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty() && value.len() <= 256)
+        else {
+            continue;
+        };
+        let Some(title) = entry
+            .thread_name
+            .map(|value| value.trim().to_string())
+            .filter(|value| {
+                !value.is_empty()
+                    && value.chars().count() <= MAX_CODEX_TITLE_CHARS
+                    && !value.chars().any(|character| character.is_control())
+            })
+        else {
+            continue;
+        };
+        titles.insert(id, title);
+    }
+    titles
+}
+
 fn parse_session_meta(line: &[u8]) -> Result<ScannedMeta, SourceReason> {
     let invalid = || {
         SourceReason::new(
@@ -656,7 +719,6 @@ fn parse_session_meta(line: &[u8]) -> Result<ScannedMeta, SourceReason> {
         .and_then(parse_rfc3339_ms);
     Ok(ScannedMeta {
         external_session_id,
-        title: None,
         working_directory,
         started_at,
     })
@@ -1205,6 +1267,7 @@ mod tests {
     #[test]
     fn supports_verified_versions_only() {
         assert!(is_supported_codex_version("0.180.0-alpha.5"));
+        assert!(is_supported_codex_version("0.180.0-alpha.5.1"));
         assert!(is_supported_codex_version("0.163.0-alpha.10.2"));
         assert!(!is_supported_codex_version("0.181.0-alpha.1"));
         assert!(!is_supported_codex_version(""));
@@ -1225,6 +1288,32 @@ mod tests {
     }
 
     #[test]
+    fn codex_titles_only_come_from_explicit_session_index_names() {
+        let dir = tempdir().unwrap();
+        let index = [
+            r#"{"id":"s1","thread_name":"  Explicit session name  ","updated_at":"2026-12-24T10:00:00Z"}"#,
+            r#"{"id":"s2","thread_name":"First name"}"#,
+            r#"{"id":"s2","thread_name":"Latest name"}"#,
+            r#"{"id":"bad-control","thread_name":"bad\nline"}"#,
+            r#"{"id":"","thread_name":"blank id"}"#,
+            r#"{"id":"no-name"}"#,
+            "not json",
+        ]
+        .join("\n");
+        fs::write(dir.path().join("session_index.jsonl"), index).unwrap();
+        let titles = load_codex_session_titles(dir.path());
+        assert_eq!(titles.len(), 2);
+        assert_eq!(
+            titles.get("s1").map(String::as_str),
+            Some("Explicit session name")
+        );
+        assert_eq!(titles.get("s2").map(String::as_str), Some("Latest name"));
+        assert!(!titles.contains_key("bad-control"));
+        assert!(!titles.contains_key("no-name"));
+        assert!(load_codex_session_titles(&tempdir().unwrap().path().join("missing")).is_empty());
+    }
+
+    #[test]
     fn metadata_parser_keeps_only_explicit_fields() {
         let fixture = include_str!("../tests/fixtures/codex/rollout-0.180.0-alpha.5.jsonl");
         let line = fixture.lines().next().unwrap();
@@ -1234,7 +1323,6 @@ mod tests {
             meta.working_directory.as_deref(),
             Some(r"C:\work\fixture-app")
         );
-        assert_eq!(meta.title, None);
         assert!(meta.started_at.is_some());
         assert!(!format!("{meta:?}").contains("BODY-PROBE"));
         assert!(!format!("{meta:?}").contains("TOOL-OUTPUT-PROBE"));

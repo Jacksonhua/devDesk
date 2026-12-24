@@ -430,6 +430,60 @@ describe('AgentsPage', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
+  it('groups sessions into collapsible per-provider workspace blocks', async () => {
+    const codex = makeProvider([
+      makeSession({
+        id: 'c-a1', title: 'Codex Alpha one', sourceGroupKey: 'codex-a', sourceGroupLabel: 'Codex Alpha',
+        lastActivityAt: T - 1000,
+      }),
+      makeSession({
+        id: 'c-a2', title: 'Codex Alpha two', sourceGroupKey: 'codex-a', sourceGroupLabel: 'Codex Alpha',
+        lastActivityAt: T - 2000,
+      }),
+      makeSession({
+        id: 'c-b1', title: 'Codex Beta one', sourceGroupKey: 'codex-b', sourceGroupLabel: 'Codex Beta',
+        lastActivityAt: T - 3000,
+      }),
+      makeSession({
+        id: 'c-unc', title: 'Codex uncategorized', sourceGroupKey: null, sourceGroupLabel: null,
+        lastActivityAt: T - 4000,
+      }),
+    ]);
+    const opencode = makeProvider(
+      [
+        makeSession({
+          id: 'o-a1', providerId: 'opencode', title: 'OpenCode Alpha one',
+          sourceGroupKey: 'oc-a', sourceGroupLabel: 'OpenCode Alpha', lastActivityAt: T - 5000,
+        }),
+      ],
+      {
+        id: 'opencode', providerKey: 'opencode', displayName: 'OpenCode',
+        source: makeSource({ id: 'agent_opencode', providerKey: 'opencode', displayName: 'OpenCode' }),
+      },
+    );
+    render(<AgentsPage api={makeApi({ listAgents: vi.fn().mockResolvedValue([codex, opencode]) })} />);
+    await screen.findByRole('heading', { level: 2, name: 'OpenCode' });
+
+    const alphaToggle = screen.getByRole('button', { name: 'Codex · Codex Alpha 工作区，2 个会话' }) as HTMLButtonElement;
+    expect(alphaToggle.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Codex · Codex Beta 工作区，1 个会话' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Codex · 未归类 工作区，1 个会话' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'OpenCode · OpenCode Alpha 工作区，1 个会话' })).toBeTruthy();
+
+    fireEvent.click(alphaToggle);
+    expect(alphaToggle.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByText('Codex Alpha one')).toBeNull();
+    expect(screen.queryByText('Codex Alpha two')).toBeNull();
+    expect(screen.getByText('Codex Beta one')).toBeTruthy();
+    expect(screen.getByText('OpenCode Alpha one')).toBeTruthy();
+    expect(screen.getByText('Codex uncategorized')).toBeTruthy();
+
+    fireEvent.click(alphaToggle);
+    expect(alphaToggle.getAttribute('aria-expanded')).toBe('true');
+    expect(await screen.findByText('Codex Alpha one')).toBeTruthy();
+    expect(screen.getByText('Codex Alpha two')).toBeTruthy();
+  });
+
   it('filters by association and search, and pages long session lists', async () => {
     const sessions = Array.from({ length: 30 }, (_, index) =>
       makeSession({
@@ -438,20 +492,23 @@ describe('AgentsPage', () => {
         title: `Session ${index}`,
         projectAssociation: index < 3 ? 'CANDIDATE' : 'UNASSOCIATED',
         candidateProjects: index < 3 ? [makeCandidate()] : [],
+        sourceGroupKey: index < 10 ? 'group-a' : index < 20 ? 'group-b' : 'group-c',
+        sourceGroupLabel: index < 10 ? 'Workspace A' : index < 20 ? 'Workspace B' : 'Workspace C',
         lastActivityAt: T - index * 1000,
       }),
     );
     render(<AgentsPage api={makeApi({ listAgents: vi.fn().mockResolvedValue([makeProvider(sessions)]) })} />);
     await screen.findByRole('heading', { level: 2, name: 'Codex' });
 
-    expect(document.querySelectorAll('.agents-row')).toHaveLength(25);
-    expect(screen.getByText('显示 1–25 / 30')).toBeTruthy();
+    // Workspace groups stay whole on a page; two groups fit on page one, the third moves alone.
+    expect(document.querySelectorAll('.agents-row')).toHaveLength(20);
+    expect(screen.getByText('本页 20 个会话 · 共 30 个')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '下一页' }));
-    expect(await screen.findByText('显示 26–30 / 30')).toBeTruthy();
+    expect(await screen.findByText('本页 10 个会话 · 共 30 个')).toBeTruthy();
 
     fireEvent.change(screen.getByLabelText('筛选关联状态'), { target: { value: 'CANDIDATE' } });
     expect(document.querySelectorAll('.agents-row')).toHaveLength(3);
-    expect(screen.getByText('显示 1–3 / 3')).toBeTruthy();
+    expect(screen.getByText('本页 3 个会话 · 共 3 个')).toBeTruthy();
     expect(screen.queryByText('Session 9')).toBeNull();
 
     fireEvent.change(screen.getByLabelText('搜索会话'), { target: { value: 'Session 1' } });
