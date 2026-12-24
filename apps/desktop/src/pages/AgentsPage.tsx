@@ -156,27 +156,6 @@ function paginateWorkspaceGroups(
   return pages;
 }
 
-interface AssociationCounts extends Record<AgentProjectAssociation, number> {
-  total: number;
-}
-
-function countAssociations(entries: SessionEntry[]): AssociationCounts {
-  const counts: AssociationCounts = {
-    AUTO: 0,
-    USER: 0,
-    CANDIDATE: 0,
-    UNASSOCIATED: 0,
-    total: entries.length,
-  };
-  for (const entry of entries) counts[entry.session.projectAssociation] += 1;
-  // Exclusive by construction: every session increments exactly one bucket.
-  const sum = counts.AUTO + counts.USER + counts.CANDIDATE + counts.UNASSOCIATED;
-  if (sum !== counts.total) {
-    throw new Error(`Agent association counts drifted: ${sum} !== ${counts.total}`);
-  }
-  return counts;
-}
-
 function sessionActivityAt(session: AgentSession): number {
   return session.lastActivityAt ?? session.startedAt ?? session.collectedAt;
 }
@@ -260,71 +239,6 @@ function AssociationBadge({ association }: { association: AgentProjectAssociatio
       <i aria-hidden="true" />
       {ASSOCIATION_LABEL[association]}
     </span>
-  );
-}
-
-function StatsBar({
-  counts,
-  providers,
-}: {
-  counts: AssociationCounts;
-  providers: AgentProvider[];
-}) {
-  const connected = providers.filter((provider) => provider.source.enabled);
-  const healthy = connected.filter((provider) => provider.source.health.status === 'AVAILABLE');
-  const latestSuccess = providers
-    .map((provider) => provider.source.lastSuccessAt)
-    .filter((value): value is number => value !== null)
-    .reduce<number | null>((latest, value) => (latest === null || value > latest ? value : latest), null);
-  return (
-    <section className="agents-stats" aria-label="Agent 会话概览">
-      <div className="agents-stat">
-        <span className="agents-stat-label">已连接 PROVIDER</span>
-        <div className="agents-stat-value">
-          {connected.length}
-          <small>{connected.map((provider) => provider.displayName).join(' · ')}</small>
-        </div>
-        <p className="agents-stat-note">
-          {connected.length === 0
-            ? '没有已启用的来源'
-            : healthy.length === connected.length
-              ? `${connected.length} 个来源已启用且健康`
-              : `${healthy.length} / ${connected.length} 个已启用来源健康`}
-        </p>
-      </div>
-      <div className="agents-stat">
-        <span className="agents-stat-label">已采集 SESSION</span>
-        <div className="agents-stat-value">
-          {counts.total}
-          <small>
-            {providers
-              .map((provider) => `${provider.displayName} ${provider.sessions.length}`)
-              .join(' · ')}
-          </small>
-        </div>
-        <p className="agents-stat-note">
-          {latestSuccess !== null
-            ? `最近成功确认 ${localTimestamp(latestSuccess)}`
-            : '尚无成功确认'}
-        </p>
-      </div>
-      <div
-        className={`agents-stat is-pending${counts.CANDIDATE > 0 ? ' has-pending' : ''}`}
-        title="自动关联、用户确认、候选待确认、未关联四类互斥，合计等于已采集 Session 数"
-      >
-        <span className="agents-stat-label">待确认关联</span>
-        <div className="agents-stat-value">
-          {counts.CANDIDATE}
-          <small>
-            {counts.CANDIDATE > 0 ? '需要你确认项目归属' : '没有需要你决定的归属'}
-          </small>
-        </div>
-        <p className="agents-stat-note agents-stat-breakdown">
-          自动关联 {counts.AUTO} · 用户确认 {counts.USER} · 未关联 {counts.UNASSOCIATED}
-        </p>
-        <p className="agents-stat-note">四类互斥 · 合计 {counts.total} = 全部会话</p>
-      </div>
-    </section>
   );
 }
 
@@ -1684,7 +1598,6 @@ export default function AgentsPage({ api = tauriApi }: { api?: DesktopApi }) {
     );
   }, [providers]);
 
-  const counts = useMemo(() => countAssociations(entries), [entries]);
   const pendingEntries = useMemo(
     () => entries.filter((entry) => entry.session.projectAssociation === 'CANDIDATE'),
     [entries],
@@ -1846,8 +1759,6 @@ export default function AgentsPage({ api = tauriApi }: { api?: DesktopApi }) {
 
       {providers !== null && providers.length > 0 && (
         <>
-          <StatsBar counts={counts} providers={providers} />
-
           <PendingPanel
             entries={pendingEntries}
             busySessionId={busySessionId}
@@ -1895,7 +1806,7 @@ export default function AgentsPage({ api = tauriApi }: { api?: DesktopApi }) {
             expandedGroups={expandedGroups}
             onToggleGroup={toggleWorkspaceGroup}
             total={filtered.length}
-            grandTotal={counts.total}
+            grandTotal={entries.length}
             query={query}
             association={association}
             providerFilter={providerFilter}

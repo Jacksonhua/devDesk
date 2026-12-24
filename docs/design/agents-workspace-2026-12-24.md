@@ -75,3 +75,10 @@
 - Codex 还存在单独的显式名称元数据 `session_index.jsonl`（`id` + `thread_name`）。适配器只读这个文件名下的 `id`/`thread_name`：trim、非空、≤512 字符、无控制字符、最后一条同 id 生效；文件缺失/坏行/无匹配忽略。本机 33 条名称中 30 条匹配已同步 Codex 会话，因此这 30 条会显示显式名称，其余仍显示“未提供会话标题”。这是为什么有些 Codex 会话没有标题：来源没有给出显式名称，而桌面应用里的自动标题不应由 DevDesk 读取正文获得。
 - **Codex 健康不再显示不支持**：已将本机安装的 `0.180.0-alpha.5.1` 加入 `SUPPORTED_CODEX_CLI_VERSIONS`（与已验证的 `.5` 同一补丁分支）；逐 rollout 的 `cli_version` 仍必须在该白名单内，Codex 不再因为 CLI 小版本升级导致 Source Health `UNSUPPORTED`。刷新后 Source Health 为 AVAILABLE，按真实 rollout 数据同步；打开入口自 ADR-0024 起已不使用该白名单。
 - **恢复会话块内的工作区折叠分组**：在 “会话” 面板内按 `providerKey + sourceGroupKey` 分组，标题显示 `Provider / 工作区名称 · N 个会话`，点击 chevron 折叠/展开该组（`aria-expanded`、`aria-controls`），未命中工作区的归入“未归类”；组内仍按当前排序、过滤、搜索后的结果展示，行内仍保留 Project/Provider/最近活动/关联/操作列。**所有工作区默认折叠**：首次加载/刷新页面时只显示组头与会话数量，不渲染任何组内会话行；只有用户显式点击的组才展开，展开状态按组 key 保留，筛选或刷新不会重置用户选择。分页按整组划分（超大组独占一页，组不会被拆到两页）；折叠组只占一个分页位，展开组按该组会话数占位，本页计数按该页包含的组会话总数显示。筛选/搜索不会丢失分组，组标题仍可由键盘操作。对应样式 `.agents-workspace-*`、测试 `groups sessions into collapsible per-provider workspace blocks`。
+
+## 10. 2026-12-24 最终界面：移除三张概览汇总卡，Provider 卡片宽屏四列
+
+- 用户确认移除原先的三张汇总面板（已连接 PROVIDER / 已采集 SESSION / 待确认关联）。它们与下方信息重复：Provider 名称、健康状态、会话数与最近同步已在每张 Provider 卡片中；全部会话数在“会话”标题和筛选命中 `命中 / 全量` 中；待确认项目关联在待确认面板标题中；各行保留自己的关联徽标。本节的移除口径覆盖第 6、7 节中关于三张概览卡的布局描述。
+- 保留 `PendingPanel` 的待确认列表/空态与 `查看未关联` 动作、Provider 卡片与全部筛选/排序/分页能力；`AgentsPage` 不再渲染 `StatsBar` / `.agents-stats`，也不再单独展示四类关联的全局汇总数字。`pendingEntries` 仍按 `projectAssociation === CANDIDATE` 筛出；`source.enabled` 与 Source health 仍只影响真实卡片的显示与操作。
+- Provider 卡片网格改为宽屏四列一排（默认 `repeat(4, minmax(0, 1fr))`）；视口 ≤1239px 时两列，≤900px 时单列，≤760px 的移动布局沿用原规则。为让 1265px 宽窗口下的四张卡不换行、不溢出，卡片头部、三列事实与底部操作使用紧凑间距和字号；名称过长时单行省略，时钟文本不换行。窗口较窄时回退两列，不强行压缩可读性。
+- 测试更新：原先的“四桶互斥汇总”用例改为断言旧的概览区域与文案不存在，同时继续断言每行恰好一个互斥的关联徽标、Provider 卡片与会话标题仍在；空 Provider 摘要仍断言“会话0”。真实窗口检查覆盖四张卡同一行、无横向溢出、移除汇总卡后的首屏高度。
