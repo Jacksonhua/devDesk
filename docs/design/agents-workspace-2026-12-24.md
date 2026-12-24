@@ -68,3 +68,10 @@
 - **详情 Drawer「打开方式」**：同时显示两种入口并标记“默认”：`打开 {Provider} 桌面应用` 与 `在终端中继续会话（CLI）`。每个入口有自己的可用性/原因与错误提示；桌面入口说明“打开桌面应用本身，不会定位到这条会话”，CLI 入口说明“将在新终端中精确恢复这条会话”。Claude Code 的桌面入口禁用并显示“Claude Code 未提供桌面应用，请使用 CLI。”；CLI 标记默认且启用。
 - **打开目录**：默认通道为桌面时使用桌面方式（Codex `codex app <dir>`；OpenCode 桌面深链 `opencode://open-project?directory=<percent-encoded>`，由已安装 `OpenCode.exe` 接收，不附加 prompt），默认通道为 CLI 时（Claude Code）在对应目录启动 CLI。
 - **只读/不扩采集不变**：仍只做参数计划与 spawn，不读取正文、不写库、不按元数据版本拦截打开。以上为最终 UI/UX 口径，覆盖第 7 节中与本节不一致的默认通道描述。
+
+## 9. 2026-12-24 追加：Codex 显式标题、Codex 版本健康与工作区折叠恢复
+
+- **OpenCode 标题**来自其数据库 `session_v2.title`（显式列）；Claude 标题来自 `ai-title` 记录；完整不缺。**Codex rollout 的 `session_meta` 没有标题字段**，Codex Desktop 显示的多数标题来自对话内容（实测 `state_5.sqlite.threads.title` 有 55/70 等于 `first_user_message`，长度最长 2613 字符）。按 metadata-only/不读正文约束，不读取 `title`、`preview`、`first_user_message`、任何 message 内容，也不从它们生成标题。
+- Codex 还存在单独的显式名称元数据 `session_index.jsonl`（`id` + `thread_name`）。适配器只读这个文件名下的 `id`/`thread_name`：trim、非空、≤512 字符、无控制字符、最后一条同 id 生效；文件缺失/坏行/无匹配忽略。本机 33 条名称中 30 条匹配已同步 Codex 会话，因此这 30 条会显示显式名称，其余仍显示“未提供会话标题”。这是为什么有些 Codex 会话没有标题：来源没有给出显式名称，而桌面应用里的自动标题不应由 DevDesk 读取正文获得。
+- **Codex 健康不再显示不支持**：已将本机安装的 `0.180.0-alpha.5.1` 加入 `SUPPORTED_CODEX_CLI_VERSIONS`（与已验证的 `.5` 同一补丁分支）；逐 rollout 的 `cli_version` 仍必须在该白名单内，Codex 不再因为 CLI 小版本升级导致 Source Health `UNSUPPORTED`。刷新后 Source Health 为 AVAILABLE，按真实 rollout 数据同步；打开入口自 ADR-0024 起已不使用该白名单。
+- **恢复会话块内的工作区折叠分组**：在 “会话” 面板内按 `providerKey + sourceGroupKey` 分组，标题显示 `Provider / 工作区名称 · N 个会话`，点击 chevron 折叠/展开该组（`aria-expanded`、`aria-controls`），未命中工作区的归入“未归类”；组内仍按当前排序、过滤、搜索后的结果展示，行内仍保留 Project/Provider/最近活动/关联/操作列。分页按整组划分（超大组独占一页，组不会被拆到两页），折叠会收起该组会话行并更新本页会话计数；筛选/搜索不会丢失分组，组标题仍可由键盘操作。对应样式 `.agents-workspace-*`、测试 `groups sessions into collapsible per-provider workspace blocks`。

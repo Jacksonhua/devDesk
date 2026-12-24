@@ -87,6 +87,74 @@ interface SessionEntry {
   providerName: string;
 }
 
+interface WorkspaceGroup {
+  key: string;
+  providerKey: string;
+  providerName: string;
+  label: string;
+  entries: SessionEntry[];
+}
+
+function buildWorkspaceGroups(
+  entries: SessionEntry[],
+  providerOrder: { key: string }[],
+): WorkspaceGroup[] {
+  const order = new Map(providerOrder.map((provider, index) => [provider.key, index]));
+  const groups = new Map<string, WorkspaceGroup>();
+  for (const entry of entries) {
+    const key = `${entry.providerKey}:${entry.session.sourceGroupKey ?? '__unclassified__'}`;
+    const existing = groups.get(key);
+    if (existing) {
+      existing.entries.push(entry);
+    } else {
+      groups.set(key, {
+        key,
+        providerKey: entry.providerKey,
+        providerName: entry.providerName,
+        label: entry.session.sourceGroupLabel?.trim() || '未归类',
+        entries: [entry],
+      });
+    }
+  }
+  return Array.from(groups.values()).sort((left, right) => {
+    const byProvider =
+      (order.get(left.providerKey) ?? Number.MAX_SAFE_INTEGER) -
+      (order.get(right.providerKey) ?? Number.MAX_SAFE_INTEGER);
+    if (byProvider !== 0) return byProvider;
+    const leftUnclassified = left.label === '未归类' ? 1 : 0;
+    const rightUnclassified = right.label === '未归类' ? 1 : 0;
+    return leftUnclassified - rightUnclassified || left.label.localeCompare(right.label);
+  });
+}
+
+/** Keep each workspace group whole on one page; a single oversized group gets its own page. */
+function paginateWorkspaceGroups(
+  groups: WorkspaceGroup[],
+  collapsed: Set<string>,
+  pageSize: number,
+): WorkspaceGroup[][] {
+  const pages: WorkspaceGroup[][] = [];
+  let current: WorkspaceGroup[] = [];
+  let weight = 0;
+  for (const group of groups) {
+    const size = collapsed.has(group.key) ? 1 : Math.max(1, group.entries.length);
+    if (current.length > 0 && weight + size > pageSize) {
+      pages.push(current);
+      current = [];
+      weight = 0;
+    }
+    current.push(group);
+    weight += size;
+    if (weight >= pageSize) {
+      pages.push(current);
+      current = [];
+      weight = 0;
+    }
+  }
+  if (current.length > 0) pages.push(current);
+  return pages;
+}
+
 interface AssociationCounts extends Record<AgentProjectAssociation, number> {
   total: number;
 }
@@ -631,7 +699,9 @@ function ProviderCard({
 }
 
 interface SessionTableProps {
-  entries: SessionEntry[];
+  groups: WorkspaceGroup[];
+  collapsedGroups: Set<string>;
+  onToggleGroup: (key: string) => void;
   total: number;
   grandTotal: number;
   query: string;
@@ -662,7 +732,9 @@ interface SessionTableProps {
 
 function SessionTable(props: SessionTableProps) {
   const {
-    entries,
+    groups,
+    collapsedGroups,
+    onToggleGroup,
     total,
     grandTotal,
     query,
@@ -816,7 +888,7 @@ function SessionTable(props: SessionTableProps) {
         )}
       </div>
 
-      {entries.length === 0 ? (
+      {groups.length === 0 ? (
         <p className="agents-sessions-empty">
           {grandTotal === 0
             ? '没有会话可显示。启用来源并刷新后会同步会话元数据。'
@@ -832,8 +904,45 @@ function SessionTable(props: SessionTableProps) {
             <span>关联</span>
             <span className="agents-cell-actions">操作</span>
           </div>
-          <div className="agents-table-body" role="list">
-            {entries.map((entry) => {
+          <div className="agents-table-body">
+            {groups.map((group, groupIndex) => {
+              const collapsed = collapsedGroups.has(group.key);
+              const listId = `agents-workspace-list-${groupIndex}`;
+              return (
+                <section
+                  key={group.key}
+                  className={`agents-workspace-group${collapsed ? ' is-collapsed' : ''}`}
+                >
+                  <button
+                    type="button"
+                    className="agents-workspace-toggle"
+                    aria-expanded={!collapsed}
+                    aria-controls={listId}
+                    aria-label={`${group.providerName} · ${group.label} 工作区，${group.entries.length} 个会话`}
+                    onClick={() => onToggleGroup(group.key)}
+                  >
+                    <ChevronDown
+                      size={13}
+                      strokeWidth={1.8}
+                      aria-hidden="true"
+                      className={`agents-workspace-chevron${collapsed ? ' is-collapsed' : ''}`}
+                    />
+                    <Folder size={13} strokeWidth={1.8} aria-hidden="true" />
+                    <span className="agents-workspace-provider">{group.providerName}</span>
+                    <span className="agents-workspace-separator" aria-hidden="true">
+                      /
+                    </span>
+                    <span className="agents-workspace-label">{group.label}</span>
+                    <span className="agents-workspace-count">{group.entries.length} 个会话</span>
+                  </button>
+                  {!collapsed && (
+                    <div
+                      className="agents-workspace-rows"
+                      id={listId}
+                      role="list"
+                      aria-label={`${group.providerName} · ${group.label} 会话`}
+                    >
+                      {group.entries.map((entry) => {
               const { session, providerKey, providerName } = entry;
               const defaultAvailability = defaultOpenAvailabilityFor(
                 entry,
@@ -1020,6 +1129,11 @@ function SessionTable(props: SessionTableProps) {
                     </p>
                   )}
                 </div>
+              );
+            })}
+                    </div>
+                  )}
+                </section>
               );
             })}
           </div>
@@ -1359,6 +1473,7 @@ export default function AgentsPage({ api = tauriApi }: { api?: DesktopApi }) {
   const [providerFilter, setProviderFilter] = useState('ALL');
   const [projectFilter, setProjectFilter] = useState('ALL');
   const [sort, setSort] = useState<SessionSort>('activity_desc');
+  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => new Set());
   const [page, setPage] = useState(1);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [refreshingAll, setRefreshingAll] = useState(false);
@@ -1612,9 +1727,29 @@ export default function AgentsPage({ api = tauriApi }: { api?: DesktopApi }) {
       });
   }, [entries, query, association, providerFilter, projectFilter, sort]);
 
-  const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const providerOptions = useMemo(
+    () =>
+      (providers ?? []).map((provider) => ({
+        key: provider.providerKey,
+        name: provider.displayName,
+      })),
+    [providers],
+  );
+  const workspaceGroups = useMemo(
+    () => buildWorkspaceGroups(filtered, providerOptions),
+    [filtered, providerOptions],
+  );
+  const workspacePages = useMemo(
+    () => paginateWorkspaceGroups(workspaceGroups, collapsedGroups, PAGE_SIZE),
+    [workspaceGroups, collapsedGroups],
+  );
+  const pageCount = Math.max(1, workspacePages.length);
   const currentPage = Math.min(page, pageCount);
-  const visible = filtered.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+  const visibleGroups = workspacePages[currentPage - 1] ?? [];
+  const visibleSessionCount = visibleGroups.reduce(
+    (count, group) => count + (collapsedGroups.has(group.key) ? 0 : group.entries.length),
+    0,
+  );
 
   useEffect(() => {
     setPage(1);
@@ -1622,11 +1757,16 @@ export default function AgentsPage({ api = tauriApi }: { api?: DesktopApi }) {
 
   const selectedEntry = entries.find((entry) => entry.session.id === selectedId) ?? null;
   const activeProjects = projects.filter((project) => project.status === 'active');
-  const providerOptions = (providers ?? []).map((provider) => ({
-    key: provider.providerKey,
-    name: provider.displayName,
-  }));
   const sourceBusy = busySourceId !== null || refreshingAll;
+
+  function toggleWorkspaceGroup(key: string) {
+    setCollapsedGroups((current) => {
+      const next = new Set(current);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }
 
   function focusAssociation(value: AgentProjectAssociation) {
     setAssociation(value);
@@ -1752,7 +1892,9 @@ export default function AgentsPage({ api = tauriApi }: { api?: DesktopApi }) {
           </section>
 
           <SessionTable
-            entries={visible}
+            groups={visibleGroups}
+            collapsedGroups={collapsedGroups}
+            onToggleGroup={toggleWorkspaceGroup}
             total={filtered.length}
             grandTotal={counts.total}
             query={query}
@@ -1798,8 +1940,7 @@ export default function AgentsPage({ api = tauriApi }: { api?: DesktopApi }) {
 
           <div className="agents-pager">
             <span>
-              显示 {(currentPage - 1) * PAGE_SIZE + (visible.length > 0 ? 1 : 0)}–
-              {(currentPage - 1) * PAGE_SIZE + visible.length} / {filtered.length}
+              本页 {visibleSessionCount} 个会话 · 共 {filtered.length} 个
             </span>
             <span className="agents-pager-spacer" />
             <Button
