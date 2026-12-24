@@ -170,6 +170,17 @@ function rowFor(title: string): HTMLElement {
   return row;
 }
 
+/** Workspace groups start folded; most tests explicitly open every group to reach their rows. */
+function expandAllWorkspaces() {
+  for (const toggle of Array.from(
+    document.querySelectorAll<HTMLButtonElement>(
+      '.agents-workspace-toggle[aria-expanded="false"]',
+    ),
+  )) {
+    fireEvent.click(toggle);
+  }
+}
+
 function associationBadge(row: HTMLElement): string {
   return row.querySelector('.agents-association-badge')?.textContent?.trim() ?? '';
 }
@@ -197,6 +208,7 @@ describe('AgentsPage', () => {
     render(<AgentsPage api={api} />);
 
     await screen.findByRole('heading', { level: 2, name: 'Codex' });
+    expandAllWorkspaces();
     expect(statValue('已连接 PROVIDER')).toBe('1');
     expect(statValue('已采集 SESSION')).toBe('4');
     expect(statValue('待确认关联')).toBe('1');
@@ -232,6 +244,7 @@ describe('AgentsPage', () => {
     ];
     render(<AgentsPage api={makeApi({ listAgents: vi.fn().mockResolvedValue([makeProvider(sessions)]) })} />);
     await screen.findByRole('heading', { level: 2, name: 'Codex' });
+    expandAllWorkspaces();
 
     const unknownRow = rowFor('Unknown status');
     expect(within(unknownRow).queryByText('UNKNOWN')).toBeNull();
@@ -274,6 +287,7 @@ describe('AgentsPage', () => {
     });
     render(<AgentsPage api={api} />);
     await screen.findByRole('heading', { level: 2, name: 'Codex' });
+    expandAllWorkspaces();
 
     const pending = screen.getByRole('region', { name: /待确认项目关联/ });
     expect(within(pending).getByText('弱证据 · 同一 Git 仓库')).toBeTruthy();
@@ -327,6 +341,7 @@ describe('AgentsPage', () => {
     });
     render(<AgentsPage api={api} />);
     await screen.findByRole('heading', { level: 2, name: 'Claude Code' });
+    expandAllWorkspaces();
 
     for (const [providerName, key] of [
       ['Codex', 'codex'],
@@ -409,6 +424,7 @@ describe('AgentsPage', () => {
     });
     render(<AgentsPage api={api} />);
     await screen.findByRole('heading', { level: 2, name: 'Codex' });
+    expandAllWorkspaces();
 
     const row = rowFor('Linked session');
     const projectLink = within(row).getByRole('link', { name: '查看 Project 详情：Alpha' });
@@ -465,23 +481,45 @@ describe('AgentsPage', () => {
     await screen.findByRole('heading', { level: 2, name: 'OpenCode' });
 
     const alphaToggle = screen.getByRole('button', { name: 'Codex · Codex Alpha 工作区，2 个会话' }) as HTMLButtonElement;
-    expect(alphaToggle.getAttribute('aria-expanded')).toBe('true');
-    expect(screen.getByRole('button', { name: 'Codex · Codex Beta 工作区，1 个会话' })).toBeTruthy();
+    const betaToggle = screen.getByRole('button', { name: 'Codex · Codex Beta 工作区，1 个会话' }) as HTMLButtonElement;
+    const opencodeToggle = screen.getByRole('button', { name: 'OpenCode · OpenCode Alpha 工作区，1 个会话' }) as HTMLButtonElement;
     expect(screen.getByRole('button', { name: 'Codex · 未归类 工作区，1 个会话' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'OpenCode · OpenCode Alpha 工作区，1 个会话' })).toBeTruthy();
+
+    // All workspace blocks start folded: group headers stay visible but no session row is.
+    expect(document.querySelectorAll('.agents-row')).toHaveLength(0);
+    expect(alphaToggle.getAttribute('aria-expanded')).toBe('false');
+    expect(betaToggle.getAttribute('aria-expanded')).toBe('false');
+    expect(opencodeToggle.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByText('Codex Alpha one')).toBeNull();
+    expect(screen.queryByText('Codex Alpha two')).toBeNull();
+
+    // Opening one group reveals only its own rows; other folded groups stay folded.
+    fireEvent.click(alphaToggle);
+    expect(alphaToggle.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByText('Codex Alpha one')).toBeTruthy();
+    expect(screen.getByText('Codex Alpha two')).toBeTruthy();
+    expect(screen.queryByText('Codex Beta one')).toBeNull();
+    expect(screen.queryByText('OpenCode Alpha one')).toBeNull();
+    expect(screen.queryByText('Codex uncategorized')).toBeNull();
+
+    fireEvent.click(betaToggle);
+    expect(betaToggle.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByText('Codex Beta one')).toBeTruthy();
+    expect(opencodeToggle.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByText('OpenCode Alpha one')).toBeNull();
 
     fireEvent.click(alphaToggle);
     expect(alphaToggle.getAttribute('aria-expanded')).toBe('false');
     expect(screen.queryByText('Codex Alpha one')).toBeNull();
-    expect(screen.queryByText('Codex Alpha two')).toBeNull();
     expect(screen.getByText('Codex Beta one')).toBeTruthy();
-    expect(screen.getByText('OpenCode Alpha one')).toBeTruthy();
-    expect(screen.getByText('Codex uncategorized')).toBeTruthy();
 
     fireEvent.click(alphaToggle);
     expect(alphaToggle.getAttribute('aria-expanded')).toBe('true');
-    expect(await screen.findByText('Codex Alpha one')).toBeTruthy();
-    expect(screen.getByText('Codex Alpha two')).toBeTruthy();
+    expect(screen.getByText('Codex Alpha one')).toBeTruthy();
+
+    fireEvent.click(opencodeToggle);
+    expect(opencodeToggle.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByText('OpenCode Alpha one')).toBeTruthy();
   });
 
   it('filters by association and search, and pages long session lists', async () => {
@@ -499,6 +537,12 @@ describe('AgentsPage', () => {
     );
     render(<AgentsPage api={makeApi({ listAgents: vi.fn().mockResolvedValue([makeProvider(sessions)]) })} />);
     await screen.findByRole('heading', { level: 2, name: 'Codex' });
+
+    // Folded by default: all three group headers are visible without expanding any session.
+    expect(document.querySelectorAll('.agents-row')).toHaveLength(0);
+    expect(document.querySelectorAll('.agents-workspace-toggle')).toHaveLength(3);
+    expect(screen.getByText('本页 30 个会话 · 共 30 个')).toBeTruthy();
+    expandAllWorkspaces();
 
     // Workspace groups stay whole on a page; two groups fit on page one, the third moves alone.
     expect(document.querySelectorAll('.agents-row')).toHaveLength(20);
@@ -522,6 +566,7 @@ describe('AgentsPage', () => {
     const api = makeApi({ refreshSource });
     render(<AgentsPage api={api} />);
     await screen.findByRole('heading', { level: 2, name: 'Codex' });
+    expandAllWorkspaces();
     expect(api.getAgentOpenReadiness).toHaveBeenCalledOnce();
 
     fireEvent.click(screen.getByRole('button', { name: '刷新' }));
@@ -540,6 +585,8 @@ describe('AgentsPage', () => {
     render(<AgentsPage api={makeApi({ listAgents })} />);
     expect(await screen.findByText('读取失败，请重试。')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '重试' }));
+    await screen.findByRole('heading', { level: 2, name: 'Codex' });
+    expandAllWorkspaces();
     expect(await screen.findByText('Fix the failing build')).toBeTruthy();
   });
 
@@ -611,6 +658,7 @@ describe('AgentsPage', () => {
       />,
     );
     await screen.findByRole('heading', { level: 2, name: 'OpenCode' });
+    expandAllWorkspaces();
     expect(document.querySelectorAll('.agents-row')).toHaveLength(5);
     const providerFilter = screen.getByLabelText('筛选 Provider') as HTMLSelectElement;
     const projectFilter = screen.getByLabelText('筛选 Project') as HTMLSelectElement;
@@ -658,6 +706,7 @@ describe('AgentsPage', () => {
     ];
     render(<AgentsPage api={makeApi({ listAgents: vi.fn().mockResolvedValue([makeProvider(sessions)]) })} />);
     await screen.findByRole('heading', { level: 2, name: 'Codex' });
+    expandAllWorkspaces();
     const order = () =>
       Array.from(document.querySelectorAll('.agents-row .agents-session-open')).map((el) => el.textContent);
     expect(order()).toEqual(['Session A', 'Session C', 'Session B']);
@@ -706,6 +755,7 @@ describe('AgentsPage', () => {
       />,
     );
     await screen.findByRole('heading', { level: 2, name: 'OpenCode' });
+    expandAllWorkspaces();
     fireEvent.click(screen.getByRole('button', { name: '刷新来源' }));
     await waitFor(() => expect(refreshSource).toHaveBeenCalledTimes(2));
     expect(refreshSource).toHaveBeenNthCalledWith(1, 'agent_codex');
@@ -751,6 +801,7 @@ describe('AgentsPage', () => {
     });
     render(<AgentsPage api={makeApi({ openAgentApp })} />);
     await screen.findByRole('heading', { level: 2, name: 'Codex' });
+    expandAllWorkspaces();
     const appButton = await screen.findByRole('button', { name: '打开 Codex 应用' });
     await waitFor(() => expect((appButton as HTMLButtonElement).disabled).toBe(false));
     expect(openAgentApp).not.toHaveBeenCalled();
@@ -772,6 +823,7 @@ describe('AgentsPage', () => {
     ];
     render(<AgentsPage api={makeApi({ listAgents: vi.fn().mockResolvedValue([makeProvider(sessions)]) })} />);
     await screen.findByRole('heading', { level: 2, name: 'Codex' });
+    expandAllWorkspaces();
     for (const title of ['Auto project', 'User project']) {
       const link = within(rowFor(title)).getByRole('link', { name: '查看 Project 详情：Alpha' });
       expect(link.getAttribute('href')).toBe('/projects/p1');

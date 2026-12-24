@@ -127,17 +127,18 @@ function buildWorkspaceGroups(
   });
 }
 
-/** Keep each workspace group whole on one page; a single oversized group gets its own page. */
+/** Keep each workspace group whole on one page; a single oversized group gets its own page.
+ * Collapsed groups only take one pagination slot, expanded groups their visible session count. */
 function paginateWorkspaceGroups(
   groups: WorkspaceGroup[],
-  collapsed: Set<string>,
+  expanded: Set<string>,
   pageSize: number,
 ): WorkspaceGroup[][] {
   const pages: WorkspaceGroup[][] = [];
   let current: WorkspaceGroup[] = [];
   let weight = 0;
   for (const group of groups) {
-    const size = collapsed.has(group.key) ? 1 : Math.max(1, group.entries.length);
+    const size = expanded.has(group.key) ? Math.max(1, group.entries.length) : 1;
     if (current.length > 0 && weight + size > pageSize) {
       pages.push(current);
       current = [];
@@ -700,7 +701,7 @@ function ProviderCard({
 
 interface SessionTableProps {
   groups: WorkspaceGroup[];
-  collapsedGroups: Set<string>;
+  expandedGroups: Set<string>;
   onToggleGroup: (key: string) => void;
   total: number;
   grandTotal: number;
@@ -733,7 +734,7 @@ interface SessionTableProps {
 function SessionTable(props: SessionTableProps) {
   const {
     groups,
-    collapsedGroups,
+    expandedGroups,
     onToggleGroup,
     total,
     grandTotal,
@@ -906,7 +907,7 @@ function SessionTable(props: SessionTableProps) {
           </div>
           <div className="agents-table-body">
             {groups.map((group, groupIndex) => {
-              const collapsed = collapsedGroups.has(group.key);
+              const collapsed = !expandedGroups.has(group.key);
               const listId = `agents-workspace-list-${groupIndex}`;
               return (
                 <section
@@ -1473,7 +1474,8 @@ export default function AgentsPage({ api = tauriApi }: { api?: DesktopApi }) {
   const [providerFilter, setProviderFilter] = useState('ALL');
   const [projectFilter, setProjectFilter] = useState('ALL');
   const [sort, setSort] = useState<SessionSort>('activity_desc');
-  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => new Set());
+  // Workspace groups start folded; only groups explicitly opened by the user are kept here.
+  const [expandedGroups, setExpandedGroups] = useState<Set<string>>(() => new Set());
   const [page, setPage] = useState(1);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [refreshingAll, setRefreshingAll] = useState(false);
@@ -1740,16 +1742,13 @@ export default function AgentsPage({ api = tauriApi }: { api?: DesktopApi }) {
     [filtered, providerOptions],
   );
   const workspacePages = useMemo(
-    () => paginateWorkspaceGroups(workspaceGroups, collapsedGroups, PAGE_SIZE),
-    [workspaceGroups, collapsedGroups],
+    () => paginateWorkspaceGroups(workspaceGroups, expandedGroups, PAGE_SIZE),
+    [workspaceGroups, expandedGroups],
   );
   const pageCount = Math.max(1, workspacePages.length);
   const currentPage = Math.min(page, pageCount);
   const visibleGroups = workspacePages[currentPage - 1] ?? [];
-  const visibleSessionCount = visibleGroups.reduce(
-    (count, group) => count + (collapsedGroups.has(group.key) ? 0 : group.entries.length),
-    0,
-  );
+  const visibleSessionCount = visibleGroups.reduce((count, group) => count + group.entries.length, 0);
 
   useEffect(() => {
     setPage(1);
@@ -1760,7 +1759,7 @@ export default function AgentsPage({ api = tauriApi }: { api?: DesktopApi }) {
   const sourceBusy = busySourceId !== null || refreshingAll;
 
   function toggleWorkspaceGroup(key: string) {
-    setCollapsedGroups((current) => {
+    setExpandedGroups((current) => {
       const next = new Set(current);
       if (next.has(key)) next.delete(key);
       else next.add(key);
@@ -1893,7 +1892,7 @@ export default function AgentsPage({ api = tauriApi }: { api?: DesktopApi }) {
 
           <SessionTable
             groups={visibleGroups}
-            collapsedGroups={collapsedGroups}
+            expandedGroups={expandedGroups}
             onToggleGroup={toggleWorkspaceGroup}
             total={filtered.length}
             grandTotal={counts.total}
