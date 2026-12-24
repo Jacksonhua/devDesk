@@ -365,13 +365,12 @@ describe('buildRecentProjects - eligibility, evidence and ranking', () => {
       'activity',
       'obs-a',
       'obs-b',
-      'a',
     ]);
     expect(reversed.items.map((item) => item.project.id)).toEqual(
       forward.items.map((item) => item.project.id),
     );
     expect(forward.eligibleCount).toBe(6);
-    expect(forward.moreCount).toBe(1);
+    expect(forward.moreCount).toBe(2);
   });
 
   it('caps the list at RECENT_PROJECT_LIMIT and reports moreCount', () => {
@@ -388,7 +387,7 @@ describe('buildRecentProjects - eligibility, evidence and ranking', () => {
     );
     const view = buildRecentProjects(projects, []);
     expect(view.items).toHaveLength(RECENT_PROJECT_LIMIT);
-    expect(view.items.map((item) => item.project.id)).toEqual(['p-0', 'p-1', 'p-2', 'p-3', 'p-4']);
+    expect(view.items.map((item) => item.project.id)).toEqual(['p-0', 'p-1', 'p-2', 'p-3']);
     expect(view.moreCount).toBe(2);
     expect(view.eligibleCount).toBe(RECENT_PROJECT_LIMIT + 2);
   });

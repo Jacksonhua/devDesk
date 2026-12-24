@@ -330,7 +330,7 @@ function TaskCard({
       onDragEnd={onDragEnd}
     >
       <div className="task-card-top">
-        <h3 id={titleId} className="task-card-title">{task.title}</h3>
+        <h3 id={titleId} className="task-card-title" title={task.title}>{task.title}</h3>
         <button
           className="task-more-button"
           type="button"

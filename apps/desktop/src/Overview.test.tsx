@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type {
   ActivityEvent,
+  AgentProvider,
+  AgentSession,
   DesktopApi,
   GitHubConnection,
   GitSnapshot,
@@ -24,7 +26,12 @@ const MINUTE = 60_000;
 
 type OverviewReads = Pick<
   DesktopApi,
-  'listProjects' | 'listTasks' | 'listActivityEvents' | 'getGitHubConnection' | 'listSources'
+  | 'listProjects'
+  | 'listTasks'
+  | 'listActivityEvents'
+  | 'getGitHubConnection'
+  | 'listSources'
+  | 'listAgents'
 >;
 
 const disconnected: GitHubConnection = {
@@ -50,6 +57,7 @@ function makeApi(overrides: Partial<OverviewReads> = {}): DesktopApi {
     listActivityEvents: vi.fn().mockResolvedValue([]),
     getGitHubConnection: vi.fn().mockResolvedValue(disconnected),
     listSources: vi.fn().mockResolvedValue([]),
+    listAgents: vi.fn().mockResolvedValue([]),
     ...overrides,
   } as unknown as DesktopApi;
 }
@@ -391,6 +399,96 @@ function populatedSources(): Source[] {
   ];
 }
 
+function makeAgentSession(overrides: Partial<AgentSession> = {}): AgentSession {
+  return {
+    id: 'agent-session-1',
+    providerId: 'codex',
+    externalSessionId: 'codex-session-1',
+    projectId: null,
+    project: null,
+    projectAssociation: 'UNASSOCIATED',
+    candidateProjects: [],
+    sourceGroupKey: null,
+    sourceGroupLabel: null,
+    title: 'Agent session',
+    workingDirectory: 'C:\\work\\alpha',
+    sourceReference: null,
+    status: 'UNKNOWN',
+    statusNative: null,
+    statusObservedAt: null,
+    startedAt: NOW_MS - 3 * HOUR,
+    endedAt: null,
+    lastActivityAt: NOW_MS - 20 * MINUTE,
+    collectedAt: NOW_MS - MINUTE,
+    createdAt: NOW_MS - 3 * HOUR,
+    updatedAt: NOW_MS - MINUTE,
+    ...overrides,
+  };
+}
+
+function populatedAgents(): AgentProvider[] {
+  const agentSource = (id: string, providerKey: string, displayName: string) =>
+    makeSource({
+      id,
+      sourceType: 'AGENT',
+      providerKey,
+      displayName,
+      ttlMs: 300_000,
+    });
+  return [
+    {
+      id: 'codex',
+      providerKey: 'codex',
+      displayName: 'Codex',
+      adapterKey: 'codex',
+      source: agentSource('agent_codex', 'codex', 'Codex'),
+      sessions: [
+        makeAgentSession({
+          id: 'agent-new',
+          externalSessionId: 'codex-new',
+          title: 'Recent Codex work',
+          lastActivityAt: NOW_MS - 10 * MINUTE,
+        }),
+        makeAgentSession({
+          id: 'agent-old',
+          externalSessionId: 'codex-old',
+          title: 'Older Codex work',
+          lastActivityAt: NOW_MS - 3 * HOUR,
+        }),
+        makeAgentSession({
+          id: 'agent-untitled',
+          externalSessionId: 'codex-untitled',
+          title: null,
+          lastActivityAt: NOW_MS - 2 * HOUR,
+        }),
+      ],
+    },
+    {
+      id: 'claude_code',
+      providerKey: 'claude_code',
+      displayName: 'Claude Code',
+      adapterKey: 'claude_code',
+      source: agentSource('agent_claude_code', 'claude_code', 'Claude Code'),
+      sessions: [
+        makeAgentSession({
+          id: 'agent-claude-new',
+          providerId: 'claude_code',
+          externalSessionId: 'claude-new',
+          title: 'Recent Claude work',
+          lastActivityAt: NOW_MS - 30 * MINUTE,
+        }),
+        makeAgentSession({
+          id: 'agent-claude-old',
+          providerId: 'claude_code',
+          externalSessionId: 'claude-old',
+          title: 'Older Claude work',
+          lastActivityAt: NOW_MS - 4 * HOUR,
+        }),
+      ],
+    },
+  ];
+}
+
 function makePopulatedApi(overrides: Partial<OverviewReads> = {}): DesktopApi {
   return makeApi({
     listProjects: vi.fn().mockResolvedValue(populatedProjects()),
@@ -398,6 +496,7 @@ function makePopulatedApi(overrides: Partial<OverviewReads> = {}): DesktopApi {
     listActivityEvents: vi.fn().mockResolvedValue(populatedEvents()),
     getGitHubConnection: vi.fn().mockResolvedValue(connected),
     listSources: vi.fn().mockResolvedValue(populatedSources()),
+    listAgents: vi.fn().mockResolvedValue(populatedAgents()),
     ...overrides,
   });
 }
@@ -418,7 +517,7 @@ afterEach(() => {
 });
 
 describe('Overview page — Graphite Ledger workbench', () => {
-  it('loads five typed reads once and renders calm, real project, task, activity, Agent and source states', async () => {
+  it('loads six typed reads once and renders calm, real project, task, activity, Agent and source states', async () => {
     const api = makePopulatedApi();
     const { container } = renderOverview(api);
 
@@ -450,6 +549,7 @@ describe('Overview page — Graphite Ledger workbench', () => {
     expect(api.listActivityEvents).toHaveBeenCalledOnce();
     expect(api.getGitHubConnection).toHaveBeenCalledOnce();
     expect(api.listSources).toHaveBeenCalledOnce();
+    expect(api.listAgents).toHaveBeenCalledOnce();
 
     // Complete, issue-free data collapses attention to one quiet line.
     const attention = screen.getByRole('region', { name: '需要关注' });
@@ -602,9 +702,23 @@ describe('Overview page — Graphite Ledger workbench', () => {
     expect(unknownItems[0].querySelector(`time[datetime="${isoDateTime(UNKNOWN_COLLECTED)}"]`)).toBeTruthy();
     expect(within(todayWork as HTMLElement).queryByText(/Issue detected without time/)).toBeNull();
 
-    // AI Coding stays a small auxiliary line until a real Session API exists.
+    // AI Coding lists the newest real sessions from enabled Providers.
     const aiRegion = screen.getByRole('region', { name: 'AI Coding' });
-    expect(within(aiRegion).getByText('尚未接入 Agent 数据')).toBeTruthy();
+    expect(within(aiRegion).getByText('2 个已启用 Provider · 5 个会话')).toBeTruthy();
+    const aiList = within(aiRegion).getByRole('list', { name: '最近 Agent 会话' });
+    const aiItems = within(aiList).getAllByRole('listitem');
+    expect(aiItems).toHaveLength(3);
+    expect(aiItems.map((item) => item.querySelector('.ov-ai-item-title')?.textContent)).toEqual([
+      'Recent Codex work',
+      'Recent Claude work',
+      '未提供会话标题',
+    ]);
+    expect(flat(aiItems[0])).toContain('Codex');
+    expect(flat(aiItems[1])).toContain('Claude Code');
+    expect(flat(aiItems[2])).toContain('Codex');
+    expect(within(aiRegion).getByText('仅显示最近 3 个，共 5 个会话。')).toBeTruthy();
+    expect(aiRegion.textContent).not.toContain('Older Codex work');
+    expect(aiRegion.textContent).not.toContain('Older Claude work');
     expect(aiRegion.querySelector('.ui-state-panel')).toBeNull();
     expect(within(aiRegion).getByRole('link', { name: '查看 Agents' }).getAttribute('href')).toBe(
       '/agents',

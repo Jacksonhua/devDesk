@@ -16,6 +16,7 @@ import {
 } from '../api';
 import { Button, StatePanel } from '../ui';
 import { ThemeToggleButton } from '../ThemeToggleButton';
+import { useAfterAutoRefresh } from '../autoRefresh';
 import { ActivityDetailDrawer } from '../activity/ActivityDetailDrawer';
 import { ActivityTimeline } from '../activity/ActivityTimeline';
 import {
@@ -64,10 +65,12 @@ export default function ActivityPage({ api = tauriApi }: { api?: DesktopApi }) {
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
   const requestRef = useRef(0);
 
-  async function loadActivity() {
+  async function loadActivity(silent = false) {
     const requestId = ++requestRef.current;
-    setLoading(true);
-    setLoadError(null);
+    if (!silent) {
+      setLoading(true);
+      setLoadError(null);
+    }
     try {
       // Events and the Projects used for attribution are read together. If either read fails
       // the page shows an honest error instead of events with silently missing context.
@@ -79,11 +82,14 @@ export default function ActivityPage({ api = tauriApi }: { api?: DesktopApi }) {
       setEvents(nextEvents);
       setProjects(nextProjects);
       setLastLoadedAt(Date.now());
+      setLoadError(null);
     } catch (error) {
       if (requestId !== requestRef.current) return;
-      setEvents(null);
-      setProjects(null);
-      setLoadError(errorMessage(error));
+      if (!silent) {
+        setEvents(null);
+        setProjects(null);
+        setLoadError(errorMessage(error));
+      }
     } finally {
       if (requestId === requestRef.current) setLoading(false);
     }
@@ -98,6 +104,10 @@ export default function ActivityPage({ api = tauriApi }: { api?: DesktopApi }) {
       requestRef.current += 1;
     };
   }, [api]);
+
+  useAfterAutoRefresh(() => {
+    void loadActivity(true);
+  });
 
   // Close the drawer if a refresh removes the selected event; never show stale details for an
   // event that is no longer part of the real read result.

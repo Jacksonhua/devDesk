@@ -86,9 +86,14 @@ function makeApi(overrides: Partial<DesktopApi> = {}): DesktopApi {
 }
 
 describe('DevDesk foundation health page', () => {
+  function renderSettings(api: DesktopApi) {
+    window.location.hash = '#/settings';
+    return render(<App api={api} />);
+  }
+
   it('shows loading first and then renders real database facts from IPC', async () => {
     const api = makeApi();
-    render(<App api={api} />);
+    renderSettings(api);
 
     expect(screen.getByText('正在读取本地状态…')).toBeTruthy();
     expect(await screen.findByText('基础链路就绪')).toBeTruthy();
@@ -105,7 +110,7 @@ describe('DevDesk foundation health page', () => {
   it('shows a real error and lets the user retry the inspection', async () => {
     const getHealth = vi.fn().mockRejectedValueOnce(new Error('database locked')).mockResolvedValueOnce(readyHealth);
     const api = makeApi({ getHealth });
-    render(<App api={api} />);
+    renderSettings(api);
 
     expect(await screen.findByText(/database locked/)).toBeTruthy();
     expect(screen.queryByText('基础链路就绪')).toBeNull();
@@ -116,7 +121,7 @@ describe('DevDesk foundation health page', () => {
 
   it('does not report ready when the real health check reports attention', async () => {
     const api = makeApi({ getHealth: vi.fn().mockResolvedValue({ ...readyHealth, state: 'attention', foreignKeys: false }) });
-    render(<App api={api} />);
+    renderSettings(api);
 
     expect(await screen.findByText('需要检查')).toBeTruthy();
     expect(screen.queryByText('基础链路就绪')).toBeNull();
@@ -126,7 +131,7 @@ describe('DevDesk foundation health page', () => {
   it('rejects a blank persistence probe in the UI without calling IPC', async () => {
     const createPersistenceCheck = vi.fn();
     const api = makeApi({ createPersistenceCheck });
-    render(<App api={api} />);
+    renderSettings(api);
     await screen.findByText('基础链路就绪');
 
     fireEvent.change(screen.getByLabelText('持久化验证内容'), { target: { value: '   ' } });
@@ -140,7 +145,7 @@ describe('DevDesk foundation health page', () => {
     const saved: PersistenceCheck = { id: 'probe-1', note: '重启后这条还在吗？', createdAt: 1_797_610_123_000 };
     const createPersistenceCheck = vi.fn().mockResolvedValue(saved);
     const api = makeApi({ createPersistenceCheck });
-    render(<App api={api} />);
+    renderSettings(api);
     await screen.findByText('基础链路就绪');
 
     const input = screen.getByLabelText('持久化验证内容');
@@ -161,7 +166,7 @@ describe('DevDesk foundation health page', () => {
       listPersistenceChecks: vi.fn().mockResolvedValue([existing]),
       createPersistenceCheck,
     });
-    render(<App api={api} />);
+    renderSettings(api);
     expect(await screen.findByText('上次启动的记录')).toBeTruthy();
     expect(screen.getByTestId('probe-time-probe-existing').getAttribute('datetime')).toBe(new Date(existing.createdAt).toISOString());
 

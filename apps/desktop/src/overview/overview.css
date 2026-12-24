@@ -206,12 +206,42 @@
 .ov-due.is-overdue { color: var(--ds-amber); }
 .ov-due time { font-family: inherit; color: inherit; }
 
-/* AI Coding: one compact auxiliary row, never a large empty card. */
+/* AI Coding: a compact recent-session list; empty/error/loading stay one small row. */
 .ov-ai-block { margin-top: 14px; padding-top: 18px; border-top: 1px solid var(--ds-border-soft); }
 .ov-ai-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
 .ov-ai-head h3 { margin: 0; color: var(--ds-text-secondary); font-size: 13.5px; font-weight: 600; line-height: 1.5; letter-spacing: .005em; }
 .ov-ai-head .ov-text-link { font-size: 12px; }
 .ov-ai-empty { display: flex; align-items: center; gap: 8px; padding-bottom: 3px; color: var(--ds-text-muted); font-size: 12.5px; line-height: 1.5; }
+.ov-ai-error { align-items: flex-start; flex-wrap: wrap; color: var(--ds-red); }
+.ov-ai-retry {
+  flex: none;
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  color: var(--ds-accent-hover);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.ov-ai-retry:hover { text-decoration: underline; }
+.ov-ai-retry:focus-visible { outline: 2px solid var(--ds-accent-hover); outline-offset: 2px; }
+.ov-ai-summary { margin: 0 0 7px; color: var(--ds-text-faint); font-family: var(--ds-font-mono); font-size: 10px; line-height: 1.5; }
+.ov-ai-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.ov-ai-item { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 7px 0; border-top: 1px solid var(--ds-border-soft); }
+.ov-ai-item:first-child { padding-top: 0; border-top: 0; }
+.ov-ai-item-title {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--ds-text);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+}
+.ov-ai-item-meta { overflow: hidden; color: var(--ds-text-faint); font-size: 10px; line-height: 1.5; text-overflow: ellipsis; white-space: nowrap; }
+.ov-ai-more { margin: 6px 0 0; color: var(--ds-text-faint); font-size: 10px; line-height: 1.5; }
 .ov-hollow { display: inline-block; width: 7px; height: 7px; flex: none; border: 1px solid var(--ds-border-control); border-radius: 50%; }
 
 /* Recent Activity: single-line ledger on desktop; stacked rows on narrow windows. */

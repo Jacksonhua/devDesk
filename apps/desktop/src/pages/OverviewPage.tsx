@@ -12,6 +12,7 @@ import {
   errorMessage,
   tauriApi,
   type ActivityEvent,
+  type AgentProvider,
   type DesktopApi,
   type GitHubConnection,
   type Project,
@@ -20,6 +21,7 @@ import {
 } from '../api';
 import { Button, StatePanel } from '../ui';
 import { ThemeToggleButton } from '../ThemeToggleButton';
+import { useAfterAutoRefresh } from '../autoRefresh';
 import {
   ActivityItem,
   EmptyState,
@@ -33,6 +35,7 @@ import { overviewDateLabel, activityDateLabel, clockTime, dueDateSummary, greeti
 import '../overview/overview.css';
 import { localDateKey } from './activityModel';
 import {
+  buildRecentAgentSessions,
   buildRecentActivity,
   buildRecentProjects,
   buildTodayTasks,
@@ -296,29 +299,40 @@ export default function OverviewPage({ api = tauriApi }: { api?: DesktopApi }) {
   const [events, setEvents] = useState<PanelState<ActivityEvent[]>>(initialPanel);
   const [github, setGithub] = useState<PanelState<GitHubConnection>>(initialPanel);
   const [sources, setSources] = useState<PanelState<Source[]>>(initialPanel);
+  const [agents, setAgents] = useState<PanelState<AgentProvider[]>>(initialPanel);
   const [refreshing, setRefreshing] = useState(true);
   const [lastLoadedAt, setLastLoadedAt] = useState<number | null>(null);
   const [attentionExpanded, setAttentionExpanded] = useState(false);
   const requestRef = useRef(0);
 
-  async function loadOverview() {
+  async function loadOverview(silent = false) {
     const requestId = ++requestRef.current;
-    setRefreshing(true);
-    setProjects((prev) => ({ ...prev, loading: true, error: null }));
-    setTasks((prev) => ({ ...prev, loading: true, error: null }));
-    setEvents((prev) => ({ ...prev, loading: true, error: null }));
-    setGithub((prev) => ({ ...prev, loading: true, error: null }));
-    setSources((prev) => ({ ...prev, loading: true, error: null }));
+    if (!silent) {
+      setRefreshing(true);
+      setProjects((prev) => ({ ...prev, loading: true, error: null }));
+      setTasks((prev) => ({ ...prev, loading: true, error: null }));
+      setEvents((prev) => ({ ...prev, loading: true, error: null }));
+      setGithub((prev) => ({ ...prev, loading: true, error: null }));
+      setSources((prev) => ({ ...prev, loading: true, error: null }));
+      setAgents((prev) => ({ ...prev, loading: true, error: null }));
+    }
 
     // Independent allSettled reads: one failing source never blanks another panel.
-    const [projectsResult, tasksResult, eventsResult, githubResult, sourcesResult] =
-      await Promise.allSettled([
-        api.listProjects(),
-        api.listTasks(),
-        api.listActivityEvents(),
-        api.getGitHubConnection(),
-        api.listSources(),
-      ]);
+    const [
+      projectsResult,
+      tasksResult,
+      eventsResult,
+      githubResult,
+      sourcesResult,
+      agentsResult,
+    ] = await Promise.allSettled([
+      api.listProjects(),
+      api.listTasks(),
+      api.listActivityEvents(),
+      api.getGitHubConnection(),
+      api.listSources(),
+      api.listAgents(),
+    ]);
     if (requestId !== requestRef.current) return;
 
     setProjects((prev) => settle(prev, projectsResult));
@@ -326,7 +340,8 @@ export default function OverviewPage({ api = tauriApi }: { api?: DesktopApi }) {
     setEvents((prev) => settle(prev, eventsResult));
     setGithub((prev) => settle(prev, githubResult));
     setSources((prev) => settle(prev, sourcesResult));
-    setRefreshing(false);
+    setAgents((prev) => settle(prev, agentsResult));
+    if (!silent) setRefreshing(false);
     setLastLoadedAt(Date.now());
   }
 
@@ -342,6 +357,9 @@ export default function OverviewPage({ api = tauriApi }: { api?: DesktopApi }) {
   const reload: Reload = () => {
     void loadOverview();
   };
+  useAfterAutoRefresh(() => {
+    void loadOverview(true);
+  });
 
   const nowMs = Date.now();
   const projectList = projects.data ?? [];
@@ -350,6 +368,7 @@ export default function OverviewPage({ api = tauriApi }: { api?: DesktopApi }) {
   const tasksView = tasks.data !== null ? buildTodayTasks(tasks.data, nowMs) : null;
   const activityView = events.data !== null ? buildRecentActivity(events.data) : null;
   const githubStatus = github.data !== null ? summarizeGitHubConnection(github.data) : null;
+  const agentsView = agents.data !== null ? buildRecentAgentSessions(agents.data) : null;
   const attentionComplete = sources.data !== null && tasks.data !== null;
   const attentionView = buildNeedsAttention(
     sources.data ?? [],
@@ -377,6 +396,7 @@ export default function OverviewPage({ api = tauriApi }: { api?: DesktopApi }) {
   if (events.data !== null && events.error !== null) staleFailures.push('Activity');
   if (github.data !== null && github.error !== null) staleFailures.push('GitHub');
   if (sources.data !== null && sources.error !== null) staleFailures.push('Sources');
+  if (agents.data !== null && agents.error !== null) staleFailures.push('Agents');
 
   const attentionErrors = (
     <div className="ov-attention-errors">
@@ -644,10 +664,68 @@ export default function OverviewPage({ api = tauriApi }: { api?: DesktopApi }) {
               <h3 id="overview-agent-heading">AI Coding</h3>
               <ArrowLink to="/agents">查看 Agents</ArrowLink>
             </header>
-            <div className="ov-ai-empty" role="status">
-              <span className="ov-hollow" aria-hidden="true" />
-              <span>尚未接入 Agent 数据</span>
-            </div>
+            {agentsView === null ? (
+              agents.loading && agents.error === null ? (
+                <div className="ov-ai-empty" role="status">
+                  <LoaderCircle className="ov-spin" size={14} strokeWidth={1.9} aria-hidden="true" />
+                  <span>正在读取 Agent 会话…</span>
+                </div>
+              ) : (
+                <div className="ov-ai-empty ov-ai-error" role="alert">
+                  <span>无法读取 Agent 数据：{agents.error ?? '未知错误'}</span>
+                  <button
+                    type="button"
+                    className="ov-ai-retry"
+                    onClick={() => {
+                      void loadOverview();
+                    }}
+                  >
+                    重试
+                  </button>
+                </div>
+              )
+            ) : agentsView.totalCount === 0 ? (
+              <div className="ov-ai-empty" role="status">
+                <span className="ov-hollow" aria-hidden="true" />
+                <span>
+                  {agentsView.providerCount === 0
+                    ? '尚未接入 Agent 数据'
+                    : '还没有同步到 Agent 会话'}
+                </span>
+              </div>
+            ) : (
+              <>
+                <p className="ov-ai-summary">
+                  {agentsView.providerCount} 个已启用 Provider · {agentsView.totalCount} 个会话
+                </p>
+                <ul className="ov-ai-list" aria-label="最近 Agent 会话">
+                  {agentsView.items.map((item) => {
+                    const title = item.session.title?.trim() || '未提供会话标题';
+                    return (
+                      <li key={item.session.id} className="ov-ai-item">
+                        <span className="ov-ai-item-title" title={title}>
+                          {title}
+                        </span>
+                        <span className="ov-ai-item-meta">
+                          {item.providerName} ·{' '}
+                          <time
+                            dateTime={isoDateTime(item.activityAt)}
+                            title={localTimestamp(item.activityAt)}
+                          >
+                            {localTimestamp(item.activityAt)}
+                          </time>
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+                {agentsView.totalCount > agentsView.items.length && (
+                  <p className="ov-ai-more">
+                    仅显示最近 {agentsView.items.length} 个，共 {agentsView.totalCount} 个会话。
+                  </p>
+                )}
+              </>
+            )}
           </section>
         </div>
       </div>

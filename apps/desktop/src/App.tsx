@@ -2,6 +2,7 @@ import { HashRouter, Navigate, Route, Routes } from 'react-router-dom';
 
 import './styles.css';
 import { AppShell } from './AppShell';
+import { AutoRefreshProvider } from './autoRefresh';
 import { StartupGate } from './StartupGate';
 import { tauriApi, type DesktopApi } from './api';
 import { MODULES } from './navigation';
@@ -27,7 +28,7 @@ export function ApplicationRoutes({ api = tauriApi }: AppProps) {
   return (
     <Routes>
       <Route element={<AppShell />}>
-        <Route index element={<Navigate to={MODULES.settings.path} replace />} />
+        <Route index element={<Navigate to={MODULES.overview.path} replace />} />
         <Route path="overview" element={<OverviewPage api={api} />} />
         <Route path="projects" element={<ProjectsPage api={api} />} />
         <Route path="projects/:projectId" element={<ProjectDetailPage api={api} />} />
@@ -47,7 +48,7 @@ export function ApplicationRoutes({ api = tauriApi }: AppProps) {
         />
         <Route path="github/:repositoryId" element={<GitHubRepoDetailPage api={api} />} />
         <Route path="settings" element={<DiagnosticsPage api={api} />} />
-        <Route path="*" element={<Navigate to={MODULES.settings.path} replace />} />
+        <Route path="*" element={<Navigate to={MODULES.overview.path} replace />} />
       </Route>
     </Routes>
   );
@@ -57,7 +58,9 @@ export default function App({ api = tauriApi }: AppProps) {
   return (
     <HashRouter>
       <StartupGate api={api}>
-        <ApplicationRoutes api={api} />
+        <AutoRefreshProvider api={api}>
+          <ApplicationRoutes api={api} />
+        </AutoRefreshProvider>
       </StartupGate>
     </HashRouter>
   );

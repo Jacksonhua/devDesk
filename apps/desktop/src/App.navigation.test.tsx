@@ -130,11 +130,15 @@ describe('application navigation shell', () => {
     expect(within(nav).getByText('系统')).toBeTruthy();
   });
 
-  it('sends the root route to the only real page, diagnostics, and marks Settings current', async () => {
-    renderAt('/');
-    expect(await screen.findByText('基础链路就绪')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Settings' }).getAttribute('aria-current')).toBe('page');
-    expect(screen.queryByRole('link', { name: 'Overview' })?.getAttribute('aria-current')).toBeNull();
+  it('sends the root route to Overview and marks Overview current', async () => {
+    const api = renderAt('/');
+    const heading = await screen.findByRole('heading', { level: 1 });
+    expect(heading.textContent).toMatch(/^(早上好|中午好|下午好|晚上好)。$/);
+    expect(screen.getByRole('link', { name: 'Overview' }).getAttribute('aria-current')).toBe('page');
+    expect(await screen.findByText('还没有 Task')).toBeTruthy();
+    expect(api.listProjects).toHaveBeenCalledOnce();
+    expect(api.listAgents).toHaveBeenCalledOnce();
+    expect(api.getHealth).not.toHaveBeenCalled();
   });
 
   it('renders the real Agents page at /agents and marks Agents current', async () => {
@@ -159,6 +163,7 @@ describe('application navigation shell', () => {
     expect(api.listTasks).toHaveBeenCalledOnce();
     expect(api.listActivityEvents).toHaveBeenCalledOnce();
     expect(api.getGitHubConnection).toHaveBeenCalledOnce();
+    expect(api.listAgents).toHaveBeenCalledOnce();
     expect(api.getHealth).not.toHaveBeenCalled();
     expect(api.listPersistenceChecks).not.toHaveBeenCalled();
     // The Overview is a read-only composition: no Task write is triggered on load.

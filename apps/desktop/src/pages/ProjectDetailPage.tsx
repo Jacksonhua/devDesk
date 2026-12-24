@@ -20,6 +20,7 @@ import {
   type ProjectSplitOutcome,
 } from '../api';
 import { Button, StatePanel, StatusBadge } from '../ui';
+import { useAfterAutoRefresh } from '../autoRefresh';
 import {
   githubAssociationLabel,
   latestLocalObservation,
@@ -136,6 +137,19 @@ export default function ProjectDetailPage({ api = tauriApi }: ProjectDetailPageP
     }
   }
 
+  async function reloadProjectSilently() {
+    if (loading) return;
+    const request = requestRef.current;
+    try {
+      const loaded = await api.getProject(projectId);
+      if (request !== requestRef.current) return;
+      setProject(loaded);
+      setLoadError(null);
+    } catch {
+      // Keep the last successful detail visible; an explicit retry is still available.
+    }
+  }
+
   useEffect(() => {
     void loadProject();
     return () => {
@@ -144,6 +158,10 @@ export default function ProjectDetailPage({ api = tauriApi }: ProjectDetailPageP
     // Re-run only when the route's Project id changes; `api` is the fixed IPC boundary.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId]);
+
+  useAfterAutoRefresh(() => {
+    void reloadProjectSilently();
+  });
 
   useEffect(() => {
     if (!project || project.mergedIntoProjectId === null) {

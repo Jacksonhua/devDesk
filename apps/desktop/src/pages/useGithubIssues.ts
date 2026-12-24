@@ -7,6 +7,7 @@ import {
   type Source,
 } from '../api';
 import { findGithubSource } from './sourceFormat';
+import { useAfterAutoRefresh } from '../autoRefresh';
 
 export interface GitHubIssuesState {
   view: GitHubIssuesView | null;
@@ -42,11 +43,13 @@ export function useGithubIssues(api: DesktopApi): GitHubIssuesState {
   const mountedRef = useRef(true);
   const syncInFlightRef = useRef(false);
 
-  async function runLoad() {
+  async function runLoad(silent = false) {
     const token = ++generationRef.current;
-    setLoading(true);
-    setLoadError(null);
-    setSourceError(null);
+    if (!silent) {
+      setLoading(true);
+      setLoadError(null);
+      setSourceError(null);
+    }
     const [viewResult, sourcesResult] = await Promise.allSettled([
       api.listGithubIssues(),
       api.listSources(),
@@ -119,6 +122,10 @@ export function useGithubIssues(api: DesktopApi): GitHubIssuesState {
     // The API object is the IPC boundary for this mount; explicit retries call reload().
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [api]);
+
+  useAfterAutoRefresh(() => {
+    void runLoad(true);
+  });
 
   return {
     view,

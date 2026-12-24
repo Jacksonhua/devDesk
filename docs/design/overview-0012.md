@@ -29,7 +29,7 @@
 - 确认证据（兜底）：可用路径的 `lastScannedAt` / `lastVerifiedAt` / `snapshot.observedAt` 最新值。
 - **排序时间**优先采用内容证据（提交或活动两者中较新的）；只有没有任何提交／活动证据时才使用确认／扫描时间，避免一次新扫描把久未变化的项目排到真实新提交之前。不可用路径保留的旧 snapshot 不参与证据或排序。
 
-**排序与上限：** `evidenceAt` 降序 → 证据类型（提交 → 活动 → 确认）→ Project 名称（码元升序）→ id 升序。最多显示 `RECENT_PROJECT_LIMIT = 5` 个；`moreCount` / `eligibleCount` 说明被截断数量。
+**排序与上限：** `evidenceAt` 降序 → 证据类型（提交 → 活动 → 确认）→ Project 名称（码元升序）→ id 升序。最多显示 `RECENT_PROJECT_LIMIT = 4` 个（2026-12-25 由 5 收紧，避免 Overview 持续堆叠）；`moreCount` / `eligibleCount` 说明被截断数量。
 
 **排除计数（真实显示，不隐藏）：** `archivedCount`（归档）、`unavailableCount`（活跃但无任何可用路径，含没有路径）、`withoutEvidenceCount`（活跃且有可用路径但没有任何证据时间戳）、`totalCount`。页脚固定显示“已确认 Project N 个 · 符合条件 N 个 · 显示 N 个”，以及存在的排除项；空列表仍显示这些真实计数。全部为空显示可行动空状态，链接到 `/projects`。
 
@@ -55,7 +55,7 @@
 ## 5. 上游来源的诚实状态
 
 - **GitHub：** 只调用 `getGitHubConnection()`（本机非机密元数据，不访问网络），按真实状态显示：`CONNECTED` → “GitHub 已连接”；`REAUTH_REQUIRED` → “GitHub 需要重新授权”并显示真实 `lastError.message`（缺失时才用通用说明）；`DISCONNECTED` → “GitHub 尚未连接”。卡片链接到 `/github`，不虚构 PR／Issue 数量或待处理事项。未知状态值降级为“状态未知”。
-- **Agent：** 当前版本没有接入任何 Agent 会话数据源（`/agents` 仍是诚实占位）。此处只用共享 `StatePanel kind="unavailable"` 显示“尚未接入 Agent 数据”，不调用任何假 Session API，不显示 Session 数量、状态、活动或指标。
+- **Agent（2026-12-25 更新）：** Overview 已接入真实 `listAgents()`；AI Coding 区块显示已启用 Provider 的最近 3 条会话（标题 + Provider + 时间），详见 [overview-refresh-and-ui-fixes-2026-12-25.md](overview-refresh-and-ui-fixes-2026-12-25.md)。原“尚未接入 Agent 数据”仅保留在没有任何已接入来源时的真实空态。
 - **Needs Attention：** 0013 才实现规则。这里是明确标注“RESERVED · 0013”“预留位 · 尚未启用”的容器，只说明未来规则范围；**不计算、不查询、不显示任何待关注项或数量**，也没有通知、提醒或推断。
 - 没有新增任何虚构的指标、Session、PR、AI 摘要、统计卡或写入入口。
 

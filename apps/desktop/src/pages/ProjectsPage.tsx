@@ -25,6 +25,7 @@ import {
 } from '../api';
 import { compactTimestamp } from '../overview/overviewFormat';
 import { ThemeToggleButton } from '../ThemeToggleButton';
+import { useAfterAutoRefresh } from '../autoRefresh';
 import { Button, StatePanel, StatusBadge } from '../ui';
 import { CommitValue, HeadValue, RemotesValue } from './ProjectEvidence';
 import {
@@ -110,6 +111,65 @@ const SCAN_WARNING_LABELS: Record<string, string> = {
 
 function scanWarningLabel(code: string): string {
   return SCAN_WARNING_LABELS[code] ?? '其他扫描提示';
+}
+
+type ScanFeedbackTone = 'success' | 'partial' | 'error';
+
+interface ScanFeedback {
+  tone: ScanFeedbackTone;
+  title: string;
+  detail: string;
+  at: number;
+}
+
+const SCAN_FEEDBACK_STORAGE_KEY = 'devdesk.projects.scanFeedback.v1';
+
+function readStoredScanFeedback(): ScanFeedback | null {
+  try {
+    const raw = window.localStorage.getItem(SCAN_FEEDBACK_STORAGE_KEY);
+    if (raw === null) return null;
+    const value = JSON.parse(raw) as Partial<ScanFeedback>;
+    if (
+      (value.tone === 'success' || value.tone === 'partial' || value.tone === 'error') &&
+      typeof value.title === 'string' &&
+      typeof value.detail === 'string' &&
+      typeof value.at === 'number' &&
+      Number.isFinite(value.at)
+    ) {
+      return {
+        tone: value.tone,
+        title: value.title,
+        detail: value.detail,
+        at: value.at,
+      };
+    }
+  } catch {
+    // A missing/corrupt/unavailable local store must not block the Projects page.
+  }
+  return null;
+}
+
+function writeStoredScanFeedback(feedback: ScanFeedback | null): void {
+  try {
+    if (feedback === null) {
+      window.localStorage.removeItem(SCAN_FEEDBACK_STORAGE_KEY);
+    } else {
+      window.localStorage.setItem(SCAN_FEEDBACK_STORAGE_KEY, JSON.stringify(feedback));
+    }
+  } catch {
+    // Persistence is best-effort; the current page still shows the feedback from state.
+  }
+}
+
+function scanFeedbackFromResult(result: ScanResult): ScanFeedback {
+  const warnings = result.warnings.length + result.coverage.warningsOmitted;
+  const partial = warnings > 0 || result.coverage.limitHits.length > 0;
+  return {
+    tone: partial ? 'partial' : 'success',
+    title: partial ? '扫描完成，但有提示' : '扫描完成',
+    detail: `检查 ${result.coverage.visitedDirectories} 个目录，发现 ${result.candidates.length} 个候选、${result.alreadyConfirmed.length} 个已确认项目；${warnings} 条提示${result.coverage.limitHits.length > 0 ? `，${result.coverage.limitHits.length} 类扫描上限` : ''}。`,
+    at: Date.now(),
+  };
 }
 
 function CandidateCard({
@@ -330,14 +390,19 @@ export default function ProjectsPage({ api = tauriApi }: ProjectsPageProps) {
   const [confirmingRoot, setConfirmingRoot] = useState<string | null>(null);
   const [confirmError, setConfirmError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [scanFeedback, setScanFeedback] = useState<ScanFeedback | null>(() =>
+    readStoredScanFeedback(),
+  );
   const [filter, setFilter] = useState<ProjectListFilter>('active');
   const projectsRequest = useRef(0);
 
-  async function loadProjects() {
+  async function loadProjects(silent = false) {
     const request = ++projectsRequest.current;
-    setProjectsLoading(true);
-    setProjectsError(null);
-    setActivityError(null);
+    if (!silent) {
+      setProjectsLoading(true);
+      setProjectsError(null);
+      setActivityError(null);
+    }
     void loadAgentSessionCounts();
     void Promise.resolve()
       .then(() => api.listActivityEvents())
@@ -404,6 +469,14 @@ export default function ProjectsPage({ api = tauriApi }: ProjectsPageProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  useEffect(() => {
+    writeStoredScanFeedback(scanFeedback);
+  }, [scanFeedback]);
+
+  useAfterAutoRefresh(() => {
+    void loadProjects(true);
+  });
+
   async function refreshConfirmedAfterScan() {
     try {
       const loaded = await api.listProjects();
@@ -426,14 +499,21 @@ export default function ProjectsPage({ api = tauriApi }: ProjectsPageProps) {
       setScanError('请输入要扫描的目录路径。');
       return;
     }
+    setScanFeedback(null);
     setScanning(true);
     setScanResult(null);
     try {
       const result = await api.scanProjectDirectory(trimmed);
       setScanResult(result);
+      setScanFeedback(scanFeedbackFromResult(result));
       await refreshConfirmedAfterScan();
     } catch (error) {
-      setScanError(errorMessage(error));
+      setScanFeedback({
+        tone: 'error',
+        title: '扫描失败',
+        detail: errorMessage(error),
+        at: Date.now(),
+      });
     } finally {
       setScanning(false);
     }
@@ -618,6 +698,22 @@ export default function ProjectsPage({ api = tauriApi }: ProjectsPageProps) {
         </div>
         {scanError && <p className="form-message is-error" role="alert">{scanError}</p>}
       </section>
+
+      {scanFeedback && (
+        <section
+          className={`project-scan-feedback is-${scanFeedback.tone}`}
+          role={scanFeedback.tone === 'error' ? 'alert' : 'status'}
+          aria-label="最近扫描结果"
+        >
+          <div className="project-scan-feedback-copy">
+            <strong>{scanFeedback.title}</strong>
+            <p>{scanFeedback.detail}</p>
+          </div>
+          <time dateTime={new Date(scanFeedback.at).toISOString()}>
+            {localTimestamp(scanFeedback.at)}
+          </time>
+        </section>
+      )}
 
       {scanning && (
         <StatePanel

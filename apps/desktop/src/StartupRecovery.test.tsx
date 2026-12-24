@@ -180,6 +180,7 @@ describe('startup recovery screen', () => {
   it('retries through the startup API and enters the app only after a real ready status', async () => {
     const retryStartup = vi.fn().mockResolvedValue(readyStatus);
     const api = makeFailedApi({ retryStartup });
+    window.location.hash = '#/settings';
     render(<App api={api} />);
     expect(
       await screen.findByRole('heading', { level: 1, name: 'DevDesk 无法打开本地数据库。' }),
@@ -247,6 +248,7 @@ describe('startup recovery screen', () => {
       getStartupStatus: vi.fn().mockRejectedValue(new Error('Tauri IPC is unavailable')),
       getHealth: vi.fn().mockRejectedValue(new Error('无法连接到桌面 IPC')),
     });
+    window.location.hash = '#/settings';
     render(<App api={api} />);
 
     expect(await screen.findByText('无法读取本地状态')).toBeTruthy();
