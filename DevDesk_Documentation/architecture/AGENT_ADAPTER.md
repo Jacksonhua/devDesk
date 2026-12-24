@@ -1,7 +1,7 @@
 # Agent Adapter 规范
 
-**版本：** 1.3-draft  
-**候选来源与验证顺序：** Codex → OpenCode → Claude Code；DSH 仅候选占位
+**版本：** 1.4-draft
+**已验证来源：** Codex、OpenCode、Claude Code、DSH（DeepSeek Harness）
 
 ## 1. 目标
 
@@ -117,7 +117,9 @@ Provider 健康与兼容状态归属其唯一 Source 实例，只取：
 **0022 实现（已固定到 Claude Code 2.1.185）：** 读取 `~/.claude/projects/**/*.jsonl`，仅顶层白名单 `type/sessionId/cwd/version/timestamp/aiTitle`；message/tool/attachment/lastPrompt/error 文本瞬时读出后丢弃，不入库/日志/UI。`sessionId` 为外部身份，不取文件名；`ai-title.aiTitle` 是唯一标题来源，缺失为空；`cwd` → working_directory 并用显式 cwd 路径键/basename 做来源分组标签；最早时间戳 → started_at，最新 → last_activity_at，无可靠结束时间。已验证记录不含会话级显式状态，因此一律 UNKNOWN（`stop_reason`、`turn_duration`、`isApiErrorMessage` 均非会话状态）；缺失版本或未验证版本跳过并报告 PARTIAL。损坏/截断行跳过但保留有效记录、8 MiB 行上限、权限/不可读走 Source 独立失败。详见 [Claude Code Adapter（0022）](../../docs/design/claude-code-adapter-0022.md)。
 
 ### DSH
-DSH 在本产品语境中指 DeepSeek Harness。**待确认项：** 已验证的版本范围、数据存储位置、数据格式、只读读取方式和脱敏样本。确认前只保留候选 Adapter 插槽，DSH 不进入 V1 验收，界面不得显示为已支持或可用。
+DSH 在本产品语境中指 DeepSeek Harness。
+
+**DSH 实现（已固定到 DSH Desktop 0.3.0-rc.4，migration 0021）：** 版本探测使用桌面安装自带的 `resources/runtime/cli/bin/dsh.cmd --version`（只读取版本），仅接受精确版本 `0.3.0-rc.4`；版本不同报告 `dsh-version-unsupported`（Source Health `UNSUPPORTED`）。会话位于 `%USERPROFILE%\.dsh\sessions\<编码后的工作区>\<id>\session.v4.jsonl.zstd`（`DSH_HOME` 可覆盖根目录）；只解码**第一行** `type="session"`、`version=4` 的会话头，白名单字段 `id`、`createdAt`、`cwd`、`origin`。与 DSH 侧栏口径一致，`origin=subagent` 与 `origin=side` 不作为用户会话入库（其余文件计入 `files_seen`）。按显式 `cwd` 的路径键与 basename 建立来源分组（只显示标签，不创建 DevDesk Project）。标题与最近活动只读 DSH 自己的 `storages/session_projcache/sessions/<id>.json` 中两个白名单投影行：`rows.title.val`（DSH 已接受的客户端可见标题，含用户重命名、标题 provider 或确定性 fallback）和 `rows.sessionListMetadata.val.lastPromptAt`（最近一次人工 prompt 的时间）；`titleInput`、preview、systemSections、消息/工具投影和其余行不进入类型化 DTO、不保存、不输出。缓存缺失或损坏时标题与最近活动为空，不丢会话。已验证 v4 会话头没有可用的统一会话级状态，全部保持 `UNKNOWN`，不写 status observation、不生成 AGENT Activity。详见 [DSH Adapter 设计](../../docs/design/dsh-adapter.md) 与 [ADR-0025](../adr/0025-dsh-metadata-only-agent-provider.md)。
 
 ## 10. 测试与兼容
 

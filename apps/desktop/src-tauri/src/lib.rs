@@ -9,6 +9,7 @@ pub mod commands;
 pub mod credential_store;
 pub mod database;
 pub mod domain;
+pub mod dsh;
 pub mod explorer;
 pub mod external_open;
 pub mod git;

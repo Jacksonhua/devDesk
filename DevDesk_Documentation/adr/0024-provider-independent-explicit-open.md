@@ -17,15 +17,16 @@ Agents 页最初只为 Codex 提供外部打开入口，并在打开前复用元
   - `open_agent_session(sessionId, method?)`：按 DevDesk 内部 session id 找到其所属 Provider；不传 `method` 使用默认通道，详情页可显式传 `desktop`（打开桌面应用）或 `cli`（在终端精确恢复该会话）；
   - `open_agent_session_directory(sessionId)`：用该会话的显式工作目录在对应应用/CLI 中打开；
   - `agent_open_readiness()`：只读预检，按 `providerKey` 返回 `app / defaultMethod / desktop` 与每个 session 的 `defaultMethod / desktop / cli / directory` 可用性；不启动任何进程。
-- **默认策略：桌面应用优先，只有没有桌面应用的 Provider 才默认 CLI。** `defaultMethod` 由 Provider 能力决定：Codex、OpenCode 为 `desktop`；Claude Code 没有桌面应用，为 `cli`。Provider 声明提供桌面应用时，即使本机桌面目标缺失，也返回 `desktop-app-not-found` 并保持默认 `desktop`，不静默回退到 CLI；CLI 仍作为独立的详情入口显示自身可用性。未知 Provider 返回 `provider-open-unsupported`，不会拼一条未知命令。
+- **默认策略：桌面应用优先，只有没有桌面应用的 Provider 才默认 CLI。** `defaultMethod` 由 Provider 能力决定：Codex、OpenCode、DeepSeek Harness (DSH) 为 `desktop`；Claude Code 没有桌面应用，为 `cli`。Provider 声明提供桌面应用时，即使本机桌面目标缺失，也返回 `desktop-app-not-found` 并保持默认 `desktop`，不静默回退到 CLI；CLI 仍作为独立的详情入口显示自身可用性。未知 Provider 返回 `provider-open-unsupported`，不会拼一条未知命令。
 - **详情 Drawer 双通道：** 进入某条会话详情后同时展示“打开桌面应用”和“在终端中继续会话（CLI）”两个入口（各自真实可用性与原因），并标记默认通道，由用户明确选择；列表行主按钮只调用默认通道。桌面按钮明确说明打开应用本身、不定位到具体会话；CLI 精确恢复已有会话。新增 Provider 同样按此模型接入，不在 UI 写 Provider 特判。
-- 三个已接入 Provider 的固定启动计划：
+- 四个已接入 Provider 的固定启动计划：
 
 | Provider | 打开应用 | 精确会话 | 工作目录 |
 |---|---|---|---|
 | Codex | **默认桌面**：最高版本已安装 `codex.exe app`；CLI 通道另用 `codex.exe`（无参数，新控制台） | `codex.exe resume --all <externalSessionId>`（新控制台，CLI 选项） | `codex.exe app <absoluteDirectory>`（默认桌面） |
 | OpenCode | **默认桌面**：已安装 `OpenCode.exe`；无桌面包装时不回退 CLI，报 `desktop-app-not-found` | CLI 选项 `opencode-cli.exe --session <externalSessionId>`（新控制台）；默认会话动作是桌面应用 | 桌面深链 `OpenCode.exe opencode://open-project?directory=<percent-encoded directory>`（打开 Project 并新建会话；不附加 prompt）；无桌面时不回退 CLI |
 | Claude Code | 没有桌面应用，**默认 CLI**：`claude.exe`（新控制台交互模式） | `claude.exe --resume <externalSessionId>`（新控制台，默认） | `claude.exe`，`current_dir=<directory>`（新控制台，默认） |
+| DeepSeek Harness (DSH) | **默认桌面**：已安装的 `DeepSeek Harness.exe`（无参数、无控制台） | 目前没有经过验证的 CLI 继续入口；后端返回 `dsh-cli-desktop-managed`（DSH desktop profile 由 Electron 应用独占管理），不自造参数 | 暂未验证/不支持：返回 `agent-directory-unsupported` |
 
 - 只使用上述固定参数数组，不通过 shell、不拼接命令行字符串、不传 prompt、模型、沙箱或审批选项，也不复用 `-p/--print` 等非交互路径。会话/目录启动在目录可用时设置进程 cwd；目录不存在时不阻止仅按稳定 id 恢复会话（不产生伪造路径）。目录操作本身要求绝对、存在、可读的目录。
 - 交互式 CLI 继承终端 I/O 并请求新控制台；桌面应用 handoff 使用关闭的 stdio 与无窗口标志。启动成功只表示 OS 接受进程创建；不等待、不捕获输出、不解析退出码，不据此推断 Agent 状态。

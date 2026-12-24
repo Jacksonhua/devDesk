@@ -805,6 +805,10 @@ async fn record_unavailable_sync(
                     crate::claude_code::CLAUDE_SESSION_SCOPE_KEY,
                     crate::claude_code::CLAUDE_SESSION_SCOPE_LABEL,
                 ),
+                Some(crate::dsh::DSH_PROVIDER_KEY) => (
+                    crate::dsh::DSH_SESSION_SCOPE_KEY,
+                    crate::dsh::DSH_SESSION_SCOPE_LABEL,
+                ),
                 _ => (
                     crate::agents::CODEX_SESSION_SCOPE_KEY,
                     crate::agents::CODEX_SESSION_SCOPE_LABEL,
