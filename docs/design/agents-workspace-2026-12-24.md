@@ -55,6 +55,7 @@
   - Claude Code：`claude.exe`（交互模式）；会话 `claude.exe --resume <id>`；目录 `claude.exe`，`current_dir` 为已校验目录，新控制台。
   - 详见 [ADR-0024](../../DevDesk_Documentation/adr/0024-provider-independent-explicit-open.md)。命令重命名为 `get_agent_open_readiness` / `open_agent_app(providerKey)` / `open_agent_session(sessionId)` / `open_agent_session_directory(sessionId)`；旧 Codex 专用命令移除。
 - **Codex 不再按版本来判断能否打开**：`agent_open_readiness` 不调用 `AgentDetection` 或 CLI `--version`；`launchers_for_key("codex")` 直接选择本机最高已安装的 `OpenAI.Codex_*` 包（列出全部已安装包，在 Rust 中按数值版本比较，读取不到目录时回退到 `Get-AppxPackage` 全量列表），解析其 `app/resources/codex.exe`。元数据解析/同步的受支持版本白名单只影响 Source Health 与解析，不再拦住打开。找不到应用才禁用；启动失败 `agent-open-failed` 在卡片/行/抽屉显示真实错误。
+- **概览口径**：“已连接 PROVIDER” 按 `source.enabled` 计数，健康状态另列（`healthy / enabled`），避免“元数据格式未验证但应用可打开”的 Codex 被误认为未连接；“已采集 SESSION / 待确认关联 / 自动 / 用户确认 / 未关联”均仍来自同一批 Session 枚举。
 - **不再展示 Session 生命周期状态**：Agents 表格去掉“状态”列与徽标，详情抽屉去掉状态徽标与“状态证据”；Project 详情的 Agent 会话列表与 Task 关联区块也移除了状态徽标。后端 `status/status_native/status_observed_at` 与既有采集/Activity 规则不动，只是 UI 不再把各 Provider 语义不一致的状态呈现为统一结论。关联状态（AUTO/USER/CANDIDATE/UNASSOCIATED）保持独立，仍是唯一用于概览统计的枚举。
 - **测试**：`external_open.rs` 6 个单测覆盖三 Provider 的应用/会话/目录计划、参数固定性、未知 Provider、无效 ID/目录、只读 readiness（不启动真实进程）；`AgentsPage.test.tsx` 15 个用例更新为全 Provider 打开、禁用原因、缺省/不可用 readiness；状态展示相关断言改为“不展示”。全量前端测试与 Rust 测试、构建结果见最终汇报。
-- **真实检查边界**：不点击会真正启动三个应用的按钮；验证通过构建后的真实页面确认三个 Provider 卡片都有“打开应用”、Codex 来源健康仍为 `UNSUPPORTED` 但打开 readiness 不再受版本白名单影响（由 `/api` 注入/单测与 readiness 接口验证）。实际启动状态由 `open_agent_*` 返回 `agent-open-failed` 时在 UI 展示。
+- **真实检查边界**：不点击会真正启动三个应用的按钮；验证通过构建后的真实页面确认三个 Provider 卡片都有“打开应用”、Codex 来源健康仍为 `UNSUPPORTED` 但打开 readiness 不再受版本白名单影响（真实调用 `get_agent_open_readiness` 并核对页面按钮状态）。实际启动状态由 `open_agent_*` 返回 `agent-open-failed` 时在 UI 展示。
