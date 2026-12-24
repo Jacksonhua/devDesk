@@ -46,6 +46,11 @@
 | [docs/design/needs-attention-0013.md](docs/design/needs-attention-0013.md) | 0013 Needs Attention 两类确定规则、本地日期逾期、Source 异常／部分同步／STALE 与通用接入点 |
 | [adr/ADR.md](DevDesk_Documentation/adr/ADR.md) | 重要架构决策记录索引；各编号文件为正文 |
 | [GLOSSARY.md](GLOSSARY.md) | 已确认的 DevDesk 领域术语；只定义概念，不记录实现 |
+| [DevDesk_Documentation/ai/README.md](DevDesk_Documentation/ai/README.md) | AI V2 设计基线索引：已确认的产品边界、技术设计、后续路线与 ADR（不是 V1 已实现功能） |
+| [DevDesk_Documentation/ai/V2_PRODUCT.md](DevDesk_Documentation/ai/V2_PRODUCT.md) | V2 产品边界：模型通道、有据可查的 AI 工作台、最小项目记忆与验收 |
+| [DevDesk_Documentation/ai/V2_ARCHITECTURE.md](DevDesk_Documentation/ai/V2_ARCHITECTURE.md) | V2 实现约束：Adapter、数据模型、只读工具、证据、作业、记忆与安全 |
+| [DevDesk_Documentation/ai/ROADMAP.md](DevDesk_Documentation/ai/ROADMAP.md) | AI 后续路线（不属 V2）：知识索引与 Reader、Diff／PR Review、自动化 |
+| [docs/ai-v2/tickets/README.md](docs/ai-v2/tickets/README.md) | V2 规划工单草案：4 个里程碑、17 张产品工单和 1 张看板前置；尚未进入 V1 看板 |
 
 ## 1.1 桌面应用：构建、安装与诊断（0002）
 

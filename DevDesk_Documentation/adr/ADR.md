@@ -26,3 +26,12 @@
 | [ADR-0020](0020-task-due-date-is-calendar-date.md) | Task 截止日期是本机日历日期，不是时间戳 | Accepted |
 | [ADR-0021](0021-git-history-backfill-uses-committer-time.md) | 首次登记 Git 仓库时有限回填提交历史，使用 committer 时间 | Accepted |
 | [ADR-0022](0022-git-change-events-from-observed-net-differences.md) | Git 分支／工作区变化只从相邻完整观察的净差异进入 Activity，发生时间未知 | Accepted |
+| [ADR-0023](0023-explicit-user-triggered-codex-open.md) | 用户显式触发的 Codex 外部打开 | Superseded by ADR-0024 |
+| [ADR-0024](0024-provider-independent-explicit-open.md) | 所有已接入 Provider 的用户显式外部打开 | Accepted |
+| [ADR-0025](0025-dsh-metadata-only-agent-provider.md) | DeepSeek Harness（DSH）只读 Agent Provider | Accepted |
+| [ADR-0026](0026-ai-v2-separate-subsystem.md) | AI V2 是独立、增量的只读分析子系统 | Accepted |
+| [ADR-0027](0027-model-agnostic-adapters.md) | AI 使用协议适配器保持模型无关 | Accepted |
+| [ADR-0028](0028-ai-data-egress-and-forgetting.md) | AI 数据出口默认按 Project 开放，遗忘不承诺擦除备份 | Accepted |
+| [ADR-0029](0029-evidence-grounded-read-only-ai.md) | AI 只读本地事实并输出经校验的证据化结论 | Accepted |
+| [ADR-0030](0030-explicit-memory-and-knowledge.md) | V2 记忆只保存用户确认的项目知识与会话历史 | Accepted |
+| [ADR-0031](0031-user-triggered-ai-jobs.md) | AI 生成是用户触发、可取消、可恢复的独立作业 | Accepted |
