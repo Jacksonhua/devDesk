@@ -366,40 +366,40 @@ pub async fn assign_agent_session_project(
 }
 
 #[tauri::command]
-pub async fn get_codex_open_readiness(
+pub async fn get_agent_open_readiness(
     state: tauri::State<'_, AppState>,
-) -> Result<external_open::CodexOpenReadiness, ProjectError> {
+) -> Result<external_open::AgentOpenReadiness, ProjectError> {
     let database = state
         .database()
         .map_err(|_| sources_database_unavailable())?;
-    external_open::codex_open_readiness(&database).await
+    external_open::agent_open_readiness(&database).await
 }
 
 #[tauri::command]
-pub async fn open_codex_app() -> Result<(), ProjectError> {
-    external_open::open_codex_app().await
+pub async fn open_agent_app(provider_key: String) -> Result<(), ProjectError> {
+    external_open::open_agent_app(&provider_key).await
 }
 
 #[tauri::command]
-pub async fn open_codex_session(
+pub async fn open_agent_session(
     session_id: String,
     state: tauri::State<'_, AppState>,
 ) -> Result<(), ProjectError> {
     let database = state
         .database()
         .map_err(|_| sources_database_unavailable())?;
-    external_open::open_codex_session(&database, &session_id).await
+    external_open::open_agent_session(&database, &session_id).await
 }
 
 #[tauri::command]
-pub async fn open_codex_session_directory(
+pub async fn open_agent_session_directory(
     session_id: String,
     state: tauri::State<'_, AppState>,
 ) -> Result<(), ProjectError> {
     let database = state
         .database()
         .map_err(|_| sources_database_unavailable())?;
-    external_open::open_codex_directory(&database, &session_id).await
+    external_open::open_agent_session_directory(&database, &session_id).await
 }
 
 fn github_database_unavailable() -> ProjectError {

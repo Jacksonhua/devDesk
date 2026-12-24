@@ -44,3 +44,17 @@
 - Session 工作区新增 **Provider 筛选**、**Project 筛选**（未分配 Project，含候选待确认）与**关联状态筛选**，三者与搜索、排序、分页组合；提供“最近活动 / 最早活动 / 来源时间”排序与“清除筛选”。“只看待确认”或空待确认区的“查看未关联”会同时重置其它筛选条件。会话计数在筛选时显示 `命中数 / 全量`。
 - Project 列改为“文件夹图标 + Project 名”作为 Project 详情链接（仅 `AUTO`/`USER` 且 Project 为 active）；无链接的归档/候选/未关联仅展示文字，不再堆叠第二个链接文字。行内“状态”列始终是生命周期状态，关联徽标独立一列。
 - `apps/desktop/src/AgentsPage.test.tsx` 追加 Provider/Project 组合筛选、清除筛选、待确认快捷筛选、三种排序、页头批量刷新与部分失败、Provider 开关、诊断展开、应用打开失败、Project 链接条件等回归用例；真实窗口验证 Provider 筛选后只显示该 Provider 的会话并显示 `命中数 / 全量`。
+
+## 7. 最终整改：全 Provider 打开、最高版本 Codex、移除 Session 生命周期状态展示
+
+本节取代前文第 2、4 节及第 6 节中关于“仅 Codex 可打开”“按元数据版本白名单禁用打开”“表格/抽屉展示生命周期状态”的描述。
+
+- **所有已接入 Provider 均可打开**：后端 `external_open` 改为 Provider 注册表/启动计划。Agents 的卡片统一显示“打开应用”，行内的“打开”与菜单中的“用 {Provider} 打开目录”对所有 Provider 开放，是否可用完全由 `get_agent_open_readiness` 按 `providerKey` 返回的 `app / sessions / directory` 决定；UI 不再出现 `providerKey === 'codex'` 分支。新增 Provider 只实现采集 Adapter 并在后端注册启动计划，未注册时卡片/筛选/统计仍正常，打开按钮不可用并显示后端原因。
+  - Codex：`codex.exe app`；会话 `codex.exe resume --all <id>`；目录 `codex.exe app <dir>`。
+  - OpenCode：`OpenCode.exe`（桌面应用）；会话 `opencode-cli.exe --session <id>`；目录 `opencode-cli.exe`，`current_dir` 为已校验目录，新控制台。
+  - Claude Code：`claude.exe`（交互模式）；会话 `claude.exe --resume <id>`；目录 `claude.exe`，`current_dir` 为已校验目录，新控制台。
+  - 详见 [ADR-0024](../../DevDesk_Documentation/adr/0024-provider-independent-explicit-open.md)。命令重命名为 `get_agent_open_readiness` / `open_agent_app(providerKey)` / `open_agent_session(sessionId)` / `open_agent_session_directory(sessionId)`；旧 Codex 专用命令移除。
+- **Codex 不再按版本来判断能否打开**：`agent_open_readiness` 不调用 `AgentDetection` 或 CLI `--version`；`launchers_for_key("codex")` 直接选择本机最高已安装的 `OpenAI.Codex_*` 包（列出全部已安装包，在 Rust 中按数值版本比较，读取不到目录时回退到 `Get-AppxPackage` 全量列表），解析其 `app/resources/codex.exe`。元数据解析/同步的受支持版本白名单只影响 Source Health 与解析，不再拦住打开。找不到应用才禁用；启动失败 `agent-open-failed` 在卡片/行/抽屉显示真实错误。
+- **不再展示 Session 生命周期状态**：Agents 表格去掉“状态”列与徽标，详情抽屉去掉状态徽标与“状态证据”；Project 详情的 Agent 会话列表与 Task 关联区块也移除了状态徽标。后端 `status/status_native/status_observed_at` 与既有采集/Activity 规则不动，只是 UI 不再把各 Provider 语义不一致的状态呈现为统一结论。关联状态（AUTO/USER/CANDIDATE/UNASSOCIATED）保持独立，仍是唯一用于概览统计的枚举。
+- **测试**：`external_open.rs` 6 个单测覆盖三 Provider 的应用/会话/目录计划、参数固定性、未知 Provider、无效 ID/目录、只读 readiness（不启动真实进程）；`AgentsPage.test.tsx` 15 个用例更新为全 Provider 打开、禁用原因、缺省/不可用 readiness；状态展示相关断言改为“不展示”。全量前端测试与 Rust 测试、构建结果见最终汇报。
+- **真实检查边界**：不点击会真正启动三个应用的按钮；验证通过构建后的真实页面确认三个 Provider 卡片都有“打开应用”、Codex 来源健康仍为 `UNSUPPORTED` 但打开 readiness 不再受版本白名单影响（由 `/api` 注入/单测与 readiness 接口验证）。实际启动状态由 `open_agent_*` 返回 `agent-open-failed` 时在 UI 展示。

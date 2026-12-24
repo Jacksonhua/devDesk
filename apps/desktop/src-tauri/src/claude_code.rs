@@ -114,6 +114,10 @@ impl ClaudeCodeAdapter {
     pub fn with_paths(home: PathBuf, executable: PathBuf) -> Self {
         Self { home, executable }
     }
+
+    pub(crate) fn executable_path(&self) -> &Path {
+        &self.executable
+    }
 }
 
 #[async_trait::async_trait]

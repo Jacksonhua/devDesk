@@ -199,7 +199,7 @@
 
 .agents-table-head, .agents-row {
   display: grid;
-  grid-template-columns: minmax(0, 2.05fr) minmax(0, 1.05fr) 86px 128px 84px 98px 92px;
+  grid-template-columns: minmax(0, 2.05fr) minmax(0, 1.05fr) 86px 128px 98px 92px;
   gap: 10px;
   align-items: center;
   padding: 0 14px;
@@ -247,7 +247,7 @@
 .agents-cell-project { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; font-size: 11px; }
 .agents-cell-provider { color: var(--ds-text-muted); font-size: 10.5px; }
 .agents-cell-time { color: var(--ds-text-muted); font-family: var(--ds-font-mono); font-size: 10px; white-space: nowrap; }
-.agents-cell-status, .agents-cell-association { display: flex; align-items: center; }
+.agents-cell-association { display: flex; align-items: center; }
 .agents-cell-actions { display: flex; align-items: center; justify-content: flex-end; gap: 2px; }
 .agents-project-name { overflow: hidden; color: var(--ds-text-secondary); text-overflow: ellipsis; white-space: nowrap; }
 .agents-project-archived { color: var(--ds-text-faint); font-size: 9px; }
@@ -297,20 +297,6 @@
 .agents-pager-spacer { flex: 1; }
 .agents-pager-current { color: var(--ds-text-muted); }
 
-.agents-scope-note {
-  display: flex;
-  align-items: flex-start;
-  gap: 7px;
-  margin: 0;
-  padding: 10px 12px;
-  border: 1px solid var(--ds-border-soft);
-  border-radius: var(--ds-radius-md);
-  background: var(--ds-surface);
-  color: var(--ds-text-faint);
-  font-size: 10px;
-  line-height: 1.65;
-}
-.agents-scope-note svg { flex: none; margin-top: 1px; }
 .agents-mono { font-family: var(--ds-font-mono); }
 
 /* ---------- drawer ---------- */
@@ -366,7 +352,7 @@
 
 @media (max-width: 1180px) {
   .agents-provider-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .agents-table-head, .agents-row { grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr) 78px 118px 78px 90px 86px; }
+  .agents-table-head, .agents-row { grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr) 78px 118px 90px 86px; }
 }
 
 @media (max-width: 980px) {
@@ -392,7 +378,6 @@
   .agents-cell-association { grid-area: association; justify-content: flex-end; }
   .agents-cell-provider { grid-area: provider; }
   .agents-cell-time { grid-area: time; text-align: right; }
-  .agents-cell-status { display: none; }
   .agents-row-error { grid-column: 1 / -1; }
 }
 

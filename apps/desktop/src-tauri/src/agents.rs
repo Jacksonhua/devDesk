@@ -781,14 +781,44 @@ async fn load_codex_project_catalog(home: &Path) -> Option<CodexProjectCatalog> 
     Some(CodexProjectCatalog { names, roots })
 }
 
+fn parse_codex_package_version(package_dir_name: &str) -> Option<Vec<u64>> {
+    let rest = package_dir_name.strip_prefix("OpenAI.Codex_")?;
+    let version = rest.split('_').next()?;
+    let parts = version
+        .split('.')
+        .map(str::parse::<u64>)
+        .collect::<Result<Vec<_>, _>>()
+        .ok()?;
+    (!parts.is_empty()).then_some(parts)
+}
+
+fn highest_codex_package(candidates: Vec<(Vec<u64>, PathBuf)>) -> Option<PathBuf> {
+    candidates
+        .into_iter()
+        .max_by(|left, right| left.0.cmp(&right.0).then_with(|| left.1.cmp(&right.1)))
+        .map(|(_, executable)| executable)
+}
+
+/// Locate the Codex executable from the highest installed Windows package.
+/// Opening does not evaluate the CLI text version: a newer package is still the
+/// right binary to hand off to. The metadata parser keeps its own version gate.
 fn find_bundled_codex_executable() -> Option<PathBuf> {
     #[cfg(windows)]
     {
-        fn from_readable_windows_apps() -> Option<PathBuf> {
-            let program_files = std::env::var_os("ProgramFiles")?;
+        fn codex_executable_in(install: &Path) -> Option<PathBuf> {
+            let candidate = install.join("app").join("resources").join("codex.exe");
+            candidate.is_file().then_some(candidate)
+        }
+
+        fn from_readable_windows_apps() -> Vec<(Vec<u64>, PathBuf)> {
+            let Some(program_files) = std::env::var_os("ProgramFiles") else {
+                return Vec::new();
+            };
             let windows_apps = PathBuf::from(program_files).join("WindowsApps");
-            let mut packages: Vec<_> = fs::read_dir(windows_apps)
-                .ok()?
+            let Ok(entries) = fs::read_dir(windows_apps) else {
+                return Vec::new();
+            };
+            entries
                 .filter_map(Result::ok)
                 .filter(|entry| {
                     entry
@@ -797,54 +827,56 @@ fn find_bundled_codex_executable() -> Option<PathBuf> {
                         .starts_with("OpenAI.Codex_")
                         && entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false)
                 })
-                .collect();
-            packages.sort_by_key(|entry| std::cmp::Reverse(entry.file_name()));
-            packages
-                .into_iter()
-                .map(|package| {
-                    package
-                        .path()
-                        .join("app")
-                        .join("resources")
-                        .join("codex.exe")
+                .filter_map(|entry| {
+                    let name = entry.file_name();
+                    let version = parse_codex_package_version(&name.to_string_lossy())?;
+                    let executable = codex_executable_in(&entry.path())?;
+                    Some((version, executable))
                 })
-                .find(|candidate| candidate.is_file())
+                .collect()
         }
 
-        fn from_appx_package_query() -> Option<PathBuf> {
-            // WindowsApps root listing is denied to unelevated users on current
-            // Windows. The read-only package query returns the installed
-            // location without requiring elevation.
+        fn from_appx_package_query() -> Vec<(Vec<u64>, PathBuf)> {
+            // WindowsApps root listing may be denied to unelevated users on current
+            // Windows. The read-only package query lists installed locations without
+            // requiring elevation; we choose the highest package version ourselves
+            // instead of trusting string sorting in PowerShell.
             let mut command = Command::new("powershell.exe");
             command
                 .args([
                     "-NoProfile",
                     "-NonInteractive",
                     "-Command",
-                    "Get-AppxPackage -Name 'OpenAI.Codex' | Sort-Object Version -Descending | Select-Object -First 1 -ExpandProperty InstallLocation",
+                    "Get-AppxPackage -Name 'OpenAI.Codex' | ForEach-Object { \"$($_.Version)|$($_.InstallLocation)\" }",
                 ])
                 .stdin(Stdio::null())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::null());
             use std::os::windows::process::CommandExt;
             command.creation_flags(0x08000000);
-            let output = command.output().ok()?;
+            let Ok(output) = command.output() else {
+                return Vec::new();
+            };
             if !output.status.success() {
-                return None;
+                return Vec::new();
             }
             let text = String::from_utf8_lossy(&output.stdout);
-            let install = text.lines().map(str::trim).find(|line| !line.is_empty())?;
-            if install.len() > 1024 {
-                return None;
-            }
-            let candidate = PathBuf::from(install)
-                .join("app")
-                .join("resources")
-                .join("codex.exe");
-            candidate.is_file().then_some(candidate)
+            text.lines()
+                .filter_map(|line| {
+                    let (version, install) = line.trim().split_once('|')?;
+                    if install.is_empty() || install.len() > 1024 {
+                        return None;
+                    }
+                    let version = parse_codex_package_version(&format!("OpenAI.Codex_{version}_"))?;
+                    let executable = codex_executable_in(Path::new(install))?;
+                    Some((version, executable))
+                })
+                .collect()
         }
 
-        from_readable_windows_apps().or_else(from_appx_package_query)
+        let mut candidates = from_readable_windows_apps();
+        candidates.extend(from_appx_package_query());
+        highest_codex_package(candidates)
     }
     #[cfg(not(windows))]
     {
@@ -2437,5 +2469,27 @@ mod tests {
             .find(|provider| provider.provider_key == CODEX_PROVIDER_KEY)
             .unwrap();
         assert!(codex.source.latest_sync.is_none());
+    }
+}
+
+#[cfg(test)]
+mod open_version_tests {
+    use super::*;
+
+    #[test]
+    fn picks_highest_installed_codex_package_by_numeric_version() {
+        assert_eq!(
+            parse_codex_package_version("OpenAI.Codex_26.1218.6710.0_x64__abc"),
+            Some(vec![26, 1218, 6710, 0])
+        );
+        assert!(parse_codex_package_version("Other.Package_1.0_x64").is_none());
+        let chosen = highest_codex_package(vec![
+            (vec![26, 9, 1000, 0], PathBuf::from("old")),
+            (vec![26, 1218, 6710, 0], PathBuf::from("new")),
+            (vec![26, 10, 0, 0], PathBuf::from("middle")),
+        ])
+        .unwrap();
+        assert_eq!(chosen, PathBuf::from("new"));
+        assert!(highest_codex_package(Vec::new()).is_none());
     }
 }

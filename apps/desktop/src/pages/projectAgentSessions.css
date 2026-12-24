@@ -20,7 +20,7 @@
 .project-agent-sessions-columns,
 .project-agent-sessions-row {
   display: grid;
-  grid-template-columns: minmax(0, 1.8fr) minmax(0, 1.5fr) minmax(110px, 1fr) 82px;
+  grid-template-columns: minmax(0, 1.8fr) minmax(0, 1.5fr) minmax(110px, 1fr);
   column-gap: 14px;
   align-items: center;
 }
@@ -78,7 +78,6 @@
   line-height: 1.5;
   white-space: nowrap;
 }
-.project-agent-session-status { justify-self: start; }
 .project-agent-sessions-note {
   display: flex;
   align-items: flex-start;
@@ -99,5 +98,4 @@
   .project-agent-session-identity,
   .project-agent-session-dir { grid-column: 1 / -1; }
   .project-agent-session-time { font-size: 10px; }
-  .project-agent-session-status { justify-self: end; }
 }

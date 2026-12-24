@@ -1,8 +1,10 @@
 # ADR-0023：用户显式触发的 Codex 外部打开
 
-- **状态：** Accepted
+- **状态：** Superseded by ADR-0024
 - **日期：** 2026-12-24
 - **范围：** 仅 Agents 页上的 Codex 打开入口（0057）；不放宽其他 Provider 或自动启动权限。
+
+> 2026-12-24 补充：本 ADR 的“仅 Codex”和“按元数据版本白名单拦截打开”两项限制已被 [ADR-0024](0024-provider-independent-explicit-open.md) 取代；只读语义、仅用户点击、固定参数数组与无外部写入的原则继续有效。
 
 ## 背景
 

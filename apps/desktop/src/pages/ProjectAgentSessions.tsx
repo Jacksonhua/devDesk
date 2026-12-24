@@ -8,7 +8,7 @@ import {
   type AgentSession,
   type DesktopApi,
 } from '../api';
-import { Button, StatePanel, StatusBadge } from '../ui';
+import { Button, StatePanel } from '../ui';
 import { isoDateTime, localTimestamp } from './projectFormat';
 import './projectAgentSessions.css';
 
@@ -122,7 +122,6 @@ export function ProjectAgentSessions({
             <span>会话</span>
             <span>工作目录</span>
             <span>来源时间</span>
-            <span>状态</span>
           </div>
           {sessions.map((session) => (
             <article
@@ -158,9 +157,6 @@ export function ProjectAgentSessions({
               ) : (
                 <span className="project-agent-session-time is-empty">未提供</span>
               )}
-              <div className="project-agent-session-status">
-                <StatusBadge tone="neutral">{session.status}</StatusBadge>
-              </div>
             </article>
           ))}
         </div>

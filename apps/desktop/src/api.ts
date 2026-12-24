@@ -556,15 +556,20 @@ export interface OpenAvailability {
   message: string | null;
 }
 
-export interface CodexSessionOpenReadiness {
+export interface AgentSessionOpenReadiness {
   session: OpenAvailability;
   directory: OpenAvailability;
 }
 
-/** Read-only preflight for the explicit user-triggered Codex openings (ADR-0023). */
-export interface CodexOpenReadiness {
+/** Read-only opening readiness for one Provider; sessions are keyed by internal session id. */
+export interface ProviderOpenReadiness {
   app: OpenAvailability;
-  sessions: Record<string, CodexSessionOpenReadiness>;
+  sessions: Record<string, AgentSessionOpenReadiness>;
+}
+
+/** Read-only preflight for explicit, user-triggered opening, keyed by Provider key. */
+export interface AgentOpenReadiness {
+  providers: Record<string, ProviderOpenReadiness>;
 }
 
 export type GitHubConnectionState = 'DISCONNECTED' | 'CONNECTED' | 'REAUTH_REQUIRED';
@@ -839,14 +844,14 @@ export interface DesktopApi {
   listAgents(): Promise<AgentProvider[]>;
   /** Explicitly associate (or keep unassociated) one AgentSession; returns the updated provider view. */
   assignAgentSessionProject(sessionId: string, projectId: string | null): Promise<AgentProvider[]>;
-  /** Read-only readiness for explicit external opening; never launches Codex. */
-  getCodexOpenReadiness(): Promise<CodexOpenReadiness>;
-  /** Explicit user-triggered Codex app launch (verified version, no prompt). */
-  openCodexApp(): Promise<void>;
-  /** Explicit user-triggered interactive Codex resume of one indexed Codex session. */
-  openCodexSession(sessionId: string): Promise<void>;
-  /** Explicit user-triggered Codex app opening of one session's validated directory. */
-  openCodexSessionDirectory(sessionId: string): Promise<void>;
+  /** Read-only readiness for explicit external opening; never launches an application. */
+  getAgentOpenReadiness(): Promise<AgentOpenReadiness>;
+  /** Explicit user-triggered launch of one Provider's app (no version gate, no prompt). */
+  openAgentApp(providerKey: string): Promise<void>;
+  /** Explicit user-triggered interactive resume of one indexed session in its Provider. */
+  openAgentSession(sessionId: string): Promise<void>;
+  /** Explicit user-triggered opening of one session's validated directory in its Provider. */
+  openAgentSessionDirectory(sessionId: string): Promise<void>;
   /**
    * Explicitly confirms one exact observed remote candidate identified by
    * `(locatorKind, normalizedLocator)` as a ProjectRepo (no remote access).
@@ -1039,11 +1044,11 @@ export const tauriApi: DesktopApi = {
   listAgents: () => invoke<AgentProvider[]>('list_agents'),
   assignAgentSessionProject: (sessionId: string, projectId: string | null) =>
     invoke<AgentProvider[]>('assign_agent_session_project', { sessionId, projectId }),
-  getCodexOpenReadiness: () => invoke<CodexOpenReadiness>('get_codex_open_readiness'),
-  openCodexApp: () => invoke<void>('open_codex_app'),
-  openCodexSession: (sessionId: string) => invoke<void>('open_codex_session', { sessionId }),
-  openCodexSessionDirectory: (sessionId: string) =>
-    invoke<void>('open_codex_session_directory', { sessionId }),
+  getAgentOpenReadiness: () => invoke<AgentOpenReadiness>('get_agent_open_readiness'),
+  openAgentApp: (providerKey: string) => invoke<void>('open_agent_app', { providerKey }),
+  openAgentSession: (sessionId: string) => invoke<void>('open_agent_session', { sessionId }),
+  openAgentSessionDirectory: (sessionId: string) =>
+    invoke<void>('open_agent_session_directory', { sessionId }),
   confirmProjectRepo: (
     projectId: string,
     locatorKind: RemoteLocatorKind,
