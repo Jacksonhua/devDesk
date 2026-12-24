@@ -689,6 +689,21 @@ export interface GitHubRepo {
   freshness: DataFreshness;
   lastSyncResult: SyncResult | null;
   lastSyncError: SourceReason | null;
+  /**
+   * Open Pull Requests among locally synced, currently returned snapshots.
+   * `null` means Pull Request data has never been synced for this repository
+   * (no page coverage exists); a number — including 0 — comes from real synced
+   * data. Never invented on the client.
+   */
+  openPullRequestCount: number | null;
+  /** Same semantics as `openPullRequestCount`, for Issues. */
+  openIssueCount: number | null;
+  /**
+   * Latest evidence-backed semantic event time (created/merged/closed) among
+   * synced PR/Issue snapshots that GitHub still returns; `null` when no
+   * PR/Issue activity has been synced. `updated_at` is never used.
+   */
+  lastActivityAt: number | null;
 }
 
 /** Result of one explicit sync of the selected GitHub sync scope. */

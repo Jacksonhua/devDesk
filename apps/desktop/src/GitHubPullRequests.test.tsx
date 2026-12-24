@@ -132,6 +132,9 @@ function makeRepo(overrides: Partial<GitHubRepo> = {}): GitHubRepo {
     freshness: 'FRESH',
     lastSyncResult: 'SUCCEEDED',
     lastSyncError: null,
+    openPullRequestCount: 2,
+    openIssueCount: 1,
+    lastActivityAt: T0 - 30_000,
     ...overrides,
   };
 }
@@ -145,6 +148,16 @@ function makeApi(overrides: Partial<DesktopApi> = {}): DesktopApi {
     getGithubIssue: vi.fn(),
     syncGithubIssues: vi.fn(),
     listSources: vi.fn().mockResolvedValue([]),
+    getGitHubConnection: vi.fn().mockResolvedValue({
+      state: 'CONNECTED',
+      connectedAt: T0,
+      accessExpiresAt: null,
+      refreshExpiresAt: null,
+      lastRefreshedAt: null,
+      lastError: null,
+      needsRefresh: false,
+    }),
+    listGithubSyncRepositories: vi.fn().mockResolvedValue([]),
     ...overrides,
   } as unknown as DesktopApi;
 }
@@ -1251,7 +1264,7 @@ describe('GitHub Pull Request routes and navigation', () => {
     expect(within(nav).getByRole('link', { name: 'Settings' }).getAttribute('aria-current')).toBeNull();
   });
 
-  it('offers an accessible 查看 Pull Requests link on the GitHub page and navigates to the real list', async () => {
+  it('offers an accessible 全部 Pull Requests link on the GitHub page and navigates to the real list', async () => {
     const api = makeApi({
       listGithubRepos: vi.fn().mockResolvedValue([]),
       listGithubPullRequests: vi.fn().mockResolvedValue(
@@ -1262,11 +1275,11 @@ describe('GitHub Pull Request routes and navigation', () => {
     renderAt('/github', api);
 
     expect(await screen.findByRole('heading', { level: 1, name: 'GitHub' })).toBeTruthy();
-    const link = await screen.findByRole('link', { name: '查看 Pull Requests' });
+    const link = await screen.findByRole('link', { name: '全部 Pull Requests' });
     expect(link.getAttribute('href')).toBe('/github/pull-requests');
-    expect(link.className).toContain('ui-link-button');
+    expect(link.className).toContain('quiet-link');
     // Existing GitHub page behaviour stays intact alongside the new link.
-    expect(screen.getByRole('button', { name: '同步所选仓库' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '同步仓库' })).toBeTruthy();
 
     fireEvent.click(link);
     expect(await screen.findByRole('heading', { level: 1, name: 'Pull Requests' })).toBeTruthy();

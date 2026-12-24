@@ -131,6 +131,9 @@ function makeRepo(overrides: Partial<GitHubRepo> = {}): GitHubRepo {
     freshness: 'FRESH',
     lastSyncResult: 'SUCCEEDED',
     lastSyncError: null,
+    openPullRequestCount: 2,
+    openIssueCount: 1,
+    lastActivityAt: T0 - 30_000,
     ...overrides,
   };
 }
@@ -166,6 +169,16 @@ function makeApi(overrides: Partial<DesktopApi> = {}): DesktopApi {
     getGithubIssue: vi.fn(),
     syncGithubIssues: vi.fn(),
     listSources: vi.fn().mockResolvedValue([]),
+    getGitHubConnection: vi.fn().mockResolvedValue({
+      state: 'CONNECTED',
+      connectedAt: T0,
+      accessExpiresAt: null,
+      refreshExpiresAt: null,
+      lastRefreshedAt: null,
+      lastError: null,
+      needsRefresh: false,
+    }),
+    listGithubSyncRepositories: vi.fn().mockResolvedValue([]),
     ...overrides,
   } as unknown as DesktopApi;
 }
@@ -1342,7 +1355,7 @@ describe('GitHub Issue routes and navigation', () => {
     expect(within(nav).getByRole('link', { name: 'Settings' }).getAttribute('aria-current')).toBeNull();
   });
 
-  it('offers both 查看 Pull Requests and 查看 Issues links on the GitHub page, preserving existing behavior', async () => {
+  it('offers both 全部 Pull Requests and 全部 Issues links on the GitHub page, preserving existing behavior', async () => {
     const api = makeApi({
       listGithubRepos: vi.fn().mockResolvedValue([]),
       listGithubIssues: vi.fn().mockResolvedValue(
@@ -1353,14 +1366,14 @@ describe('GitHub Issue routes and navigation', () => {
     renderAt('/github', api);
 
     expect(await screen.findByRole('heading', { level: 1, name: 'GitHub' })).toBeTruthy();
-    const prLink = await screen.findByRole('link', { name: '查看 Pull Requests' });
+    const prLink = await screen.findByRole('link', { name: '全部 Pull Requests' });
     expect(prLink.getAttribute('href')).toBe('/github/pull-requests');
-    expect(prLink.className).toContain('ui-link-button');
-    const issueLink = screen.getByRole('link', { name: '查看 Issues' });
+    expect(prLink.className).toContain('quiet-link');
+    const issueLink = screen.getByRole('link', { name: '全部 Issues' });
     expect(issueLink.getAttribute('href')).toBe('/github/issues');
-    expect(issueLink.className).toContain('ui-link-button');
+    expect(issueLink.className).toContain('quiet-link');
     // Existing GitHub page behaviour stays intact alongside the new link.
-    expect(screen.getByRole('button', { name: '同步所选仓库' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '同步仓库' })).toBeTruthy();
 
     fireEvent.click(issueLink);
     expect(await screen.findByRole('heading', { level: 1, name: 'Issues' })).toBeTruthy();

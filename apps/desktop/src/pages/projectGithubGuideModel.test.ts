@@ -102,6 +102,9 @@ function syncedRepo(repositoryId = '101', fullName = 'Acme/Alpha'): GitHubRepo {
     freshness: 'FRESH',
     lastSyncResult: null,
     lastSyncError: null,
+    openPullRequestCount: null,
+    openIssueCount: null,
+    lastActivityAt: null,
   };
 }
 

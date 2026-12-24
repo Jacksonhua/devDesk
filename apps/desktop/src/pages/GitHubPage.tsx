@@ -1,7 +1,9 @@
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { ExternalLink, Settings2 } from 'lucide-react';
 
 import { tauriApi, type DesktopApi, type GitHubRepo, type Source } from '../api';
-import { Button, PageHeader, StatePanel, StatusBadge } from '../ui';
+import { Button, PageHeader, SearchField, SelectField, StatePanel, StatusBadge } from '../ui';
 import {
   SOURCE_FRESHNESS_LABEL,
   SOURCE_HEALTH_LABEL,
@@ -13,13 +15,60 @@ import {
 } from './sourceFormat';
 import { isoDateTime, localTimestamp } from './projectFormat';
 import { useGithubRepos } from './useGithubRepos';
+import { GITHUB_APP_INSTALL_URL, GITHUB_CHOOSE_REPOS_LABEL } from './projectGithubGuideModel';
 
 interface GitHubPageProps {
   api?: DesktopApi;
 }
 
-/** Health, latest sync coverage and freshness are shown as separate facts, never merged. */
-function GitHubSourceSummary({
+type RepoStatusFilter = 'all' | 'fresh' | 'stale' | 'unverified' | 'sync-failed';
+
+const REPO_STATUS_OPTIONS: { value: RepoStatusFilter; label: string }[] = [
+  { value: 'all', label: '状态：全部' },
+  { value: 'fresh', label: '数据正常' },
+  { value: 'stale', label: '数据已过期' },
+  { value: 'unverified', label: '尚未同步' },
+  { value: 'sync-failed', label: '最近同步失败' },
+];
+
+/**
+ * The honest data state of one repository card. Freshness, the latest per-repo
+ * sync result and the connection state are separate facts (ADR-0009): a failed
+ * sync never turns existing data stale, and "not synced" is not a zero.
+ */
+type RepoDataState = 'fresh' | 'stale' | 'unverified' | 'sync-failed';
+
+function repoDataState(repo: GitHubRepo): RepoDataState {
+  if (repo.lastSyncResult === 'FAILED') return 'sync-failed';
+  if (repo.freshness === 'FRESH') return 'fresh';
+  if (repo.freshness === 'STALE') return 'stale';
+  return 'unverified';
+}
+
+function CountChip({
+  label,
+  count,
+  href,
+  ariaLabel,
+}: {
+  label: string;
+  count: number | null;
+  href: string;
+  ariaLabel: string;
+}) {
+  // null = PR/Issue data never synced (or currently unavailable): shown as an
+  // explicit unknown, never as a fake 0. A real confirmed 0 shows as "0 条".
+  const known = count !== null;
+  return (
+    <Link className={known ? 'github-count-chip' : 'github-count-chip is-unknown'} to={href} aria-label={ariaLabel}>
+      <span className="github-count-label">{label}</span>
+      <span className="github-count-value">{known ? `${count} 条` : '未同步'}</span>
+    </Link>
+  );
+}
+
+/** Health, latest sync coverage and freshness live here as separate facts, never merged. */
+export function GitHubDiagnosticsPanel({
   source,
   sourceError,
   onRetry,
@@ -241,72 +290,92 @@ function GitHubSourceSummary({
 
 function GitHubRepoCard({ repo }: { repo: GitHubRepo }) {
   const titleId = `github-repo-name-${repo.repositoryId}`;
+  const state = repoDataState(repo);
+
   return (
     <li className="github-repo-item">
       <article
-        className="github-repo-card"
+        className={`github-repo-card${state === 'unverified' ? ' is-unverified' : ''}`}
         data-repository-id={repo.repositoryId}
+        data-state={state}
         aria-labelledby={titleId}
       >
         <header className="github-repo-card-head">
           <div>
-            <p className="eyebrow">GITHUB REPOSITORY · ID {repo.repositoryId}</p>
-            <h3 id={titleId}>{repo.fullName}</h3>
+            <div className="github-repo-title-row">
+              <h3 id={titleId} className="github-repo-name">{repo.fullName}</h3>
+              <span className="github-visibility-tag">
+                {repo.private ? '私有' : '公开'}
+              </span>
+              <a
+                className="github-external-link"
+                href={repo.htmlUrl}
+                target="_blank"
+                rel="noreferrer noopener"
+                aria-label={`在 GitHub 打开 ${repo.fullName}`}
+              >
+                <ExternalLink size={15} strokeWidth={1.8} aria-hidden="true" />
+              </a>
+            </div>
             <p className="github-repo-description">{repo.description ?? '（无描述）'}</p>
           </div>
-          <div className="github-repo-badges">
-            <StatusBadge tone={repo.private ? 'neutral' : 'info'}>
-              {repo.private ? '私有' : '公开'}
-            </StatusBadge>
-            <StatusBadge tone="neutral">{repo.visibility}</StatusBadge>
-            {repo.archived && <StatusBadge tone="attention">已归档</StatusBadge>}
-            {repo.fork && <StatusBadge tone="neutral">Fork</StatusBadge>}
-          </div>
+          {repo.archived && <StatusBadge tone="attention">已归档</StatusBadge>}
         </header>
 
-        <dl className="github-repo-facts">
-          <div>
-            <dt>数据鲜度 · FRESHNESS</dt>
-            <dd>
-              <StatusBadge tone={sourceFreshnessTone(repo.freshness)}>
-                {repo.freshness}
-              </StatusBadge>
-              <span className="source-status-label">{SOURCE_FRESHNESS_LABEL[repo.freshness]}</span>
-            </dd>
-          </div>
-          <div>
-            <dt>最近成功确认</dt>
-            <dd>
-              <time dateTime={isoDateTime(repo.lastConfirmedAt)}>
-                {localTimestamp(repo.lastConfirmedAt)}
-              </time>
-            </dd>
-          </div>
-          <div>
-            <dt>最近单仓库同步 · SYNC RESULT</dt>
-            <dd>
-              {repo.lastSyncResult ? (
-                <>
-                  <StatusBadge tone={sourceSyncTone(repo.lastSyncResult)}>
-                    {repo.lastSyncResult}
-                  </StatusBadge>
-                  <span className="source-status-label">
-                    {SOURCE_SYNC_LABEL[repo.lastSyncResult]}
-                  </span>
-                </>
-              ) : (
-                '尚无单仓库同步结果'
-              )}
-            </dd>
-          </div>
-        </dl>
+        <div className="github-repo-counts">
+          <CountChip
+            label="PR"
+            count={repo.openPullRequestCount}
+            href="/github/pull-requests"
+            ariaLabel={`查看 ${repo.fullName} 的 Pull Requests（${
+              repo.openPullRequestCount === null ? '尚未同步' : `${repo.openPullRequestCount} 条开放`
+            }）`}
+          />
+          <CountChip
+            label="Issues"
+            count={repo.openIssueCount}
+            href="/github/issues"
+            ariaLabel={`查看 ${repo.fullName} 的 Issues（${
+              repo.openIssueCount === null ? '尚未同步' : `${repo.openIssueCount} 条开放`
+            }）`}
+          />
+        </div>
 
-        {repo.lastSyncError && (
-          <p className="source-reason">
-            {repo.lastSyncError.message}
-            <span className="source-reason-code">{repo.lastSyncError.code}</span>
-          </p>
-        )}
+        <p className="github-repo-data-state">
+          <StatusBadge tone={sourceFreshnessTone(repo.freshness)}>
+            {repo.freshness === 'FRESH' ? '数据正常' : repo.freshness === 'STALE' ? '数据已过期' : '尚未同步'}
+          </StatusBadge>
+          {state === 'sync-failed' && <StatusBadge tone="attention">最近同步失败</StatusBadge>}
+          {repo.lastActivityAt !== null && (
+            <>
+              <span className="github-state-sep">·</span>
+              <span>
+                最近活动{' '}
+                <time dateTime={isoDateTime(repo.lastActivityAt)}>
+                  {localTimestamp(repo.lastActivityAt)}
+                </time>
+              </span>
+            </>
+          )}
+          <span className="github-state-sep">·</span>
+          <span>
+            {state === 'unverified'
+              ? '尚未同步'
+              : (
+                <>
+                  快照时间{' '}
+                  <time dateTime={isoDateTime(repo.lastConfirmedAt)}>
+                    {localTimestamp(repo.lastConfirmedAt)}
+                  </time>
+                </>
+              )}
+          </span>
+          {state === 'sync-failed' && repo.lastSyncError && (
+            <span className="source-reason github-repo-sync-error">
+              上次同步失败：{repo.lastSyncError.message}
+            </span>
+          )}
+        </p>
 
         <footer className="github-repo-card-footer">
           <Link className="quiet-link" to={`/github/${repo.repositoryId}`}>
@@ -322,6 +391,9 @@ export function GitHubPage({ api = tauriApi }: GitHubPageProps) {
   const {
     repos,
     source,
+    connection,
+    connectionError,
+    selectedRepos,
     loading,
     loadError,
     sourceError,
@@ -332,25 +404,39 @@ export function GitHubPage({ api = tauriApi }: GitHubPageProps) {
     sync,
   } = useGithubRepos(api);
 
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<RepoStatusFilter>('all');
+
   const initialLoading = loading && repos === null && loadError === null;
+  const connected = connection?.state === 'CONNECTED';
+
+  const filteredRepos = useMemo(() => {
+    if (repos === null) return null;
+    const query = search.trim().toLowerCase();
+    return repos.filter((repo) => {
+      if (query && !`${repo.fullName} ${repo.description ?? ''}`.toLowerCase().includes(query)) {
+        return false;
+      }
+      if (statusFilter !== 'all' && repoDataState(repo) !== statusFilter) return false;
+      return true;
+    });
+  }, [repos, search, statusFilter]);
 
   return (
     <div className="page-frame github-page" aria-busy={loading || busy}>
       <PageHeader
         eyebrow="CONNECTIONS / GITHUB"
         title="GitHub"
-        description="只读查看已同步的 GitHub 仓库快照、稳定身份与同步诊断。DevDesk 不会在 GitHub 上创建、修改、评审或触发任何操作。"
+        description="查看和了解已关联的 GitHub 仓库及其动态信息。"
         actions={(
           <>
-            <Link className="ui-link-button" to="/github/pull-requests">
-              查看 Pull Requests
-            </Link>
-            <Link className="ui-link-button" to="/github/issues">
-              查看 Issues
-            </Link>
-            <Button onClick={() => { void sync(); }} disabled={busy || loading}>
-              {busy ? '正在同步…' : '同步所选仓库'}
+            <Button variant="quiet" onClick={() => { void sync(); }} disabled={busy || loading}>
+              {busy ? '正在同步…' : '同步仓库'}
             </Button>
+            <Link className="ui-link-button" to="/settings">
+              <Settings2 size={15} strokeWidth={1.8} aria-hidden="true" />
+              连接设置
+            </Link>
           </>
         )}
       />
@@ -366,7 +452,7 @@ export function GitHubPage({ api = tauriApi }: GitHubPageProps) {
         <StatePanel
           kind="loading"
           title="正在读取 GitHub 仓库…"
-          description="通过 Tauri IPC 读取本地已同步的仓库快照与 GitHub 来源诊断；加载时不会访问 GitHub。"
+          description="通过 Tauri IPC 读取本地已同步的仓库快照与连接状态；加载时不会访问 GitHub。"
         />
       )}
 
@@ -384,43 +470,164 @@ export function GitHubPage({ api = tauriApi }: GitHubPageProps) {
       )}
 
       {!initialLoading && (
-        <GitHubSourceSummary
-          source={source}
-          sourceError={sourceError}
-          onRetry={() => { void reload(); }}
-          reloading={loading}
-          busy={busy}
-        />
-      )}
-
-      {repos !== null && repos.length === 0 && (
-        <StatePanel
-          kind="empty"
-          title="还没有同步的 GitHub 仓库"
-          description="DevDesk 只同步你在 Settings 的“GitHub 连接 / 同步仓库范围”中明确选择且当前可用的仓库。请先连接 GitHub 并选择仓库，然后回到这里点击“同步所选仓库”。"
-          action={(
-            <Link className="ui-link-button" to="/settings">
-              前往 Settings 选择同步仓库范围
-            </Link>
+        <div className="github-connection-strip" data-state={connection?.state ?? 'UNKNOWN'}>
+          {connectionError && (
+            <span className="github-connection-text" role="alert">
+              无法读取连接状态：{connectionError}
+            </span>
           )}
-        />
+          {!connectionError && (
+            <>
+              <StatusBadge
+                tone={connected ? 'success' : connection?.state === 'REAUTH_REQUIRED' ? 'attention' : 'neutral'}
+              >
+                {connected ? '已连接' : connection?.state === 'REAUTH_REQUIRED' ? '需要重新授权' : '未连接'}
+              </StatusBadge>
+              {source !== null && source.latestSync !== null && (
+                <span className="github-connection-text">
+                  最近同步{' '}
+                  <time dateTime={isoDateTime(source.latestSync.startedAt)}>
+                    {localTimestamp(source.latestSync.startedAt)}
+                  </time>
+                </span>
+              )}
+              {source !== null && source.latestSync === null && (
+                <span className="github-connection-text">尚未同步</span>
+              )}
+            </>
+          )}
+          <span className="github-connection-spacer" />
+          <button
+            type="button"
+            className="github-diagnostics-toggle"
+            aria-label="跳转到连接与同步诊断"
+            onClick={() => {
+              document
+                .getElementById('github-diagnostics')
+                ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }}
+          >
+            连接与同步诊断
+          </button>
+        </div>
       )}
 
-      {repos !== null && repos.length > 0 && (
+      {!initialLoading && !loadError && (
         <section className="github-repos-section" aria-labelledby="github-repos-title">
           <div className="github-section-heading">
             <div>
-              <p className="eyebrow">SYNCED REPOSITORIES</p>
-              <h2 id="github-repos-title">已同步的 GitHub 仓库</h2>
+              <h2 id="github-repos-title">我的仓库</h2>
             </div>
-            <span className="project-count">{repos.length} 个（本地快照）</span>
+            <div className="github-global-links">
+              <Link className="quiet-link" to="/github/pull-requests">全部 Pull Requests</Link>
+              <Link className="quiet-link" to="/github/issues">全部 Issues</Link>
+            </div>
+            {filteredRepos !== null && (
+              <span className="project-count">
+                {filteredRepos.length === repos?.length
+                  ? `${repos.length} 个`
+                  : `${filteredRepos.length} / ${repos?.length ?? 0} 个`}
+              </span>
+            )}
           </div>
-          <ul className="github-repo-list">
-            {repos.map((repo) => (
-              <GitHubRepoCard key={repo.repositoryId} repo={repo} />
-            ))}
-          </ul>
+
+          {repos !== null && repos.length > 0 && (
+            <div className="github-repo-toolbar">
+              <SearchField
+                label="搜索仓库"
+                className="github-repo-search"
+                placeholder="搜索 owner / repo 或描述"
+                value={search}
+                onChange={(event) => { setSearch(event.target.value); }}
+              />
+              <SelectField
+                label="筛选仓库"
+                className="github-repo-filter"
+                value={statusFilter}
+                onChange={(event) => { setStatusFilter(event.target.value as RepoStatusFilter); }}
+              >
+                {REPO_STATUS_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>{option.label}</option>
+                ))}
+              </SelectField>
+            </div>
+          )}
+
+          {repos !== null && repos.length > 0 && filteredRepos !== null && filteredRepos.length === 0 && (
+            <StatePanel
+              kind="empty"
+              title="没有匹配的仓库"
+              description="当前搜索或筛选条件下没有仓库。调整条件后重试。"
+            />
+          )}
+
+          {repos !== null && repos.length === 0 && (
+            <StatePanel
+              kind="empty"
+              title={
+                connected
+                  ? selectedRepos !== null && selectedRepos.length === 0
+                    ? '还没有加入同步范围的仓库'
+                    : '已选择仓库，尚未同步'
+                  : '还没有可展示的仓库'
+              }
+              description={
+                connected
+                  ? selectedRepos !== null && selectedRepos.length === 0
+                    ? 'DevDesk 只读取你在连接设置中明确选择的仓库；未选择的仓库不会被读取。'
+                    : '仓库已加入同步范围，但还没有同步过数据。点击右上角「同步仓库」开始第一次同步。'
+                  : '连接 GitHub 并选择仓库后，这里会显示它们的 Pull Requests、Issues 与动态信息。'
+              }
+              action={(
+                connected && selectedRepos !== null && selectedRepos.length > 0
+                  ? <Button onClick={() => { void sync(); }} disabled={busy || loading}>同步仓库</Button>
+                  : <Link className="ui-link-button" to="/settings">前往连接设置</Link>
+              )}
+            />
+          )}
+
+          {filteredRepos !== null && filteredRepos.length > 0 && (
+            <ul className="github-repo-list">
+              {filteredRepos.map((repo) => (
+                <GitHubRepoCard key={repo.repositoryId} repo={repo} />
+              ))}
+            </ul>
+          )}
         </section>
+      )}
+
+      {!initialLoading && !loadError && (
+        <details className="github-diagnostics" id="github-diagnostics">
+          <summary>连接与同步诊断</summary>
+          <div className="github-diagnostics-body">
+            <GitHubDiagnosticsPanel
+              source={source}
+              sourceError={sourceError}
+              onRetry={() => { void reload(); }}
+              reloading={loading}
+              busy={busy}
+            />
+            <section className="github-scope-block github-diagnostics-scope" aria-labelledby="github-diagnostics-scope-title">
+              <h3 id="github-diagnostics-scope-title">授权范围</h3>
+              <p className="panel-copy">
+                GitHub App 的安装与仓库访问范围只在 GitHub 上管理；DevDesk 只读取你明确加入读取列表的仓库，
+                不会修改 GitHub 上的安装范围。连接、重新授权与选择仓库都在连接设置中完成。
+              </p>
+              <p className="github-diagnostics-actions">
+                <a
+                  className="github-app-install-link"
+                  href={GITHUB_APP_INSTALL_URL}
+                  target="_blank"
+                  rel="noreferrer noopener"
+                >
+                  {GITHUB_CHOOSE_REPOS_LABEL}
+                  <ExternalLink size={13} strokeWidth={1.9} aria-hidden="true" />
+                </a>
+                <Link className="quiet-link" to="/settings">打开连接设置</Link>
+              </p>
+            </section>
+          </div>
+        </details>
       )}
     </div>
   );
