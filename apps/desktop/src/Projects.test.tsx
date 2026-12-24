@@ -635,7 +635,7 @@ describe('AgentSession project visibility', () => {
       id: 'candidate',
       externalSessionId: 'candidate-session',
       projectAssociation: 'CANDIDATE',
-      candidateProjects: [{ id: 'project-demo', name: 'demo' }],
+      candidateProjects: [{ id: 'project-demo', name: 'demo', basis: 'PATH_ROOT', matchedPath: 'C:\\work\\demo' }],
     });
     const otherProjectSession = agentSessionFixture({
       id: 'other',
@@ -673,7 +673,7 @@ describe('AgentSession project visibility', () => {
       id: 'candidate',
       externalSessionId: 'candidate-session',
       projectAssociation: 'CANDIDATE',
-      candidateProjects: [{ id: 'project-demo', name: 'demo' }],
+      candidateProjects: [{ id: 'project-demo', name: 'demo', basis: 'PATH_ROOT', matchedPath: 'C:\\work\\demo' }],
     });
     const api = makeApi({
       getProject: vi.fn().mockResolvedValue(project),

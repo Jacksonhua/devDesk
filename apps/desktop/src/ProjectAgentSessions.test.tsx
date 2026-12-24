@@ -70,7 +70,7 @@ describe('ProjectAgentSessions', () => {
       projectId: null,
       project: null,
       projectAssociation: 'CANDIDATE',
-      candidateProjects: [{ id: 'project-demo', name: 'demo' }],
+      candidateProjects: [{ id: 'project-demo', name: 'demo', basis: 'PATH_ROOT', matchedPath: 'C:\\work\\demo' }],
     });
     const other = session({
       id: 'other',
@@ -95,7 +95,7 @@ describe('ProjectAgentSessions', () => {
       projectId: null,
       project: null,
       projectAssociation: 'CANDIDATE',
-      candidateProjects: [{ id: 'project-demo', name: 'demo' }],
+      candidateProjects: [{ id: 'project-demo', name: 'demo', basis: 'PATH_ROOT', matchedPath: 'C:\\work\\demo' }],
     });
     const api = mockApi(vi.fn().mockResolvedValue([provider([candidate])]));
     renderSection(api);

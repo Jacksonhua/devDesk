@@ -4,7 +4,7 @@ use std::process::Command;
 
 use devdesk_lib::agent_projects::{
     assign_session_project, canonical_working_directory, reconcile_auto_associations,
-    AgentProjectAssociation,
+    AgentProjectAssociation, AgentProjectBasis,
 };
 use devdesk_lib::agents::list_agents;
 use devdesk_lib::database::{initialize_database, Database};
@@ -157,6 +157,16 @@ async fn shared_root_is_a_candidate_and_user_can_confirm_change_or_keep_unlinked
             .collect::<Vec<_>>(),
         vec!["p1", "p2"]
     );
+    // Two Projects explicitly share the same root: the evidence is an exact path
+    // match, reported per candidate together with the matched path.
+    assert!(before
+        .candidate_projects
+        .iter()
+        .all(|candidate| candidate.basis == AgentProjectBasis::PathRoot));
+    assert!(before
+        .candidate_projects
+        .iter()
+        .all(|candidate| candidate.matched_path.is_some()));
     let stored: Option<String> =
         sqlx::query_scalar("SELECT project_id FROM agent_sessions WHERE id = 's1'")
             .fetch_one(database.pool())
@@ -395,4 +405,14 @@ async fn worktrees_stay_independent_and_shared_common_dir_only_offers_candidates
             .collect::<Vec<_>>(),
         vec!["linked", "main"]
     );
+    // The sibling worktree is only reachable through the shared Git common dir,
+    // so every candidate here is weak evidence and never auto-links.
+    assert!(get("s-wt2")
+        .candidate_projects
+        .iter()
+        .all(|candidate| candidate.basis == AgentProjectBasis::GitCommon));
+    assert!(get("s-wt2")
+        .candidate_projects
+        .iter()
+        .all(|candidate| candidate.matched_path.is_some()));
 }
