@@ -27,6 +27,7 @@
 16. **提交前必须跑“直接受影响的旧测试”。** 除新测试外，实现者要运行所有直接受影响的旧测试文件／测试二进制（仍不是全量）。涉及 migration 时必须全局 grep 并更新所有硬编码 schema 表清单、migration 版本/数量断言，并运行这些 schema 测试；新增或修改事件生产者时必须 grep ActivityEvent 的数量/列表断言并运行受影响旧测试，禁止只测新文件或靠放宽断言通过。最终 `cargo fmt --all -- --check` 与 `cargo clippy --all-targets -- -D warnings` 必须包含测试 target；只跑 `--lib` 不算通过。
 17. **最终门禁一次有效执行，先检查环境再启动。** 全量前端前先看 CPU／内存与高负载进程；全量 test 与 build 不并发运行。高负载时首次就直接用受控 `--maxWorkers=2 --testTimeout=20000` 并记录原因，不先默认跑失败两轮再换参数。环境超时可按失败名单定点复跑；只有真实断言失败或代码再次变更才重跑全量。日志写文件并只读失败名/计数，不打印整段 DOM 或全量测试输出。启动门禁前确认最新 main 已合入、工作树干净、受影响旧测试已过。
 18. **构建缓存缺失要记录并先查后编，不能靠反复换目录兜底。** 每个任务/最终门禁使用独立 `CARGO_TARGET_DIR`；复用已有 target 前检查 `debug|release/build/libsqlite3-sys-*/out/bindgen.rs` 及生成文件是否存在，缺失就直接换新 target、不清共享目录，也不原目录反复重编。把 target 路径、profile、缺失文件、失败命令与时间戳写入任务报告及 [并行协作规范](docs/workflows/parallel-tasks-and-subagents.md) 的 0016 复盘。`libsqlite3-sys` bindgen 文件反复丢失的根因尚未闭环；下一个任务前必须先做最小复现/诊断，不得再把“换 target 全量重编”当成问题已解决。
+19. **运行桌面应用默认用 `tauri dev`，不得为了看一眼页面反复 `tauri build`。** 开发、UI 迭代和真实窗口走查统一在任务 worktree 用可复用的后台 `pnpm --dir apps/desktop tauri dev` 实例（独立 `CARGO_TARGET_DIR`，同一时间只保留一个自己管理的实例）；纯前端改动由 Vite 热更新，只有 Rust 改动才需要它重新编译。`pnpm --dir apps/desktop build` 是 `tsc --noEmit && vite build` 的编译门禁，不等于启动应用。`tauri build --debug --no-bundle` 或 release/bundle 只在三种情况执行：验证合并后 main 的最终静态产物、必须检查前端已嵌入的独立 exe，或用户明确要求交付可执行文件；执行前要在报告里写明理由，同一最终树尽量只做一次。退出或不再需要时停止自己启动的 dev/build 进程，不留后台 Vite/Tauri 实例。不得以“方便截图/稳定”为默认理由反复构建。
 
 ## 1. 开始工作前
 
