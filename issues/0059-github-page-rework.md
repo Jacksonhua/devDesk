@@ -4,9 +4,10 @@ title: "GitHub 页面重构：仓库主体信息架构"
 milestone: M3
 type: AFK
 label: ready-for-agent
-status: in_progress
+status: done
 blocked_by: []
 started_at: 2026-12-24T16:33:55.133Z
+completed_at: 2026-12-24T17:19:45.903Z
 ---
 
 # 0059 — GitHub 页面重构：仓库主体信息架构
