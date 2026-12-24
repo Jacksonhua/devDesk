@@ -1836,7 +1836,7 @@ async fn version_5_database_upgrades_to_task_schema_and_preserves_existing_data(
         ("project_paths", 1),
         ("project_path_git_snapshots", 1),
         ("project_repos", 1),
-        ("sources", 5),
+        ("sources", 6),
         ("source_sync_records", 1),
         ("source_sync_coverage", 1),
     ] {
@@ -1927,7 +1927,7 @@ async fn version_5_database_upgrades_to_task_schema_and_preserves_existing_data(
     assert_eq!(count(&reopened, "projects").await, 1);
     assert_eq!(count(&reopened, "project_paths").await, 1);
     assert_eq!(count(&reopened, "project_repos").await, 1);
-    assert_eq!(count(&reopened, "sources").await, 5);
+    assert_eq!(count(&reopened, "sources").await, 6);
     assert_eq!(count(&reopened, "activity_events").await, 1);
     assert_eq!(count(&reopened, "persistence_checks").await, 1);
 }
