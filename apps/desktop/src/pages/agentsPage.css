@@ -1,4 +1,4 @@
-/* Agents workspace: provider summary, association totals, session table and drawer. */
+/* Agents workspace: provider cards, association prompt, session table and drawer. */
 
 .agents-page {
   display: flex;
@@ -23,26 +23,6 @@
 
 .agents-spin { animation: agents-spin 1s linear infinite; }
 @keyframes agents-spin { to { transform: rotate(360deg); } }
-
-/* ---------- association totals ---------- */
-.agents-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
-.agents-stat {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  min-width: 0;
-  padding: 13px 15px 12px;
-  border: 1px solid var(--ds-border);
-  border-radius: var(--ds-radius-md);
-  background: var(--ds-surface);
-}
-.agents-stat.is-pending.has-pending { border-color: var(--ds-amber-border); }
-.agents-stat-label { color: var(--ds-text-faint); font-family: var(--ds-font-mono); font-size: 9.5px; letter-spacing: .09em; }
-.agents-stat-value { display: flex; align-items: baseline; flex-wrap: wrap; gap: 3px 7px; color: var(--ds-text); font-family: var(--ds-font-mono); font-size: 25px; font-weight: 500; line-height: 1.15; }
-.agents-stat-value small { color: var(--ds-text-muted); font-family: var(--ds-font-sans); font-size: 10.5px; font-weight: 400; }
-.agents-stat-note { margin: 0; color: var(--ds-text-faint); font-size: 10px; line-height: 1.5; }
-.agents-stat.is-pending.has-pending .agents-stat-value { color: var(--ds-amber); }
-.agents-stat-breakdown { color: var(--ds-text-muted); }
 
 /* ---------- pending associations ---------- */
 .agents-pending {
@@ -97,48 +77,48 @@
 .agents-pending-more { margin: 8px 0 0; color: var(--ds-text-faint); font-size: 10px; }
 
 /* ---------- provider cards ---------- */
-.agents-provider-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.agents-provider-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
 .agents-provider-card {
   display: flex;
   flex-direction: column;
-  gap: 9px;
+  gap: 8px;
   min-width: 0;
-  padding: 13px 15px 11px;
+  padding: 12px 12px 10px;
   border: 1px solid var(--ds-border);
   border-radius: var(--ds-radius-md);
   background: var(--ds-surface);
 }
-.agents-provider-head { display: flex; align-items: flex-start; gap: 9px; }
+.agents-provider-head { display: flex; align-items: flex-start; gap: 7px; }
 .agents-provider-icon {
-  width: 27px; height: 27px; flex: none; display: grid; place-items: center;
-  border-radius: 7px; border: 1px solid var(--ds-border); background: var(--ds-surface-raised); color: var(--ds-text-secondary);
+  width: 25px; height: 25px; flex: none; display: grid; place-items: center;
+  border-radius: 6px; border: 1px solid var(--ds-border); background: var(--ds-surface-raised); color: var(--ds-text-secondary);
 }
 .agents-provider-identity { flex: 1; min-width: 0; }
-.agents-provider-title-row { display: flex; align-items: center; gap: 6px; }
-.agents-provider-title-row h2 { margin: 0; color: var(--ds-text); font-size: 13px; font-weight: 600; letter-spacing: -.01em; line-height: 1.35; }
+.agents-provider-title-row { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.agents-provider-title-row h2 { min-width: 0; margin: 0; overflow: hidden; color: var(--ds-text); font-size: 12px; font-weight: 600; letter-spacing: -.01em; line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
 .agents-health-pill {
-  flex: none; display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 999px;
-  background: var(--ds-surface-active); color: var(--ds-text-muted); font-family: var(--ds-font-mono); font-size: 9.5px;
+  flex: none; display: inline-flex; align-items: center; gap: 3px; padding: 2px 6px; border-radius: 999px;
+  background: var(--ds-surface-active); color: var(--ds-text-muted); font-family: var(--ds-font-mono); font-size: 9px;
 }
 .agents-health-pill i { width: 4px; height: 4px; border-radius: 50%; background: currentColor; }
 .agents-health-pill.is-ok { color: var(--ds-sage); background: rgba(141, 184, 164, .1); }
 .agents-health-pill.is-attention { color: var(--ds-amber); background: var(--ds-amber-bg); }
-.agents-provider-sub { margin: 2px 0 0; color: var(--ds-text-faint); font-size: 10px; line-height: 1.5; }
-.agents-provider-facts { display: flex; gap: 26px; margin: 0; padding: 9px 0 10px; border-top: 1px solid var(--ds-border); }
+.agents-provider-sub { margin: 2px 0 0; color: var(--ds-text-faint); font-size: 9.5px; line-height: 1.5; white-space: nowrap; }
+.agents-provider-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; gap: 10px; margin: 0; padding: 8px 0; border-top: 1px solid var(--ds-border); }
 .agents-provider-facts > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .agents-provider-facts dt { color: var(--ds-text-faint); font-size: 9.5px; }
-.agents-provider-facts dd { margin: 0; color: var(--ds-text-secondary); font-size: 11px; line-height: 1.4; }
+.agents-provider-facts dd { margin: 0; color: var(--ds-text-secondary); font-size: 10px; line-height: 1.4; white-space: nowrap; }
 .agents-provider-facts dd.is-attention { color: var(--ds-amber); }
-.agents-source-toggle { display: inline-flex; align-items: center; gap: 5px; color: var(--ds-text-secondary); font-size: 11px; white-space: nowrap; cursor: pointer; }
+.agents-source-toggle { display: inline-flex; align-items: center; gap: 4px; color: var(--ds-text-secondary); font-size: 10px; white-space: nowrap; cursor: pointer; }
 .agents-source-toggle input { width: 12px; height: 12px; accent-color: var(--ds-accent-solid); }
-.agents-provider-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 9px; border-top: 1px solid var(--ds-border); }
-.agents-provider-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
-.agents-refresh-button, .agents-open-app-button { min-height: 28px; padding: 4px 10px; font-size: 11px; }
+.agents-provider-foot { display: flex; align-items: center; justify-content: space-between; gap: 4px; padding-top: 8px; border-top: 1px solid var(--ds-border); }
+.agents-provider-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+.agents-refresh-button, .agents-open-app-button { min-height: 28px; padding: 4px 8px; font-size: 10.5px; }
 .agents-action-error { margin: 0; color: var(--ds-red); font-size: 10.5px; line-height: 1.5; overflow-wrap: anywhere; }
 .agents-missing-value { color: var(--ds-text-faint); font-size: 10.5px; }
 .agents-diagnostics-toggle {
-  display: inline-flex; align-items: center; gap: 3px; padding: 3px 2px;
-  border: 0; border-radius: 4px; background: transparent; color: var(--ds-text-faint); font-size: 10.5px; white-space: nowrap;
+  display: inline-flex; align-items: center; gap: 2px; padding: 3px 1px;
+  border: 0; border-radius: 4px; background: transparent; color: var(--ds-text-faint); font-size: 10px; white-space: nowrap;
 }
 .agents-diagnostics-toggle:hover { color: var(--ds-accent-hover); }
 .agents-diagnostics-toggle:focus-visible { outline: 2px solid var(--ds-accent-hover); outline-offset: 2px; }
@@ -390,14 +370,12 @@
 .agents-open-option-note { margin: 0; color: var(--ds-text-faint); font-size: 9.5px; line-height: 1.5; }
 .agents-open-error { margin: 0; color: var(--ds-red); font-size: 10px; line-height: 1.5; overflow-wrap: anywhere; }
 
-@media (max-width: 1180px) {
+@media (max-width: 1239px) {
   .agents-provider-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .agents-table-head, .agents-row { grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr) 78px 118px 90px 86px; }
 }
 
-@media (max-width: 980px) {
-  .agents-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .agents-stat.is-pending { grid-column: 1 / -1; }
+@media (max-width: 1180px) {
+  .agents-table-head, .agents-row { grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr) 78px 118px 90px 86px; }
 }
 
 @media (max-width: 900px) {
@@ -426,8 +404,6 @@
   .agents-head { flex-direction: column; gap: 12px; }
   .agents-head h1 { font-size: 30px; }
   .agents-head-actions { padding-top: 0; }
-  .agents-stats { grid-template-columns: 1fr; }
-  .agents-stat.is-pending { grid-column: auto; }
   .agents-pending-item { grid-template-columns: minmax(0, 1fr); gap: 6px; }
   .agents-pending-actions { justify-content: flex-start; }
   .agents-toolbar { align-items: stretch; }

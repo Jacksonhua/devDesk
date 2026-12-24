@@ -185,19 +185,8 @@ function associationBadge(row: HTMLElement): string {
   return row.querySelector('.agents-association-badge')?.textContent?.trim() ?? '';
 }
 
-function statsRegion(): HTMLElement {
-  return screen.getByRole('region', { name: 'Agent 会话概览' });
-}
-
-function statValue(label: string): string {
-  const card = within(statsRegion()).getByText(label).closest('.agents-stat');
-  if (!(card instanceof HTMLElement)) throw new Error(`stat not found for ${label}`);
-  const value = card.querySelector('.agents-stat-value');
-  return String(Number.parseInt(value?.textContent?.trim() ?? '', 10));
-}
-
 describe('AgentsPage', () => {
-  it('shows exclusive association totals that add up to the session count', async () => {
+  it('keeps association badges exclusive without rendering the removed overview cards', async () => {
     const sessions = [
       makeSession({ id: 's-auto', externalSessionId: 'auto', projectId: 'p1', project: { id: 'p1', name: 'Alpha', status: 'active' }, projectAssociation: 'AUTO', title: 'Auto session' }),
       makeSession({ id: 's-user', externalSessionId: 'user', projectId: 'p1', project: { id: 'p1', name: 'Alpha', status: 'active' }, projectAssociation: 'USER', title: 'User session' }),
@@ -209,14 +198,13 @@ describe('AgentsPage', () => {
 
     await screen.findByRole('heading', { level: 2, name: 'Codex' });
     expandAllWorkspaces();
-    expect(statValue('已连接 PROVIDER')).toBe('1');
-    expect(statValue('已采集 SESSION')).toBe('4');
-    expect(statValue('待确认关联')).toBe('1');
-    const breakdown = statsRegion().querySelector('.agents-stat-breakdown')?.textContent ?? '';
-    expect(breakdown).toContain('自动关联 1');
-    expect(breakdown).toContain('用户确认 1');
-    expect(breakdown).toContain('未关联 1');
-    expect(statsRegion().textContent).toContain('四类互斥 · 合计 4 = 全部会话');
+    expect(document.querySelector('.agents-stats')).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Agent 会话概览' })).toBeNull();
+    expect(screen.queryByText('已连接 PROVIDER')).toBeNull();
+    expect(screen.queryByText('已采集 SESSION')).toBeNull();
+    expect(screen.queryByText('四类互斥 · 合计 4 = 全部会话')).toBeNull();
+    expect(document.querySelector('.agents-provider-card')).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 2, name: '会话' })).toBeTruthy();
 
     // Every row carries exactly one association badge, so the four buckets are exclusive.
     expect(associationBadge(rowFor('Auto session'))).toBe('自动关联');
@@ -609,7 +597,6 @@ describe('AgentsPage', () => {
     render(<AgentsPage api={makeApi({ listAgents: vi.fn().mockResolvedValue([unavailable]) })} />);
     await screen.findByRole('heading', { level: 2, name: 'Claude Code' });
     expect(screen.getByLabelText('Claude Code 摘要').textContent).toContain('会话0');
-    expect(statValue('已采集 SESSION')).toBe('0');
     // Detailed health stays collapsed in the diagnostics area until asked for.
     expect(screen.queryByText('未找到 Claude Code 会话记录目录。')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Claude Code 诊断与来源详情' }));
