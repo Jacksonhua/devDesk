@@ -98,6 +98,7 @@ async fn seeded_sources_are_unique_and_start_unverified() {
             GIT_SOURCE_ID,
             devdesk_lib::claude_code::CLAUDE_SOURCE_ID,
             devdesk_lib::agents::CODEX_SOURCE_ID,
+            devdesk_lib::dsh::DSH_SOURCE_ID,
             devdesk_lib::opencode::OPENCODE_SOURCE_ID
         ]
     );

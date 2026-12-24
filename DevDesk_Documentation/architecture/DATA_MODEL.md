@@ -85,6 +85,8 @@ V1 不保存摘要、对话正文或工具输出，不从内容推断标题；�
 
 **0022 实现（migration 0020）：** 新增静态 Provider `claude_code` 与唯一 Source `agent_claude_code`。Claude Code 2.1.185 的 JSONL 只读取白名单元数据 `sessionId/cwd/version/timestamp/aiTitle`；message/tool/attachment/lastPrompt/error 文本不进入 AgentSession（`aiTitle` 为显式来源标题）；最早时间戳→started_at、最新→last_activity_at，无可靠 ended_at。已验证记录没有会话级显式状态，全部保持 UNKNOWN 且不生成 AGENT Activity。`version` 缺失/未验证的会话跳过并报部分失败；损坏行跳过但保留其他有效记录。详见 [Claude Code Adapter（0022）](../../docs/design/claude-code-adapter-0022.md)。
 
+**DSH 实现（migration 0021）：** 新增静态 Provider `dsh`（显示名 DeepSeek Harness）与唯一 Source `agent_dsh`。DSH Desktop 0.3.0-rc.4 的会话文件位于 `~/.dsh/sessions/<encoded-workspace>/<id>/session.v4.jsonl.zstd`，只解码首条 `type="session"`、`version=4` 的会话头（`id`、`createdAt`、`cwd`、`origin`）；`origin=subagent|side` 的子会话不进入用户 AgentSession 列表，与 DSH 自身侧栏一致。标题与最近活动只读 `storages/session_projcache/sessions/<id>.json` 的 `rows.title.val` 和 `rows.sessionListMetadata.val.lastPromptAt`（DSH 已接受的客户端标题、最近人工 prompt 时间）；`titleInput`、preview、消息/工具投影不读取。`cwd`→working_directory，`createdAt`→started_at，来源分组键/标签由显式 `cwd` 派生（只作显示标签）。已验证格式没有统一会话级状态证据，全部保持 `UNKNOWN` 且不产生 AGENT Activity。版本/格式不匹配的文件跳过并报部分失败；缓存缺失只令标题/最近活动为空，不丢会话。打开方式为**默认桌面应用**；DSH 的 CLI 继续入口与指定目录打开暂未验证，后端如实返回 `dsh-cli-desktop-managed` / `agent-directory-unsupported`，详情仍展示两个打开通道。详见 [DSH Adapter](../../docs/design/dsh-adapter.md) 与 [ADR-0025](../adr/0025-dsh-metadata-only-agent-provider.md)。
+
 `working_directory` 与 ProjectPath 匹配时，精确命中或唯一归属于一个已确认根路径可自动关联；命中多个 Project，或只能依靠共同 Git 仓库推断时必须保持候选／由用户确认；无候选则保持未关联。monorepo 子目录不创建新 ProjectPath。
 
 ### 2.6 Task
@@ -244,6 +246,6 @@ Task 当前状态表是事实源。Task Service 处理创建、状态变更、�
 - 各 Provider 状态到 ACTIVE／COMPLETED／FAILED／UNKNOWN 的具体映射，需以脱敏样本与测试固定。
 - GitHub Review 只有在未来重新纳入范围时才定义实体与存储；V1 不实现。
 - 除已确认的 Project 归档／别名与 Task 逻辑删除外，其余表的保留与清理策略。
-- DSH 的版本、只读数据契约与实际字段映射；验证前仅保留候选插槽。
+- DSH 后续版本与其他 Provider 新版本的迁移/状态证据映射；当前只固定已测版本。
 - 各来源 TTL 的内部初始值与校准方式；新鲜度按对象／同步范围存放的实现细节。
 - V1 不涉及 Notification 数据模型；不得添加占位通知表或未评审的规则引擎。

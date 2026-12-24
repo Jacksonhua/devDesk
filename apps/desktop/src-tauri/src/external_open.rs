@@ -30,6 +30,7 @@ use crate::agents::CODEX_PROVIDER_KEY;
 use crate::claude_code::{ClaudeCodeAdapter, CLAUDE_PROVIDER_KEY};
 use crate::database::Database;
 use crate::domain::ProjectError;
+use crate::dsh::DSH_PROVIDER_KEY;
 use crate::opencode::{OpenCodeAdapter, OPENCODE_PROVIDER_KEY};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -102,6 +103,7 @@ enum ProviderLaunchKind {
     Codex,
     OpenCode,
     ClaudeCode,
+    Dsh,
 }
 
 /// Resolved launch targets for one Provider.
@@ -131,7 +133,7 @@ impl ProviderLaunchers {
     fn desktop_supported(&self) -> bool {
         matches!(
             self.kind,
-            ProviderLaunchKind::Codex | ProviderLaunchKind::OpenCode
+            ProviderLaunchKind::Codex | ProviderLaunchKind::OpenCode | ProviderLaunchKind::Dsh
         )
     }
 
@@ -161,7 +163,17 @@ impl ProviderLaunchers {
         }
     }
 
+    fn directory_supported(&self) -> bool {
+        !matches!(self.kind, ProviderLaunchKind::Dsh)
+    }
+
     fn cli_availability(&self) -> OpenAvailability {
+        if matches!(self.kind, ProviderLaunchKind::Dsh) {
+            return OpenAvailability::unavailable(
+                "dsh-cli-desktop-managed",
+                "DSH 会话由桌面应用管理，当前没有可用的 CLI 继续入口。",
+            );
+        }
         if self.cli_executable.is_some() {
             OpenAvailability::available()
         } else {
@@ -189,7 +201,7 @@ impl ProviderLaunchers {
         };
         let args = match self.kind {
             ProviderLaunchKind::Codex => vec![OsString::from("app")],
-            ProviderLaunchKind::OpenCode => Vec::new(),
+            ProviderLaunchKind::OpenCode | ProviderLaunchKind::Dsh => Vec::new(),
             ProviderLaunchKind::ClaudeCode => return Err(self.desktop_availability()),
         };
         Ok(AgentLaunchPlan {
@@ -244,6 +256,7 @@ impl ProviderLaunchers {
                 OsString::from("--resume"),
                 OsString::from(external_session_id),
             ],
+            ProviderLaunchKind::Dsh => return Err(self.cli_availability()),
         };
         Ok(AgentLaunchPlan {
             provider_name: self.provider_name,
@@ -256,6 +269,12 @@ impl ProviderLaunchers {
     }
 
     fn directory_plan(&self, directory: &Path) -> Result<AgentLaunchPlan, OpenAvailability> {
+        if matches!(self.kind, ProviderLaunchKind::Dsh) {
+            return Err(OpenAvailability::unavailable(
+                "agent-directory-unsupported",
+                "DeepSeek Harness 当前不支持从 DevDesk 打开指定目录。",
+            ));
+        }
         if self.desktop_supported() {
             let Some(executable) = self.desktop_executable.as_ref() else {
                 return Err(self.desktop_availability());
@@ -276,6 +295,7 @@ impl ProviderLaunchers {
                     current_dir: None,
                 }),
                 ProviderLaunchKind::ClaudeCode => Err(self.desktop_availability()),
+                ProviderLaunchKind::Dsh => unreachable!("DSH directories are handled above"),
             };
         }
         let Some(executable) = self.cli_executable.as_ref() else {
@@ -392,6 +412,12 @@ fn launchers_for_key(provider_key: &str) -> Result<ProviderLaunchers, OpenAvaila
                 cli_executable: executable.is_file().then_some(executable),
             })
         }
+        DSH_PROVIDER_KEY => Ok(ProviderLaunchers {
+            provider_name: "DeepSeek Harness",
+            kind: ProviderLaunchKind::Dsh,
+            desktop_executable: crate::dsh::find_dsh_desktop_executable(),
+            cli_executable: None,
+        }),
         _ => Err(OpenAvailability::unavailable(
             "provider-open-unsupported",
             "该 Provider 暂不支持从 DevDesk 启动。",
@@ -442,7 +468,15 @@ fn build_provider_open_readiness(
                     Some(OpenMethod::Cli) => cli_executable.clone(),
                     None => app.clone(),
                 };
-                let directory = if directory_method.available {
+                let directory = if !launchers.directory_supported() {
+                    OpenAvailability::unavailable(
+                        "agent-directory-unsupported",
+                        format!(
+                            "{} 当前不支持从 DevDesk 打开指定目录。",
+                            launchers.provider_name
+                        ),
+                    )
+                } else if directory_method.available {
                     availability_for(validate_agent_directory(
                         session.working_directory.as_deref(),
                     ))
@@ -750,6 +784,56 @@ mod tests {
         }
     }
 
+    fn dsh_launchers() -> ProviderLaunchers {
+        ProviderLaunchers {
+            provider_name: "DeepSeek Harness",
+            kind: ProviderLaunchKind::Dsh,
+            desktop_executable: Some(PathBuf::from(
+                r"C:\Users\user\AppData\Local\Programs\DeepSeek Harness\DeepSeek Harness.exe",
+            )),
+            cli_executable: None,
+        }
+    }
+
+    #[test]
+    fn dsh_defaults_to_its_desktop_app_and_reports_unavailable_cli_and_directory_honestly() {
+        let dsh = dsh_launchers();
+        assert_eq!(dsh.default_method(), Some(OpenMethod::Desktop));
+        let registered = launchers_for_key("dsh").expect("DSH is a registered Provider");
+        assert_eq!(registered.default_method(), Some(OpenMethod::Desktop));
+        assert!(dsh.desktop_availability().available);
+        assert!(dsh.app_availability().available);
+        let plan = dsh.default_app_plan().unwrap();
+        assert_eq!(plan.executable, dsh.desktop_executable.clone().unwrap());
+        assert!(plan.args.is_empty());
+        assert!(!plan.new_console);
+
+        let cli = dsh.cli_availability();
+        assert!(!cli.available);
+        assert_eq!(cli.code.as_deref(), Some("dsh-cli-desktop-managed"));
+        assert!(dsh
+            .session_cli_plan("session-00000000-0000-4000-8000-000000000000", None)
+            .is_err());
+        let directory = dsh.directory_plan(Path::new(r"C:\work\alpha")).unwrap_err();
+        assert_eq!(
+            directory.code.as_deref(),
+            Some("agent-directory-unsupported")
+        );
+
+        // A missing desktop install stays the desktop default and never turns into CLI.
+        let missing = ProviderLaunchers {
+            desktop_executable: None,
+            ..dsh_launchers()
+        };
+        assert_eq!(missing.default_method(), Some(OpenMethod::Desktop));
+        assert_eq!(
+            missing.app_availability().code.as_deref(),
+            Some("desktop-app-not-found")
+        );
+        assert!(!missing.app_availability().available);
+        assert!(!missing.cli_availability().available);
+    }
+
     #[test]
     fn desktop_is_the_provider_default_and_cli_only_defaults_without_a_desktop_app() {
         // Codex: desktop app is the default, primary plan never opens a console.
@@ -1020,6 +1104,14 @@ mod tests {
             Some(&file),
         )
         .await;
+        insert_session(
+            &database,
+            "s-dsh",
+            "dsh",
+            "session-99999999-9999-4999-8999-999999999999",
+            Some(&valid),
+        )
+        .await;
         let repository = AgentRepository::new(database.pool());
         let rows = repository.list_sessions("codex").await.unwrap();
         let readiness = build_provider_open_readiness(Ok(&codex_launchers()), &rows);
@@ -1096,6 +1188,25 @@ mod tests {
         assert!(!claude_ok.desktop.available);
         assert!(claude_ok.cli.available);
         assert!(claude_ok.directory.available);
+
+        let dsh_rows = repository.list_sessions("dsh").await.unwrap();
+        let dsh_readiness = build_provider_open_readiness(Ok(&dsh_launchers()), &dsh_rows);
+        assert_eq!(dsh_readiness.default_method, Some(OpenMethod::Desktop));
+        assert!(dsh_readiness.app.available);
+        assert!(dsh_readiness.desktop.available);
+        let dsh_session = &dsh_readiness.sessions["s-dsh"];
+        assert_eq!(dsh_session.default_method, Some(OpenMethod::Desktop));
+        assert!(dsh_session.desktop.available);
+        assert!(!dsh_session.cli.available);
+        assert_eq!(
+            dsh_session.cli.code.as_deref(),
+            Some("dsh-cli-desktop-managed")
+        );
+        assert!(!dsh_session.directory.available);
+        assert_eq!(
+            dsh_session.directory.code.as_deref(),
+            Some("agent-directory-unsupported")
+        );
 
         let unavailable = OpenAvailability::unavailable(
             "provider-open-unsupported",

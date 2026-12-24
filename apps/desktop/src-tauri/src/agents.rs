@@ -955,6 +955,9 @@ pub fn adapter_for(provider_key: Option<&str>) -> Option<Box<dyn AgentAdapter>> 
         Some(crate::claude_code::CLAUDE_PROVIDER_KEY) => Some(Box::new(
             crate::claude_code::ClaudeCodeAdapter::for_current_user(),
         )),
+        Some(crate::dsh::DSH_PROVIDER_KEY) => {
+            Some(Box::new(crate::dsh::DshAdapter::for_current_user()))
+        }
         _ => None,
     }
 }

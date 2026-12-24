@@ -44,7 +44,7 @@ DevDesk 不替代 IDE、终端、Git 客户端或 AI Coding Agent，也不负责
 ### 3.2 核心场景
 
 - 在一个页面查看多个项目的最近活动和状态。
-- 查看已验证 Agent 来源（如 Codex、Claude Code、OpenCode）的会话元数据；DSH 数据契约待验证，验证前不算可用来源。
+- 查看已验证 Agent 来源（Codex、OpenCode、Claude Code、DeepSeek Harness）的会话元数据。
 - 查看本地 Git 工作区、分支和提交变化。
 - 查看 GitHub 仓库、PR、Issue 等待处理信息。
 - 使用个人看板管理自己的开发任务。
@@ -124,7 +124,7 @@ V1 的 Needs Attention 规则集合只允许两类确定事项：① 已启用 S
 1. Codex（第一个真实版本与脱敏 fixture 验证）
 2. OpenCode（第二）
 3. Claude Code（第三）
-- DSH（DeepSeek Harness；版本、数据存储和只读契约待验证，仅保留候选 Adapter 插槽，不进入 V1 验收）
+4. DSH（DeepSeek Harness 0.3.0-rc.4；第四，只读会话元数据）
 
 每个 Provider 均须按实际版本探测；此次本地观察到的内部 Schema 不是永久契约。AgentProvider 注册条目只保存稳定 key、显示名与 Adapter 映射，不拥有启用／健康状态；这些运行状态由对应唯一 Source 实例持有。
 
@@ -240,12 +240,12 @@ Notifications 完全移出当前 V1 完成定义：V1 只做 Dashboard 上的被
 - 首次登记 Git 仓库可在有限窗口回填有真实时间的提交，occurred_at 为 committer 时间而非 author 时间；回填显式标记，不伪装成实时发生。
 
 ### P2：Agent 采集
-- 按 Codex → OpenCode → Claude Code 的顺序逐个验证并接入；每个 Provider 按实际版本探测，脱敏 fixture 与测试固定映射，不把当前内部 Schema 当永久契约。
+- 按 Codex → OpenCode → Claude Code → DSH 的顺序逐个验证并接入；每个 Provider 按实际版本探测，脱敏 fixture 与测试固定映射，不把当前内部 Schema 当永久契约。
 - 已确认格式的 Agent 来源可独立检测和采集元数据；Provider 注册信息与 Source 运行状态不重复。
 - 重复扫描不产生重复 Session。
 - 不生成、保存或展示摘要、正文或工具输出，不从内容推断标题；瞬时解码仅限定位元数据且正文立即丢弃。
 - AgentSession 只使用来源证据支持的 `ACTIVE`／`COMPLETED`／`FAILED`／`UNKNOWN`；完成可按证据恢复为 `ACTIVE`，缺失不被推断为完成或失败。
-- DSH 未确认前不得声称已支持。
+- DSH 仅对已验证的 0.3.0-rc.4 会话格式 v4 声明支持；其他版本不得声称已支持。
 
 ### P3：任务与 GitHub
 - 个人任务可创建、编辑、逻辑删除／恢复和自由流转六种状态；DONE 的完成时间正确设置／清空；优先级为可空四级、`due_date` 为可空本机日历日期。
