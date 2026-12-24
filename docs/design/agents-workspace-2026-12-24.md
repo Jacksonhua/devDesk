@@ -59,3 +59,12 @@
 - **不再展示 Session 生命周期状态**：Agents 表格去掉“状态”列与徽标，详情抽屉去掉状态徽标与“状态证据”；Project 详情的 Agent 会话列表与 Task 关联区块也移除了状态徽标。后端 `status/status_native/status_observed_at` 与既有采集/Activity 规则不动，只是 UI 不再把各 Provider 语义不一致的状态呈现为统一结论。关联状态（AUTO/USER/CANDIDATE/UNASSOCIATED）保持独立，仍是唯一用于概览统计的枚举。
 - **测试**：`external_open.rs` 6 个单测覆盖三 Provider 的应用/会话/目录计划、参数固定性、未知 Provider、无效 ID/目录、只读 readiness（不启动真实进程）；`AgentsPage.test.tsx` 15 个用例更新为全 Provider 打开、禁用原因、缺省/不可用 readiness；状态展示相关断言改为“不展示”。全量前端测试与 Rust 测试、构建结果见最终汇报。
 - **真实检查边界**：不点击会真正启动三个应用的按钮；验证通过构建后的真实页面确认三个 Provider 卡片都有“打开应用”、Codex 来源健康仍为 `UNSUPPORTED` 但打开 readiness 不再受版本白名单影响（真实调用 `get_agent_open_readiness` 并核对页面按钮状态）。实际启动状态由 `open_agent_*` 返回 `agent-open-failed` 时在 UI 展示。
+
+## 8. 最终口径：桌面应用优先 + 详情 Drawer 双通道
+
+- **默认规则（所有已接入 Provider，含未来接入）**：有桌面应用的 Provider 默认打开桌面应用；只有没有桌面应用的 Provider 才默认 CLI。`ProviderOpenReadiness.defaultMethod` 由后端能力决定：Codex、OpenCode 为 `desktop`，Claude Code 为 `cli`。Provider 声明提供桌面应用但其桌面目标缺失时，默认仍为 `desktop` 并显示 `desktop-app-not-found` 原因，不静默回退到 CLI；CLI 只在详情里作为独立通道按自身可用性显示。
+- `open_agent_app(providerKey)` 使用默认应用通道；`open_agent_session(sessionId, method?)` 不传 method 使用默认通道，传入 `desktop` 或 `cli` 可显式选择；`open_agent_session_directory(sessionId)` 使用默认通道。`api.ts` 的 `openAgentSession(sessionId, method?)` 按此传参（不传时 Tauri 参数中无 `method`）。
+- **卡片 / 会话行**：卡片仍只有一个“打开应用”；列表行仍只有一个“打开”。两者都走 `defaultMethod`。Codex/OpenCode 行内打开为桌面应用（不定位到具体会话），Claude Code 行内打开为 CLI 新控制台。可用 `title` 说明所选默认方式；不可用时按钮禁用并显示真实原因。
+- **详情 Drawer「打开方式」**：同时显示两种入口并标记“默认”：`打开 {Provider} 桌面应用` 与 `在终端中继续会话（CLI）`。每个入口有自己的可用性/原因与错误提示；桌面入口说明“打开桌面应用本身，不会定位到这条会话”，CLI 入口说明“将在新终端中精确恢复这条会话”。Claude Code 的桌面入口禁用并显示“Claude Code 未提供桌面应用，请使用 CLI。”；CLI 标记默认且启用。
+- **打开目录**：默认通道为桌面时使用桌面方式（Codex `codex app <dir>`；OpenCode 桌面深链 `opencode://open-project?directory=<percent-encoded>`，由已安装 `OpenCode.exe` 接收，不附加 prompt），默认通道为 CLI 时（Claude Code）在对应目录启动 CLI。
+- **只读/不扩采集不变**：仍只做参数计划与 spawn，不读取正文、不写库、不按元数据版本拦截打开。以上为最终 UI/UX 口径，覆盖第 7 节中与本节不一致的默认通道描述。

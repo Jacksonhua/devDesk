@@ -349,6 +349,20 @@
 .agents-drawer-unlink { color: var(--ds-red); }
 .agents-drawer-note { margin: 12px 0 0; color: var(--ds-text-faint); font-size: 9.5px; line-height: 1.6; }
 .agents-open-reason { margin: 0; color: var(--ds-text-faint); font-size: 10px; line-height: 1.55; }
+.agents-drawer-open-block { margin-top: 14px; }
+.agents-drawer-open-intro { margin: 0 0 8px; color: var(--ds-text-muted); font-size: 10px; line-height: 1.55; }
+.agents-open-options { display: flex; flex-direction: column; gap: 8px; }
+.agents-open-option { display: flex; flex-direction: column; gap: 4px; padding-top: 8px; border-top: 1px solid var(--ds-border-soft); }
+.agents-open-option:first-child { padding-top: 0; border-top: 0; }
+.agents-open-option-head { display: flex; align-items: center; gap: 6px; }
+.agents-open-option-button { justify-content: flex-start; min-height: 30px; padding: 5px 10px; font-size: 11px; }
+.agents-open-option-button svg { flex: none; }
+.agents-open-default-tag {
+  padding: 1px 6px; border-radius: 999px; background: var(--ds-accent-soft);
+  color: var(--ds-accent); font-size: 9px; white-space: nowrap;
+}
+.agents-open-option-note { margin: 0; color: var(--ds-text-faint); font-size: 9.5px; line-height: 1.5; }
+.agents-open-error { margin: 0; color: var(--ds-red); font-size: 10px; line-height: 1.5; overflow-wrap: anywhere; }
 
 @media (max-width: 1180px) {
   .agents-provider-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }

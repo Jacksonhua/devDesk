@@ -383,12 +383,13 @@ pub async fn open_agent_app(provider_key: String) -> Result<(), ProjectError> {
 #[tauri::command]
 pub async fn open_agent_session(
     session_id: String,
+    method: Option<String>,
     state: tauri::State<'_, AppState>,
 ) -> Result<(), ProjectError> {
     let database = state
         .database()
         .map_err(|_| sources_database_unavailable())?;
-    external_open::open_agent_session(&database, &session_id).await
+    external_open::open_agent_session(&database, &session_id, method.as_deref()).await
 }
 
 #[tauri::command]

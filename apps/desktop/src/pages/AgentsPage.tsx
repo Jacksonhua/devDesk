@@ -11,6 +11,7 @@ import {
   MoreHorizontal,
   RefreshCw,
   Search,
+  Terminal,
   X,
 } from 'lucide-react';
 
@@ -19,8 +20,10 @@ import {
   tauriApi,
   type AgentProjectAssociation,
   type AgentProjectCandidate,
+  type AgentOpenChannel,
   type AgentProvider,
   type AgentSession,
+  type AgentSessionOpenReadiness,
   type AgentOpenReadiness,
   type DesktopApi,
   type OpenAvailability,
@@ -126,18 +129,32 @@ function projectDetailPath(session: AgentSession): string | null {
   return null;
 }
 
-function openAvailabilityFor(
+function fallbackOpenAvailability(readinessMessage: string | null): OpenAvailability {
+  return {
+    available: false,
+    code: null,
+    message: readinessMessage ?? '正在检查应用打开条件…',
+  };
+}
+
+function sessionOpenReadinessFor(
+  entry: SessionEntry,
+  readiness: AgentOpenReadiness | null,
+): AgentSessionOpenReadiness | null {
+  return readiness?.providers[entry.providerKey]?.sessions[entry.session.id] ?? null;
+}
+
+function defaultOpenAvailabilityFor(
   entry: SessionEntry,
   readiness: AgentOpenReadiness | null,
   readinessMessage: string | null,
 ): OpenAvailability {
-  return (
-    readiness?.providers[entry.providerKey]?.sessions[entry.session.id]?.session ?? {
-      available: false,
-      code: null,
-      message: readinessMessage ?? '正在检查应用打开条件…',
-    }
-  );
+  const provider = readiness?.providers[entry.providerKey];
+  const session = provider?.sessions[entry.session.id];
+  if (!provider || !session) return fallbackOpenAvailability(readinessMessage);
+  if (provider.defaultMethod === 'desktop') return session.desktop;
+  if (provider.defaultMethod === 'cli') return session.cli;
+  return provider.app;
 }
 
 function directoryAvailabilityFor(
@@ -146,12 +163,18 @@ function directoryAvailabilityFor(
   readinessMessage: string | null,
 ): OpenAvailability {
   return (
-    readiness?.providers[entry.providerKey]?.sessions[entry.session.id]?.directory ?? {
-      available: false,
-      code: null,
-      message: readinessMessage ?? '正在检查应用打开条件…',
-    }
+    sessionOpenReadinessFor(entry, readiness)?.directory ??
+    fallbackOpenAvailability(readinessMessage)
   );
+}
+
+function defaultOpenHint(
+  method: AgentOpenChannel | null,
+  providerName: string,
+): string | undefined {
+  if (method === 'desktop') return `打开 ${providerName} 桌面应用（桌面应用不会定位到具体会话）`;
+  if (method === 'cli') return `在终端中继续会话（${providerName} CLI）`;
+  return undefined;
 }
 
 function AssociationBadge({ association }: { association: AgentProjectAssociation }) {
@@ -411,11 +434,9 @@ function ProviderCard({
   const { source, sessions } = provider;
   const healthReady = source.health.status === 'AVAILABLE';
   const latestSync = source.latestSync;
-  const appAvailability: OpenAvailability = openReadiness?.providers[provider.providerKey]?.app ?? {
-    available: false,
-    code: null,
-    message: openReadinessMessage ?? '正在检查应用打开条件…',
-  };
+  const providerReadiness = openReadiness?.providers[provider.providerKey] ?? null;
+  const appAvailability: OpenAvailability =
+    providerReadiness?.app ?? fallbackOpenAvailability(openReadinessMessage);
   const appBusy = openBusyKey === `app:${provider.providerKey}`;
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
   return (
@@ -503,7 +524,9 @@ function ProviderCard({
               busy
                 ? '来源操作进行中…'
                 : appAvailability.available
-                  ? undefined
+                  ? providerReadiness?.defaultMethod === 'cli'
+                    ? `${provider.displayName} 没有桌面应用，将在终端中启动 CLI。`
+                    : `打开 ${provider.displayName} 桌面应用。`
                   : appAvailability.message ?? undefined
             }
             onClick={() => onOpenApp(provider.providerKey)}
@@ -623,6 +646,7 @@ interface SessionTableProps {
   openReadiness: AgentOpenReadiness | null;
   openReadinessMessage: string | null;
   openBusyKey: string | null;
+  openErrors: Record<string, string>;
   onQuery: (value: string) => void;
   onAssociation: (value: 'ALL' | AgentProjectAssociation) => void;
   onProviderFilter: (value: string) => void;
@@ -653,6 +677,7 @@ function SessionTable(props: SessionTableProps) {
     openReadiness,
     openReadinessMessage,
     openBusyKey,
+    openErrors,
     onQuery,
     onAssociation,
     onProviderFilter,
@@ -810,12 +835,13 @@ function SessionTable(props: SessionTableProps) {
           <div className="agents-table-body" role="list">
             {entries.map((entry) => {
               const { session, providerKey, providerName } = entry;
-              const openAvailability = openAvailabilityFor(
+              const defaultAvailability = defaultOpenAvailabilityFor(
                 entry,
                 openReadiness,
                 openReadinessMessage,
               );
-              const openAvailable = openAvailability.available;
+              const openAvailable = defaultAvailability.available;
+              const defaultMethod = openReadiness?.providers[providerKey]?.defaultMethod ?? null;
               const directoryAvailability = directoryAvailabilityFor(
                 entry,
                 openReadiness,
@@ -827,6 +853,8 @@ function SessionTable(props: SessionTableProps) {
               const candidate =
                 session.candidateProjects.find(isDeterministic) ?? session.candidateProjects[0];
               const error = sessionErrors[session.id];
+              const openError =
+                openErrors[`session:${session.id}`] ?? openErrors[`directory:${session.id}`];
               return (
                 <div
                   key={session.id}
@@ -890,8 +918,12 @@ function SessionTable(props: SessionTableProps) {
                       variant="ghost"
                       className="agents-row-open"
                       disabled={busy || openBusyKey !== null || !openAvailable}
-                      title={openAvailability.message ?? undefined}
-                      aria-label={`在 ${providerName} 中打开会话 ${sessionLabel(session)}`}
+                      title={
+                        openAvailable
+                          ? defaultOpenHint(defaultMethod, providerName)
+                          : defaultAvailability.message ?? undefined
+                      }
+                      aria-label={`打开 ${sessionLabel(session)}`}
                       onClick={() => onOpen(session.id)}
                     >
                       <ExternalLink size={12} strokeWidth={1.8} aria-hidden="true" />
@@ -982,6 +1014,11 @@ function SessionTable(props: SessionTableProps) {
                       {error}
                     </p>
                   )}
+                  {openError && (
+                    <p className="agents-row-error" role="alert">
+                      {openError}
+                    </p>
+                  )}
                 </div>
               );
             })}
@@ -1000,7 +1037,8 @@ function SessionDrawer({
   openReadiness,
   openReadinessMessage,
   openBusyKey,
-  openError,
+  openDesktopError,
+  openCliError,
   onClose,
   onOpen,
   onAssign,
@@ -1012,13 +1050,19 @@ function SessionDrawer({
   openReadiness: AgentOpenReadiness | null;
   openReadinessMessage: string | null;
   openBusyKey: string | null;
-  openError?: string;
+  openDesktopError?: string;
+  openCliError?: string;
   onClose: () => void;
-  onOpen: (sessionId: string) => void;
+  onOpen: (sessionId: string, method?: AgentOpenChannel) => void;
   onAssign: (sessionId: string, projectId: string | null) => void;
 }) {
   const { session, providerName } = entry;
-  const openAvailability = openAvailabilityFor(entry, openReadiness, openReadinessMessage);
+  const providerReadiness = openReadiness?.providers[entry.providerKey] ?? null;
+  const sessionReadiness = sessionOpenReadinessFor(entry, openReadiness);
+  const desktopAvailability =
+    sessionReadiness?.desktop ?? fallbackOpenAvailability(openReadinessMessage);
+  const cliAvailability = sessionReadiness?.cli ?? fallbackOpenAvailability(openReadinessMessage);
+  const defaultMethod = providerReadiness?.defaultMethod ?? null;
   const [chosen, setChosen] = useState(session.projectId ?? '');
   const candidate = session.candidateProjects.find(isDeterministic);
   const closeRef = useRef<HTMLButtonElement | null>(null);
@@ -1195,29 +1239,82 @@ function SessionDrawer({
               {error}
             </p>
           )}
-          {openError && (
-            <p className="agents-action-error" role="alert">
-              {openError}
+          <section
+            className="agents-drawer-block agents-drawer-open-block"
+            aria-labelledby="agents-drawer-open-heading"
+          >
+            <h3 id="agents-drawer-open-heading">打开方式</h3>
+            <p className="agents-drawer-open-intro">
+              {defaultMethod === 'desktop'
+                ? '默认使用桌面应用。'
+                : defaultMethod === 'cli'
+                  ? '该 Provider 没有桌面应用，默认使用 CLI。'
+                  : '当前没有可用的打开方式。'}
+              桌面应用不定位具体会话；需要精确继续这条会话时，请选择 CLI。
             </p>
-          )}
+            <div className="agents-open-options">
+              <div className="agents-open-option">
+                <div className="agents-open-option-head">
+                  <Button
+                    variant="ghost"
+                    className="agents-open-option-button"
+                    disabled={busy || openBusyKey !== null || !desktopAvailability.available}
+                    title={desktopAvailability.message ?? undefined}
+                    onClick={() => onOpen(session.id, 'desktop')}
+                  >
+                    <AppWindow size={13} strokeWidth={1.8} aria-hidden="true" />
+                    {openBusyKey === `session:desktop:${session.id}`
+                      ? '正在打开…'
+                      : `打开 ${providerName} 桌面应用`}
+                  </Button>
+                  {defaultMethod === 'desktop' && (
+                    <span className="agents-open-default-tag">默认</span>
+                  )}
+                </div>
+                <p className="agents-open-option-note">
+                  {desktopAvailability.available
+                    ? '打开桌面应用本身，不会定位到这条会话。'
+                    : desktopAvailability.message ?? '当前无法打开桌面应用。'}
+                </p>
+                {openDesktopError && (
+                  <p className="agents-open-error" role="alert">
+                    {openDesktopError}
+                  </p>
+                )}
+              </div>
+              <div className="agents-open-option">
+                <div className="agents-open-option-head">
+                  <Button
+                    variant="ghost"
+                    className="agents-open-option-button"
+                    disabled={busy || openBusyKey !== null || !cliAvailability.available}
+                    title={cliAvailability.message ?? undefined}
+                    onClick={() => onOpen(session.id, 'cli')}
+                  >
+                    <Terminal size={13} strokeWidth={1.8} aria-hidden="true" />
+                    {openBusyKey === `session:cli:${session.id}`
+                      ? '正在打开…'
+                      : '在终端中继续会话（CLI）'}
+                  </Button>
+                  {defaultMethod === 'cli' && (
+                    <span className="agents-open-default-tag">默认</span>
+                  )}
+                </div>
+                <p className="agents-open-option-note">
+                  {cliAvailability.available
+                    ? '将在新终端中精确恢复这条会话。'
+                    : cliAvailability.message ?? '当前无法使用 CLI。'}
+                </p>
+                {openCliError && (
+                  <p className="agents-open-error" role="alert">
+                    {openCliError}
+                  </p>
+                )}
+              </div>
+            </div>
+          </section>
 
           <footer className="agents-drawer-actions">
-            <Button
-              className="agents-drawer-primary"
-              disabled={busy || openBusyKey !== null || !openAvailability.available}
-              title={openAvailability.message ?? undefined}
-              onClick={() => onOpen(session.id)}
-            >
-              <ExternalLink size={13} strokeWidth={1.8} aria-hidden="true" />
-              {openBusyKey === `session:${session.id}`
-                ? '正在打开…'
-                : `在 ${providerName} 中打开会话`}
-            </Button>
-            {!openAvailability.available && (
-              <p className="agents-open-reason">
-                {openAvailability.message ?? '当前无法在外部应用中打开这个会话。'}
-              </p>
-            )}
             {(session.projectAssociation === 'AUTO' || session.projectAssociation === 'USER') && (
               <Button
                 variant="ghost"
@@ -1670,6 +1767,7 @@ export default function AgentsPage({ api = tauriApi }: { api?: DesktopApi }) {
             openReadiness={openReadiness}
             openReadinessMessage={openReadinessMessage}
             openBusyKey={openBusyKey}
+            openErrors={openErrors}
             onQuery={setQuery}
             onAssociation={setAssociation}
             onProviderFilter={setProviderFilter}
@@ -1735,10 +1833,14 @@ export default function AgentsPage({ api = tauriApi }: { api?: DesktopApi }) {
           openReadiness={openReadiness}
           openReadinessMessage={openReadinessMessage}
           openBusyKey={openBusyKey}
-          openError={openErrors[`session:${selectedEntry.session.id}`]}
+          openDesktopError={openErrors[`session:desktop:${selectedEntry.session.id}`]}
+          openCliError={openErrors[`session:cli:${selectedEntry.session.id}`]}
           onClose={() => setSelectedId(null)}
-          onOpen={(sessionId) => {
-            void runOpenAction(`session:${sessionId}`, () => api.openAgentSession(sessionId));
+          onOpen={(sessionId, method) => {
+            const channel = method ?? 'default';
+            void runOpenAction(`session:${channel}:${sessionId}`, () =>
+              api.openAgentSession(sessionId, method),
+            );
           }}
           onAssign={(sessionId, projectId) => {
             void assignProject(sessionId, projectId);

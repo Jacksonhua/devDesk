@@ -6,6 +6,12 @@
 //! handle. Spawn success only means the OS accepted the process. No database rows,
 //! Activity, Source snapshots or external Agent data are written here.
 //!
+//! Default policy is desktop-first: a Provider that offers a desktop application
+//! defaults to that app for both its Provider card and a session's primary Open
+//! action. Only a Provider without any desktop application defaults to its CLI.
+//! The session drawer can show every supported method (desktop / CLI) and lets the
+//! user choose one explicitly. No Provider name is hardcoded in the UI.
+//!
 //! Opening never gates on a Provider's metadata version. The metadata parsers keep
 //! their own verified-version whitelist; a newer installed CLI must still be usable
 //! for its interactive app/session entry points. Discovery picks the highest installed
@@ -52,17 +58,34 @@ impl OpenAvailability {
     }
 }
 
+/// Opening channels a Provider/session can expose. `defaultMethod` on readiness decides
+/// which channel is used when the user clicks the single primary Open button.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum OpenMethod {
+    Desktop,
+    Cli,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionOpenReadiness {
-    pub session: OpenAvailability,
+    pub default_method: Option<OpenMethod>,
+    /// Opens the desktop application itself. It does not claim to navigate to a
+    /// specific existing session (neither Codex nor OpenCode offers that deep link).
+    pub desktop: OpenAvailability,
+    /// Resumes exactly this session through the Provider's CLI in a new terminal.
+    pub cli: OpenAvailability,
     pub directory: OpenAvailability,
 }
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderOpenReadiness {
+    /// Availability of the default app action (desktop when offered, otherwise CLI).
     pub app: OpenAvailability,
+    pub default_method: Option<OpenMethod>,
+    pub desktop: OpenAvailability,
     pub sessions: BTreeMap<String, SessionOpenReadiness>,
 }
 
@@ -81,16 +104,18 @@ enum ProviderLaunchKind {
     ClaudeCode,
 }
 
-/// Resolved launch targets for one installed Provider. `app_executable` may differ
-/// from `cli_executable` (OpenCode opens its desktop window for “打开应用” while
-/// session/workspace entry points use the CLI).
+/// Resolved launch targets for one Provider.
+///
+/// Whether a desktop application exists is a fixed Provider capability, independent
+/// of whether it happens to be installed right now. If a desktop-capable Provider's
+/// desktop target is missing, opening reports that reason and does not silently fall
+/// back to its CLI; the drawer still lists CLI as a separate explicit choice.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ProviderLaunchers {
     provider_name: &'static str,
     kind: ProviderLaunchKind,
-    app_executable: PathBuf,
-    cli_executable: PathBuf,
-    app_new_console: bool,
+    desktop_executable: Option<PathBuf>,
+    cli_executable: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -103,25 +128,108 @@ pub(crate) struct AgentLaunchPlan {
 }
 
 impl ProviderLaunchers {
-    fn app_plan(&self) -> AgentLaunchPlan {
-        let args = match self.kind {
-            ProviderLaunchKind::Codex => vec![OsString::from("app")],
-            ProviderLaunchKind::OpenCode | ProviderLaunchKind::ClaudeCode => Vec::new(),
-        };
-        AgentLaunchPlan {
-            provider_name: self.provider_name,
-            executable: self.app_executable.clone(),
-            args,
-            new_console: self.app_new_console,
-            current_dir: None,
+    fn desktop_supported(&self) -> bool {
+        matches!(
+            self.kind,
+            ProviderLaunchKind::Codex | ProviderLaunchKind::OpenCode
+        )
+    }
+
+    fn default_method(&self) -> Option<OpenMethod> {
+        if self.desktop_supported() {
+            Some(OpenMethod::Desktop)
+        } else {
+            // Every registered CLI-only Provider uses its CLI as the default.
+            Some(OpenMethod::Cli)
         }
     }
 
-    fn session_plan(
+    fn desktop_availability(&self) -> OpenAvailability {
+        if !self.desktop_supported() {
+            return OpenAvailability::unavailable(
+                "desktop-app-not-offered",
+                format!("{} 未提供桌面应用，请使用 CLI。", self.provider_name),
+            );
+        }
+        if self.desktop_executable.is_some() {
+            OpenAvailability::available()
+        } else {
+            OpenAvailability::unavailable(
+                "desktop-app-not-found",
+                format!("未找到已安装的 {} 桌面应用。", self.provider_name),
+            )
+        }
+    }
+
+    fn cli_availability(&self) -> OpenAvailability {
+        if self.cli_executable.is_some() {
+            OpenAvailability::available()
+        } else {
+            OpenAvailability::unavailable(
+                "agent-cli-not-found",
+                format!("未找到 {} CLI。", self.provider_name),
+            )
+        }
+    }
+
+    fn app_availability(&self) -> OpenAvailability {
+        match self.default_method() {
+            Some(OpenMethod::Desktop) => self.desktop_availability(),
+            Some(OpenMethod::Cli) => self.cli_availability(),
+            None => OpenAvailability::unavailable(
+                "provider-open-unsupported",
+                "该 Provider 暂不支持从 DevDesk 启动。",
+            ),
+        }
+    }
+
+    fn desktop_app_plan(&self) -> Result<AgentLaunchPlan, OpenAvailability> {
+        let Some(executable) = self.desktop_executable.as_ref() else {
+            return Err(self.desktop_availability());
+        };
+        let args = match self.kind {
+            ProviderLaunchKind::Codex => vec![OsString::from("app")],
+            ProviderLaunchKind::OpenCode => Vec::new(),
+            ProviderLaunchKind::ClaudeCode => return Err(self.desktop_availability()),
+        };
+        Ok(AgentLaunchPlan {
+            provider_name: self.provider_name,
+            executable: executable.clone(),
+            args,
+            new_console: false,
+            current_dir: None,
+        })
+    }
+
+    fn cli_app_plan(&self) -> Result<AgentLaunchPlan, OpenAvailability> {
+        let Some(executable) = self.cli_executable.as_ref() else {
+            return Err(self.cli_availability());
+        };
+        Ok(AgentLaunchPlan {
+            provider_name: self.provider_name,
+            executable: executable.clone(),
+            args: Vec::new(),
+            new_console: true,
+            current_dir: None,
+        })
+    }
+
+    fn default_app_plan(&self) -> Result<AgentLaunchPlan, OpenAvailability> {
+        match self.default_method() {
+            Some(OpenMethod::Desktop) => self.desktop_app_plan(),
+            Some(OpenMethod::Cli) => self.cli_app_plan(),
+            None => Err(self.app_availability()),
+        }
+    }
+
+    fn session_cli_plan(
         &self,
         external_session_id: &str,
         directory: Option<PathBuf>,
-    ) -> AgentLaunchPlan {
+    ) -> Result<AgentLaunchPlan, OpenAvailability> {
+        let Some(executable) = self.cli_executable.as_ref() else {
+            return Err(self.cli_availability());
+        };
         let args = match self.kind {
             ProviderLaunchKind::Codex => vec![
                 OsString::from("resume"),
@@ -137,33 +245,87 @@ impl ProviderLaunchers {
                 OsString::from(external_session_id),
             ],
         };
-        AgentLaunchPlan {
+        Ok(AgentLaunchPlan {
             provider_name: self.provider_name,
-            executable: self.cli_executable.clone(),
+            executable: executable.clone(),
             args,
             // All three CLIs continue an interactive session in a terminal.
             new_console: true,
             current_dir: directory,
-        }
+        })
     }
 
-    fn directory_plan(&self, directory: &Path) -> AgentLaunchPlan {
-        match self.kind {
-            ProviderLaunchKind::Codex => AgentLaunchPlan {
-                provider_name: self.provider_name,
-                executable: self.app_executable.clone(),
-                args: vec![OsString::from("app"), directory.as_os_str().to_os_string()],
-                new_console: false,
-                current_dir: None,
-            },
-            ProviderLaunchKind::OpenCode | ProviderLaunchKind::ClaudeCode => AgentLaunchPlan {
-                provider_name: self.provider_name,
-                executable: self.cli_executable.clone(),
-                args: Vec::new(),
-                new_console: true,
-                current_dir: Some(directory.to_path_buf()),
-            },
+    fn directory_plan(&self, directory: &Path) -> Result<AgentLaunchPlan, OpenAvailability> {
+        if self.desktop_supported() {
+            let Some(executable) = self.desktop_executable.as_ref() else {
+                return Err(self.desktop_availability());
+            };
+            return match self.kind {
+                ProviderLaunchKind::Codex => Ok(AgentLaunchPlan {
+                    provider_name: self.provider_name,
+                    executable: executable.clone(),
+                    args: vec![OsString::from("app"), directory.as_os_str().to_os_string()],
+                    new_console: false,
+                    current_dir: None,
+                }),
+                ProviderLaunchKind::OpenCode => Ok(AgentLaunchPlan {
+                    provider_name: self.provider_name,
+                    executable: executable.clone(),
+                    args: vec![OsString::from(opencode_project_deep_link(directory))],
+                    new_console: false,
+                    current_dir: None,
+                }),
+                ProviderLaunchKind::ClaudeCode => Err(self.desktop_availability()),
+            };
         }
+        let Some(executable) = self.cli_executable.as_ref() else {
+            return Err(self.cli_availability());
+        };
+        Ok(AgentLaunchPlan {
+            provider_name: self.provider_name,
+            executable: executable.clone(),
+            args: Vec::new(),
+            new_console: true,
+            current_dir: Some(directory.to_path_buf()),
+        })
+    }
+}
+
+/// Build the verified OpenCode desktop deep link that opens an existing directory as
+/// a Project in a new session. Only `directory` is passed; no prompt is attached.
+fn opencode_project_deep_link(directory: &Path) -> String {
+    let encoded = percent_encode_query_value(&directory.to_string_lossy());
+    format!("opencode://open-project?directory={encoded}")
+}
+
+fn percent_encode_query_value(value: &str) -> String {
+    let mut encoded = String::with_capacity(value.len() * 3);
+    for byte in value.as_bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(*byte, b'-' | b'_' | b'.' | b'~') {
+            encoded.push(*byte as char);
+        } else {
+            encoded.push_str(&format!("%{:02X}", byte));
+        }
+    }
+    encoded
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RequestedOpenMethod {
+    Default,
+    Desktop,
+    Cli,
+}
+
+fn parse_open_method(method: Option<&str>) -> Result<RequestedOpenMethod, ProjectError> {
+    match method.map(str::trim) {
+        None | Some("") | Some("default") => Ok(RequestedOpenMethod::Default),
+        Some("desktop") => Ok(RequestedOpenMethod::Desktop),
+        Some("cli") => Ok(RequestedOpenMethod::Cli),
+        Some(_) => Err(ProjectError::new(
+            "agent-open-method-invalid",
+            "不支持的打开方式，请刷新后重试。",
+        )),
     }
 }
 
@@ -193,64 +355,41 @@ fn availability_for<T>(result: Result<T, ProjectError>) -> OpenAvailability {
     }
 }
 
-/// Resolve the installed app targets for a Provider. Unknown Providers fail closed
-/// with a capability reason instead of inventing a shell command.
+/// Resolve installed launch targets for a Provider. Unknown Providers fail closed
+/// with a capability reason instead of inventing a shell command. Missing executables
+/// stay representable so readiness can report them and the drawer can show the other
+/// method when it is independently usable.
 fn launchers_for_key(provider_key: &str) -> Result<ProviderLaunchers, OpenAvailability> {
     match provider_key {
         CODEX_PROVIDER_KEY => {
             let adapter = crate::agents::CodexAdapter::for_current_user();
             let executable = adapter.executable_path().to_path_buf();
-            if !executable.is_file() {
-                return Err(OpenAvailability::unavailable(
-                    "agent-app-not-found",
-                    "未找到已安装的 Codex 应用，无法打开。",
-                ));
-            }
+            let present = executable.is_file().then_some(executable);
             Ok(ProviderLaunchers {
                 provider_name: "Codex",
                 kind: ProviderLaunchKind::Codex,
-                app_executable: executable.clone(),
-                cli_executable: executable,
-                app_new_console: false,
+                desktop_executable: present.clone(),
+                cli_executable: present,
             })
         }
         OPENCODE_PROVIDER_KEY => {
             let adapter = OpenCodeAdapter::for_current_user();
             let cli = adapter.executable_path().to_path_buf();
-            if !cli.is_file() {
-                return Err(OpenAvailability::unavailable(
-                    "agent-app-not-found",
-                    "未找到已安装的 OpenCode 应用，无法打开。",
-                ));
-            }
-            let (app_executable, app_new_console) =
-                match crate::opencode::find_opencode_desktop_executable() {
-                    Some(desktop) => (desktop, false),
-                    None => (cli.clone(), true),
-                };
             Ok(ProviderLaunchers {
                 provider_name: "OpenCode",
                 kind: ProviderLaunchKind::OpenCode,
-                app_executable,
-                cli_executable: cli,
-                app_new_console,
+                desktop_executable: crate::opencode::find_opencode_desktop_executable(),
+                cli_executable: cli.is_file().then_some(cli),
             })
         }
         CLAUDE_PROVIDER_KEY => {
             let adapter = ClaudeCodeAdapter::for_current_user();
             let executable = adapter.executable_path().to_path_buf();
-            if !executable.is_file() {
-                return Err(OpenAvailability::unavailable(
-                    "agent-app-not-found",
-                    "未找到已安装的 Claude Code 应用，无法打开。",
-                ));
-            }
             Ok(ProviderLaunchers {
                 provider_name: "Claude Code",
                 kind: ProviderLaunchKind::ClaudeCode,
-                app_executable: executable.clone(),
-                cli_executable: executable,
-                app_new_console: true,
+                desktop_executable: None,
+                cli_executable: executable.is_file().then_some(executable),
             })
         }
         _ => Err(OpenAvailability::unavailable(
@@ -287,22 +426,43 @@ fn build_provider_open_readiness(
 ) -> ProviderOpenReadiness {
     let mut mapped = BTreeMap::new();
     match launchers {
-        Ok(_launchers) => {
+        Ok(launchers) => {
+            let default_method = launchers.default_method();
+            let desktop = launchers.desktop_availability();
+            let cli_executable = launchers.cli_availability();
+            let app = launchers.app_availability();
             for session in sessions {
+                let cli = if cli_executable.available {
+                    availability_for(validate_external_session_id(&session.external_session_id))
+                } else {
+                    cli_executable.clone()
+                };
+                let directory_method = match default_method {
+                    Some(OpenMethod::Desktop) => desktop.clone(),
+                    Some(OpenMethod::Cli) => cli_executable.clone(),
+                    None => app.clone(),
+                };
+                let directory = if directory_method.available {
+                    availability_for(validate_agent_directory(
+                        session.working_directory.as_deref(),
+                    ))
+                } else {
+                    directory_method
+                };
                 mapped.insert(
                     session.id.clone(),
                     SessionOpenReadiness {
-                        session: availability_for(validate_external_session_id(
-                            &session.external_session_id,
-                        )),
-                        directory: availability_for(validate_agent_directory(
-                            session.working_directory.as_deref(),
-                        )),
+                        default_method,
+                        desktop: desktop.clone(),
+                        cli,
+                        directory,
                     },
                 );
             }
             ProviderOpenReadiness {
-                app: OpenAvailability::available(),
+                app,
+                default_method,
+                desktop,
                 sessions: mapped,
             }
         }
@@ -311,13 +471,17 @@ fn build_provider_open_readiness(
                 mapped.insert(
                     session.id.clone(),
                     SessionOpenReadiness {
-                        session: unavailable.clone(),
+                        default_method: None,
+                        desktop: unavailable.clone(),
+                        cli: unavailable.clone(),
                         directory: unavailable.clone(),
                     },
                 );
             }
             ProviderOpenReadiness {
                 app: unavailable.clone(),
+                default_method: None,
+                desktop: unavailable.clone(),
                 sessions: mapped,
             }
         }
@@ -395,7 +559,7 @@ fn validate_agent_directory(directory: Option<&str>) -> Result<PathBuf, ProjectE
     Ok(path.to_path_buf())
 }
 
-fn session_plan_for_row(
+fn session_cli_plan_for_row(
     launchers: &ProviderLaunchers,
     session: &AgentSessionRow,
 ) -> Result<AgentLaunchPlan, ProjectError> {
@@ -403,7 +567,9 @@ fn session_plan_for_row(
     // A missing directory must not block resuming a session; the CLI still locates
     // the session by its stable id. When available, it becomes the process cwd.
     let directory = validate_agent_directory(session.working_directory.as_deref()).ok();
-    Ok(launchers.session_plan(&session.external_session_id, directory))
+    launchers
+        .session_cli_plan(&session.external_session_id, directory)
+        .map_err(availability_error)
 }
 
 async fn load_session_with_provider(
@@ -479,18 +645,41 @@ fn launch_agent(plan: &AgentLaunchPlan) -> Result<(), ProjectError> {
 /// whitelist is consulted and no prompt or extra CLI flags are passed.
 pub async fn open_agent_app(provider_key: &str) -> Result<(), ProjectError> {
     let launchers = launchers_for_key(provider_key).map_err(availability_error)?;
-    launch_agent(&launchers.app_plan())
-}
-
-/// Explicitly open one stored session in its Provider's app/CLI.
-pub async fn open_agent_session(database: &Database, session_id: &str) -> Result<(), ProjectError> {
-    let (session, provider_key) = load_session_with_provider(database, session_id).await?;
-    let launchers = launchers_for_key(&provider_key).map_err(availability_error)?;
-    let plan = session_plan_for_row(&launchers, &session)?;
+    let plan = launchers.default_app_plan().map_err(availability_error)?;
     launch_agent(&plan)
 }
 
-/// Explicitly open the linked session's working directory in its Provider's app/CLI.
+/// Explicitly open one stored session using its Provider's default method (desktop
+/// when offered, otherwise CLI), unless the user chose `Some("desktop")` or
+/// `Some("cli")` from the session drawer.
+pub async fn open_agent_session(
+    database: &Database,
+    session_id: &str,
+    method: Option<&str>,
+) -> Result<(), ProjectError> {
+    let (session, provider_key) = load_session_with_provider(database, session_id).await?;
+    let launchers = launchers_for_key(&provider_key).map_err(availability_error)?;
+    let requested = parse_open_method(method)?;
+    let plan = match requested {
+        RequestedOpenMethod::Default => match launchers.default_method() {
+            Some(OpenMethod::Desktop) => launchers.desktop_app_plan(),
+            Some(OpenMethod::Cli) => {
+                return launch_agent(&session_cli_plan_for_row(&launchers, &session)?)
+            }
+            None => Err(launchers.app_availability()),
+        },
+        RequestedOpenMethod::Desktop => launchers.desktop_app_plan(),
+        RequestedOpenMethod::Cli => {
+            return launch_agent(&session_cli_plan_for_row(&launchers, &session)?)
+        }
+    }
+    .map_err(availability_error)?;
+    launch_agent(&plan)
+}
+
+/// Explicitly open the linked session's working directory in its Provider's default
+/// app/CLI (desktop deep link for OpenCode, `codex app <dir>` for Codex, CLI cwd only
+/// when the Provider has no desktop application).
 pub async fn open_agent_session_directory(
     database: &Database,
     session_id: &str,
@@ -498,7 +687,10 @@ pub async fn open_agent_session_directory(
     let (session, provider_key) = load_session_with_provider(database, session_id).await?;
     let launchers = launchers_for_key(&provider_key).map_err(availability_error)?;
     let directory = validate_agent_directory(session.working_directory.as_deref())?;
-    launch_agent(&launchers.directory_plan(&directory))
+    let plan = launchers
+        .directory_plan(&directory)
+        .map_err(availability_error)?;
+    launch_agent(&plan)
 }
 
 #[cfg(test)]
@@ -530,12 +722,12 @@ mod tests {
     }
 
     fn codex_launchers() -> ProviderLaunchers {
+        let codex = PathBuf::from(r"C:\Program Files\Codex\codex.exe");
         ProviderLaunchers {
             provider_name: "Codex",
             kind: ProviderLaunchKind::Codex,
-            app_executable: PathBuf::from(r"C:\Program Files\Codex\codex.exe"),
-            cli_executable: PathBuf::from(r"C:\Program Files\Codex\codex.exe"),
-            app_new_console: false,
+            desktop_executable: Some(codex.clone()),
+            cli_executable: Some(codex),
         }
     }
 
@@ -543,72 +735,97 @@ mod tests {
         ProviderLaunchers {
             provider_name: "OpenCode",
             kind: ProviderLaunchKind::OpenCode,
-            app_executable: PathBuf::from(r"C:\Program Files\OpenCode\OpenCode.exe"),
-            cli_executable: PathBuf::from(r"C:\Program Files\OpenCode\opencode-cli.exe"),
-            app_new_console: false,
+            desktop_executable: Some(PathBuf::from(r"C:\Program Files\OpenCode\OpenCode.exe")),
+            cli_executable: Some(PathBuf::from(r"C:\Program Files\OpenCode\opencode-cli.exe")),
         }
     }
 
     fn claude_launchers() -> ProviderLaunchers {
+        let claude = PathBuf::from(r"C:\Program Files\Claude\claude.exe");
         ProviderLaunchers {
             provider_name: "Claude Code",
             kind: ProviderLaunchKind::ClaudeCode,
-            app_executable: PathBuf::from(r"C:\Program Files\Claude\claude.exe"),
-            cli_executable: PathBuf::from(r"C:\Program Files\Claude\claude.exe"),
-            app_new_console: true,
+            desktop_executable: None,
+            cli_executable: Some(claude),
         }
     }
 
     #[test]
-    fn codex_plans_use_app_and_resume_arguments_without_a_version_gate() {
-        let launchers = codex_launchers();
-        let directory = PathBuf::from(r"C:\work\alpha");
-
-        let app = launchers.app_plan();
-        assert_eq!(app.executable, launchers.app_executable);
-        assert_eq!(app.args, vec![OsString::from("app")]);
-        assert!(!app.new_console);
-        assert_eq!(app.current_dir, None);
-
-        let directory_plan = launchers.directory_plan(&directory);
+    fn desktop_is_the_provider_default_and_cli_only_defaults_without_a_desktop_app() {
+        // Codex: desktop app is the default, primary plan never opens a console.
+        let codex = codex_launchers();
+        assert_eq!(codex.default_method(), Some(OpenMethod::Desktop));
+        let codex_default = codex.default_app_plan().unwrap();
         assert_eq!(
-            directory_plan.args,
-            vec![OsString::from("app"), directory.as_os_str().to_os_string()]
+            codex_default.executable,
+            codex.desktop_executable.clone().unwrap()
         );
-        assert!(!directory_plan.new_console);
-        assert_eq!(directory_plan.current_dir, None);
+        assert_eq!(codex_default.args, vec![OsString::from("app")]);
+        assert!(!codex_default.new_console);
 
-        let session_id = "11111111-1111-4111-8111-111111111111";
-        let session_plan = launchers.session_plan(session_id, Some(directory.clone()));
+        // OpenCode: desktop app is the default, no console.
+        let opencode = opencode_launchers();
+        assert_eq!(opencode.default_method(), Some(OpenMethod::Desktop));
+        let oc_default = opencode.default_app_plan().unwrap();
         assert_eq!(
-            session_plan.args,
-            vec![
-                OsString::from("resume"),
-                OsString::from("--all"),
-                OsString::from(session_id),
-            ]
+            oc_default.executable,
+            opencode.desktop_executable.clone().unwrap()
         );
-        assert!(session_plan.new_console);
-        assert_eq!(session_plan.current_dir, Some(directory));
-        for arg in &session_plan.args {
-            let arg = arg.to_string_lossy();
-            assert_ne!(arg, "--dangerously-bypass-approvals-and-sandbox");
-            assert!(!arg.starts_with("-m"));
-            assert!(!arg.contains('\n'));
-        }
+        assert!(oc_default.args.is_empty());
+        assert!(!oc_default.new_console);
+
+        // Claude Code has no desktop application: its CLI is the default.
+        let claude = claude_launchers();
+        assert_eq!(claude.default_method(), Some(OpenMethod::Cli));
+        let claude_default = claude.default_app_plan().unwrap();
+        assert_eq!(
+            claude_default.executable,
+            claude.cli_executable.clone().unwrap()
+        );
+        assert!(claude_default.args.is_empty());
+        assert!(claude_default.new_console);
+
+        assert_eq!(
+            claude.desktop_availability().code.as_deref(),
+            Some("desktop-app-not-offered")
+        );
+        assert!(claude.app_availability().available);
     }
 
     #[test]
-    fn opencode_and_claude_have_explicit_app_session_and_directory_plans() {
+    fn desktop_missing_does_not_silently_fallback_to_cli_for_a_desktop_provider() {
+        let opencode_without_desktop = ProviderLaunchers {
+            provider_name: "OpenCode",
+            kind: ProviderLaunchKind::OpenCode,
+            desktop_executable: None,
+            cli_executable: Some(PathBuf::from("opencode-cli.exe")),
+        };
+        assert_eq!(
+            opencode_without_desktop.default_method(),
+            Some(OpenMethod::Desktop)
+        );
+        assert!(!opencode_without_desktop.app_availability().available);
+        assert_eq!(
+            opencode_without_desktop.app_availability().code.as_deref(),
+            Some("desktop-app-not-found")
+        );
+        assert!(!opencode_without_desktop.default_app_plan().is_ok());
+        // CLI remains an explicit, separately reported channel.
+        assert!(opencode_without_desktop.cli_availability().available);
+    }
+
+    #[test]
+    fn every_provider_exposes_fixed_cli_resume_arguments_and_desktop_directory_planning() {
         let directory = PathBuf::from(r"C:\work\beta");
 
         let opencode = opencode_launchers();
-        let oc_app = opencode.app_plan();
-        assert_eq!(oc_app.executable, opencode.app_executable);
-        assert!(oc_app.args.is_empty());
-        assert!(!oc_app.new_console);
-        let oc_session = opencode.session_plan("ses_dae881e5cffeCj536mIhMXfnlg", None);
-        assert_eq!(oc_session.executable, opencode.cli_executable);
+        let oc_session = opencode
+            .session_cli_plan("ses_dae881e5cffeCj536mIhMXfnlg", None)
+            .unwrap();
+        assert_eq!(
+            oc_session.executable,
+            opencode.cli_executable.clone().unwrap()
+        );
         assert_eq!(
             oc_session.args,
             vec![
@@ -617,18 +834,30 @@ mod tests {
             ]
         );
         assert!(oc_session.new_console);
-        let oc_dir = opencode.directory_plan(&directory);
-        assert!(oc_dir.args.is_empty());
-        assert!(oc_dir.new_console);
-        assert_eq!(oc_dir.current_dir, Some(directory.clone()));
+
+        // Directory default for OpenCode is its desktop deep link, not a console.
+        let oc_dir = opencode.directory_plan(&directory).unwrap();
+        assert_eq!(
+            oc_dir.executable,
+            opencode.desktop_executable.clone().unwrap()
+        );
+        assert_eq!(
+            oc_dir.args,
+            vec![OsString::from(
+                "opencode://open-project?directory=C%3A%5Cwork%5Cbeta"
+            )]
+        );
+        assert!(!oc_dir.new_console);
+        assert_eq!(oc_dir.current_dir, None);
 
         let claude = claude_launchers();
-        let cl_app = claude.app_plan();
-        assert_eq!(cl_app.executable, claude.app_executable);
-        assert!(cl_app.args.is_empty());
-        assert!(cl_app.new_console);
-        let cl_session = claude.session_plan("4d48d968-0def-4cf6-9dca-debc77ce0467", None);
-        assert_eq!(cl_session.executable, claude.cli_executable);
+        let cl_session = claude
+            .session_cli_plan("4d48d968-0def-4cf6-9dca-debc77ce0467", None)
+            .unwrap();
+        assert_eq!(
+            cl_session.executable,
+            claude.cli_executable.clone().unwrap()
+        );
         assert_eq!(
             cl_session.args,
             vec![
@@ -637,10 +866,44 @@ mod tests {
             ]
         );
         assert!(cl_session.new_console);
-        let cl_dir = claude.directory_plan(&directory);
+        let cl_dir = claude.directory_plan(&directory).unwrap();
+        assert_eq!(cl_dir.executable, claude.cli_executable.clone().unwrap());
         assert!(cl_dir.args.is_empty());
         assert!(cl_dir.new_console);
-        assert_eq!(cl_dir.current_dir, Some(directory));
+        assert_eq!(cl_dir.current_dir, Some(directory.clone()));
+
+        let codex = codex_launchers();
+        let codex_session = codex
+            .session_cli_plan("11111111-1111-4111-8111-111111111111", None)
+            .unwrap();
+        assert_eq!(
+            codex_session.args,
+            vec![
+                OsString::from("resume"),
+                OsString::from("--all"),
+                OsString::from("11111111-1111-4111-8111-111111111111"),
+            ]
+        );
+        assert!(codex_session.new_console);
+        let codex_dir = codex.directory_plan(&directory).unwrap();
+        assert_eq!(
+            codex_dir.args,
+            vec![OsString::from("app"), directory.as_os_str().to_os_string()]
+        );
+        assert!(!codex_dir.new_console);
+    }
+
+    #[test]
+    fn opencode_deep_link_encodes_the_directory_as_one_query_value() {
+        let uri = opencode_project_deep_link(Path::new(r"C:\work\a b&c?#"));
+        assert_eq!(
+            uri,
+            "opencode://open-project?directory=C%3A%5Cwork%5Ca%20b%26c%3F%23"
+        );
+        assert!(!uri.contains("prompt="));
+        let unicode = opencode_project_deep_link(Path::new(r"C:\work\用户"));
+        assert!(unicode.starts_with("opencode://open-project?directory=C%3A%5Cwork%5C"));
+        assert!(unicode.is_ascii());
     }
 
     #[test]
@@ -683,13 +946,37 @@ mod tests {
     }
 
     #[test]
+    fn request_method_accepts_default_desktop_cli_and_rejects_unknown_values() {
+        assert_eq!(
+            parse_open_method(None).unwrap(),
+            RequestedOpenMethod::Default
+        );
+        assert_eq!(
+            parse_open_method(Some("default")).unwrap(),
+            RequestedOpenMethod::Default
+        );
+        assert_eq!(
+            parse_open_method(Some("desktop")).unwrap(),
+            RequestedOpenMethod::Desktop
+        );
+        assert_eq!(
+            parse_open_method(Some("cli")).unwrap(),
+            RequestedOpenMethod::Cli
+        );
+        assert_eq!(
+            parse_open_method(Some("browser")).unwrap_err().code,
+            "agent-open-method-invalid"
+        );
+    }
+
+    #[test]
     fn unknown_provider_has_no_launch_route() {
         let error = launchers_for_key("fourth_provider").unwrap_err();
         assert_eq!(error.code.as_deref(), Some("provider-open-unsupported"));
     }
 
     #[tokio::test]
-    async fn readiness_maps_available_and_unavailable_providers_without_launching() {
+    async fn readiness_exposes_both_methods_and_reports_default_and_unavailable_reasons() {
         let app_data = tempdir().unwrap();
         let database = initialize_database(app_data.path()).await.unwrap();
         let root = tempdir().unwrap();
@@ -737,19 +1024,23 @@ mod tests {
         let rows = repository.list_sessions("codex").await.unwrap();
         let readiness = build_provider_open_readiness(Ok(&codex_launchers()), &rows);
         assert!(readiness.app.available);
+        assert_eq!(readiness.default_method, Some(OpenMethod::Desktop));
+        assert!(readiness.desktop.available);
         assert_eq!(readiness.sessions.len(), 5);
         let ok = &readiness.sessions["s-ok"];
-        assert!(ok.session.available);
+        assert_eq!(ok.default_method, Some(OpenMethod::Desktop));
+        assert!(ok.desktop.available);
+        assert!(ok.cli.available);
         assert!(ok.directory.available);
         let bad_id = &readiness.sessions["s-bad-id"];
-        assert!(!bad_id.session.available);
-        assert_eq!(
-            bad_id.session.code.as_deref(),
-            Some("agent-session-id-invalid")
-        );
+        // Primary desktop open does not need the session id; explicit CLI does.
+        assert!(bad_id.desktop.available);
+        assert!(!bad_id.cli.available);
+        assert_eq!(bad_id.cli.code.as_deref(), Some("agent-session-id-invalid"));
         assert!(bad_id.directory.available);
         let missing_dir = &readiness.sessions["s-missing-dir"];
-        assert!(missing_dir.session.available);
+        assert!(missing_dir.desktop.available);
+        assert!(missing_dir.cli.available);
         assert!(!missing_dir.directory.available);
         assert_eq!(
             missing_dir.directory.code.as_deref(),
@@ -764,20 +1055,65 @@ mod tests {
             Some("agent-directory-not-a-directory")
         );
 
-        let unavailable =
-            OpenAvailability::unavailable("agent-app-not-found", "未找到已安装的应用，无法打开。");
-        let blocked = build_provider_open_readiness(Err(&unavailable), &rows);
+        // OpenCode without a desktop install: default stays desktop (reported unavailable),
+        // while CLI remains independently available for the drawer's explicit choice.
+        let opencode_without_desktop = ProviderLaunchers {
+            provider_name: "OpenCode",
+            kind: ProviderLaunchKind::OpenCode,
+            desktop_executable: None,
+            cli_executable: Some(PathBuf::from("opencode-cli.exe")),
+        };
+        let blocked = build_provider_open_readiness(Ok(&opencode_without_desktop), &rows);
         assert!(!blocked.app.available);
-        assert_eq!(blocked.app.code.as_deref(), Some("agent-app-not-found"));
+        assert_eq!(blocked.default_method, Some(OpenMethod::Desktop));
+        assert_eq!(blocked.app.code.as_deref(), Some("desktop-app-not-found"));
         for session in blocked.sessions.values() {
-            assert!(!session.session.available);
+            assert_eq!(session.default_method, Some(OpenMethod::Desktop));
+            assert!(!session.desktop.available);
             assert!(!session.directory.available);
-            assert_eq!(session.session.code.as_deref(), Some("agent-app-not-found"));
+            assert_eq!(
+                session.directory.code.as_deref(),
+                Some("desktop-app-not-found")
+            );
+        }
+        assert!(blocked.sessions["s-ok"].cli.available);
+        assert_eq!(
+            blocked.sessions["s-bad-id"].cli.code.as_deref(),
+            Some("agent-session-id-invalid")
+        );
+
+        // Claude Code has no desktop app: CLI is default and desktop is reported as not offered.
+        let claude = build_provider_open_readiness(Ok(&claude_launchers()), &rows);
+        assert_eq!(claude.default_method, Some(OpenMethod::Cli));
+        assert!(claude.app.available);
+        assert!(!claude.desktop.available);
+        assert_eq!(
+            claude.desktop.code.as_deref(),
+            Some("desktop-app-not-offered")
+        );
+        let claude_ok = &claude.sessions["s-ok"];
+        assert_eq!(claude_ok.default_method, Some(OpenMethod::Cli));
+        assert!(!claude_ok.desktop.available);
+        assert!(claude_ok.cli.available);
+        assert!(claude_ok.directory.available);
+
+        let unavailable = OpenAvailability::unavailable(
+            "provider-open-unsupported",
+            "该 Provider 暂不支持从 DevDesk 启动。",
+        );
+        let unsupported = build_provider_open_readiness(Err(&unavailable), &rows);
+        assert!(!unsupported.app.available);
+        assert_eq!(unsupported.default_method, None);
+        for session in unsupported.sessions.values() {
+            assert_eq!(session.default_method, None);
+            assert!(!session.desktop.available);
+            assert!(!session.cli.available);
+            assert!(!session.directory.available);
         }
     }
 
     #[tokio::test]
-    async fn session_plans_cover_all_providers_and_keep_internal_id_resolution() {
+    async fn session_cli_plans_cover_all_providers_and_keep_internal_id_resolution() {
         let app_data = tempdir().unwrap();
         let database = initialize_database(app_data.path()).await.unwrap();
         let root = tempdir().unwrap();
@@ -819,7 +1155,7 @@ mod tests {
 
         let repository = AgentRepository::new(database.pool());
         let codex_row = repository.get_session("s-codex").await.unwrap().unwrap();
-        let codex_plan = session_plan_for_row(&codex_launchers(), &codex_row).unwrap();
+        let codex_plan = session_cli_plan_for_row(&codex_launchers(), &codex_row).unwrap();
         assert_eq!(
             codex_plan.args,
             vec![
@@ -829,7 +1165,7 @@ mod tests {
             ]
         );
         let opencode_row = repository.get_session("s-opencode").await.unwrap().unwrap();
-        let opencode_plan = session_plan_for_row(&opencode_launchers(), &opencode_row).unwrap();
+        let opencode_plan = session_cli_plan_for_row(&opencode_launchers(), &opencode_row).unwrap();
         assert_eq!(
             opencode_plan.args,
             vec![
@@ -839,7 +1175,7 @@ mod tests {
         );
         assert_eq!(opencode_plan.current_dir, Some(valid.clone()));
         let claude_row = repository.get_session("s-claude").await.unwrap().unwrap();
-        let claude_plan = session_plan_for_row(&claude_launchers(), &claude_row).unwrap();
+        let claude_plan = session_cli_plan_for_row(&claude_launchers(), &claude_row).unwrap();
         assert_eq!(
             claude_plan.args,
             vec![
@@ -850,7 +1186,7 @@ mod tests {
         assert_eq!(claude_plan.current_dir, Some(valid.clone()));
 
         let invalid_row = repository.get_session("s-bad-id").await.unwrap().unwrap();
-        let invalid = session_plan_for_row(&opencode_launchers(), &invalid_row).unwrap_err();
+        let invalid = session_cli_plan_for_row(&opencode_launchers(), &invalid_row).unwrap_err();
         assert_eq!(invalid.code, "agent-session-id-invalid");
 
         // Each internal session id resolves to its own Provider via the database, and
