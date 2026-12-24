@@ -503,9 +503,16 @@ export interface AgentProjectRef {
   status: ProjectStatus;
 }
 
+/** Why a Project was surfaced as a candidate for one Session. */
+export type AgentProjectBasis = 'PATH_ROOT' | 'PATH_ANCESTOR' | 'GIT_COMMON';
+
 export interface AgentProjectCandidate {
   id: string;
   name: string;
+  /** Deterministic path evidence, or weak shared-Git-repository evidence. */
+  basis: AgentProjectBasis;
+  /** Project path that produced the match; display evidence only. */
+  matchedPath: string | null;
 }
 
 export interface AgentSession {

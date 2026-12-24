@@ -41,6 +41,36 @@ pub struct AgentProjectRef {
 pub struct AgentProjectCandidate {
     pub id: String,
     pub name: String,
+    /// Why this Project was surfaced as a candidate. Deterministic path evidence
+    /// can be confirmed by the user (and is auto-persisted when unique); Git
+    /// common-dir evidence is weak and is only ever advisory.
+    pub basis: AgentProjectBasis,
+    /// The Project path that produced the match; display evidence only.
+    pub matched_path: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum AgentProjectBasis {
+    /// The session working directory is exactly this Project path root.
+    PathRoot,
+    /// The session working directory sits inside this Project path.
+    PathAncestor,
+    /// Only a shared Git common directory: weak evidence, never auto-linked.
+    GitCommon,
+}
+
+impl AgentProjectBasis {
+    pub fn is_deterministic(self) -> bool {
+        !matches!(self, Self::GitCommon)
+    }
+}
+
+#[derive(Debug, Clone)]
+struct CandidateHit {
+    project: AgentProjectRef,
+    basis: AgentProjectBasis,
+    matched_path: String,
 }
 
 #[derive(Debug, Clone)]
@@ -124,8 +154,8 @@ fn match_by_path(
     cwd: &str,
     roots: &[ActiveRoot],
 ) -> (
-    BTreeMap<String, AgentProjectRef>,
-    BTreeMap<String, AgentProjectRef>,
+    BTreeMap<String, CandidateHit>,
+    BTreeMap<String, CandidateHit>,
 ) {
     let cwd_key = path_key(cwd);
     let mut exact = BTreeMap::new();
@@ -134,22 +164,32 @@ fn match_by_path(
         if cwd_key == root.root_key {
             exact
                 .entry(root.project.id.clone())
-                .or_insert_with(|| root.project.clone());
+                .or_insert_with(|| CandidateHit {
+                    project: root.project.clone(),
+                    basis: AgentProjectBasis::PathRoot,
+                    matched_path: root.root_key.clone(),
+                });
         } else if is_ancestor_key(&root.root_key, &cwd_key) {
             ancestors
                 .entry(root.project.id.clone())
-                .or_insert_with(|| root.project.clone());
+                .or_insert_with(|| CandidateHit {
+                    project: root.project.clone(),
+                    basis: AgentProjectBasis::PathAncestor,
+                    matched_path: root.root_key.clone(),
+                });
         }
     }
     (exact, ancestors)
 }
 
-fn candidate_list(values: impl IntoIterator<Item = AgentProjectRef>) -> Vec<AgentProjectCandidate> {
+fn candidate_list(values: impl IntoIterator<Item = CandidateHit>) -> Vec<AgentProjectCandidate> {
     let mut candidates: Vec<_> = values
         .into_iter()
-        .map(|project| AgentProjectCandidate {
-            id: project.id,
-            name: project.name,
+        .map(|hit| AgentProjectCandidate {
+            id: hit.project.id,
+            name: hit.project.name,
+            basis: hit.basis,
+            matched_path: Some(hit.matched_path),
         })
         .collect();
     candidates.sort_by(|left, right| {
@@ -240,13 +280,7 @@ pub(crate) async fn resolve_session_association(
             .or_else(|| ancestors.into_values().next());
         return Ok((
             AgentProjectAssociation::Candidate,
-            candidate
-                .into_iter()
-                .map(|project| AgentProjectCandidate {
-                    id: project.id,
-                    name: project.name,
-                })
-                .collect(),
+            candidate_list(candidate),
         ));
     }
 
@@ -270,10 +304,14 @@ pub(crate) async fn resolve_session_association(
             }
         }
         if matches {
-            weak.push(AgentProjectRef {
-                id: project.id.clone(),
-                name: project.name.clone(),
-                status: ProjectStatus::Active,
+            weak.push(CandidateHit {
+                project: AgentProjectRef {
+                    id: project.id.clone(),
+                    name: project.name.clone(),
+                    status: ProjectStatus::Active,
+                },
+                basis: AgentProjectBasis::GitCommon,
+                matched_path: cwd_common.clone(),
             });
         }
     }
