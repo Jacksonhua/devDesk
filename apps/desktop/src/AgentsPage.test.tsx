@@ -93,23 +93,54 @@ function availability(available: boolean, code: string, message: string) {
   return { available, code: available ? null : code, message: available ? null : message };
 }
 
+interface SessionReadinessSpec {
+  desktop?: boolean;
+  cli?: boolean;
+  directory?: boolean;
+}
+
 interface ProviderReadinessSpec {
-  app?: boolean;
-  sessions?: Record<string, { session: boolean; directory: boolean }>;
+  defaultMethod?: 'desktop' | 'cli';
+  desktop?: boolean;
+  desktopMessage?: string;
+  sessions?: Record<string, SessionReadinessSpec>;
 }
 
 function readinessFor(providers: Record<string, ProviderReadinessSpec>): AgentOpenReadiness {
   const mapped: AgentOpenReadiness['providers'] = {};
   for (const [providerKey, spec] of Object.entries(providers)) {
-    const sessions: Record<string, { session: ReturnType<typeof availability>; directory: ReturnType<typeof availability> }> = {};
+    const defaultMethod = spec.defaultMethod ?? 'desktop';
+    const desktop = availability(
+      spec.desktop ?? defaultMethod === 'desktop',
+      defaultMethod === 'cli' ? 'desktop-app-not-offered' : 'desktop-app-not-found',
+      defaultMethod === 'cli'
+        ? spec.desktopMessage ?? '该 Provider 未提供桌面应用，请使用 CLI。'
+        : '未找到已安装的桌面应用。',
+    );
+    const sessions: AgentOpenReadiness['providers'][string]['sessions'] = {};
     for (const [id, value] of Object.entries(spec.sessions ?? {})) {
+      const sessionDesktop =
+        value.desktop === false
+          ? availability(false, 'desktop-app-not-found', '未找到已安装的桌面应用。')
+          : desktop;
       sessions[id] = {
-        session: availability(value.session, 'agent-session-id-invalid', '该会话 ID 不符合可安全传入的格式，未启动应用。'),
-        directory: availability(value.directory, 'agent-directory-missing', '该会话未提供可验证的工作目录，无法打开。'),
+        defaultMethod,
+        desktop: sessionDesktop,
+        cli: availability(value.cli ?? true, 'agent-cli-not-found', '未找到 CLI。'),
+        directory: availability(
+          value.directory ?? true,
+          'agent-directory-missing',
+          '该会话未提供可验证的工作目录，无法打开。',
+        ),
       };
     }
     mapped[providerKey] = {
-      app: availability(spec.app ?? true, 'agent-app-not-found', '未找到已安装的应用，无法打开。'),
+      app:
+        defaultMethod === 'desktop'
+          ? desktop
+          : availability(true, 'agent-cli-not-found', '未找到 CLI。'),
+      defaultMethod,
+      desktop,
       sessions,
     };
   }
@@ -124,7 +155,7 @@ function makeApi(overrides: Partial<DesktopApi> = {}): DesktopApi {
     refreshSource: vi.fn(),
     getAgentOpenReadiness: vi
       .fn()
-      .mockResolvedValue(readinessFor({ codex: { sessions: { 'internal-1': { session: true, directory: true } } } })),
+      .mockResolvedValue(readinessFor({ codex: { sessions: { 'internal-1': {} } } })),
     openAgentApp: vi.fn().mockResolvedValue(undefined),
     openAgentSession: vi.fn().mockResolvedValue(undefined),
     openAgentSessionDirectory: vi.fn().mockResolvedValue(undefined),
@@ -260,7 +291,7 @@ describe('AgentsPage', () => {
     await waitFor(() => expect(assign).toHaveBeenCalledWith('s-strong', null));
   });
 
-  it('opens apps and exact sessions for every provider and shows unavailable reasons', async () => {
+  it('uses desktop by default and offers desktop and CLI choices in the session drawer', async () => {
     const codexSession = makeSession({ id: 's-codex', externalSessionId: 'codex-1', title: 'Codex ready' });
     const blocked = makeSession({ id: 's-blocked', externalSessionId: 'codex-2', title: 'Codex blocked' });
     const opencodeSession = makeSession({ id: 's-oc', providerId: 'opencode', externalSessionId: 'oc-1', title: 'OpenCode ready' });
@@ -283,12 +314,12 @@ describe('AgentsPage', () => {
         readinessFor({
           codex: {
             sessions: {
-              's-codex': { session: true, directory: true },
-              's-blocked': { session: false, directory: false },
+              's-codex': {},
+              's-blocked': { desktop: false, cli: false, directory: false },
             },
           },
-          opencode: { sessions: { 's-oc': { session: true, directory: true } } },
-          claude_code: { sessions: { 's-cl': { session: true, directory: true } } },
+          opencode: { sessions: { 's-oc': {} } },
+          claude_code: { defaultMethod: 'cli', desktop: false, desktopMessage: 'Claude Code 未提供桌面应用，请使用 CLI。', sessions: { 's-cl': {} } },
         }),
       ),
       openAgentSession: openSession,
@@ -309,28 +340,54 @@ describe('AgentsPage', () => {
       await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
     }
 
-    for (const [title, providerName, sessionId] of [
-      ['Codex ready', 'Codex', 's-codex'],
-      ['OpenCode ready', 'OpenCode', 's-oc'],
-      ['Claude ready', 'Claude Code', 's-cl'],
+    for (const [title, sessionId, methodHint] of [
+      ['Codex ready', 's-codex', '打开 Codex 桌面应用（桌面应用不会定位到具体会话）'],
+      ['OpenCode ready', 's-oc', '打开 OpenCode 桌面应用（桌面应用不会定位到具体会话）'],
+      ['Claude ready', 's-cl', '在终端中继续会话（Claude Code CLI）'],
     ]) {
-      const row = rowFor(title);
-      const button = within(row).getByRole('button', { name: `在 ${providerName} 中打开会话 ${title}` });
-      await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+      const button = within(rowFor(title)).getByRole('button', { name: `打开 ${title}` }) as HTMLButtonElement;
+      await waitFor(() => expect(button.disabled).toBe(false));
+      expect(button.getAttribute('title')).toBe(methodHint);
       fireEvent.click(button);
-      await waitFor(() => expect(openSession).toHaveBeenCalledWith(sessionId));
-      await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+      await waitFor(() => expect(openSession).toHaveBeenLastCalledWith(sessionId));
+      await waitFor(() => expect(button.disabled).toBe(false));
     }
-
-    const blockedRow = rowFor('Codex blocked');
-    const blockedButton = within(blockedRow).getByRole('button', { name: /在 Codex 中打开会话/ }) as HTMLButtonElement;
-    expect(blockedButton.disabled).toBe(true);
-    expect(blockedButton.getAttribute('title')).toBe('该会话 ID 不符合可安全传入的格式，未启动应用。');
+    expect(openSession).toHaveBeenCalledTimes(3);
 
     fireEvent.click(within(rowFor('OpenCode ready')).getByRole('button', { name: 'OpenCode ready' }));
-    const drawer = await screen.findByRole('dialog');
-    expect(within(drawer).getByRole('button', { name: '在 OpenCode 中打开会话' })).toBeTruthy();
-    expect(within(drawer).queryByText('状态证据')).toBeNull();
+    let drawer = await screen.findByRole('dialog');
+    expect(within(drawer).getByRole('button', { name: '打开 OpenCode 桌面应用' })).toBeTruthy();
+    expect(within(drawer).getByRole('button', { name: '在终端中继续会话（CLI）' })).toBeTruthy();
+    expect(within(drawer).getAllByText('默认')).toHaveLength(1);
+    const desktopChoice = within(drawer).getByRole('button', { name: '打开 OpenCode 桌面应用' }) as HTMLButtonElement;
+    await waitFor(() => expect(desktopChoice.disabled).toBe(false));
+    fireEvent.click(desktopChoice);
+    await waitFor(() => expect(openSession).toHaveBeenLastCalledWith('s-oc', 'desktop'));
+    await waitFor(() => expect(desktopChoice.disabled).toBe(false));
+    const cliChoice = within(drawer).getByRole('button', { name: '在终端中继续会话（CLI）' }) as HTMLButtonElement;
+    fireEvent.click(cliChoice);
+    await waitFor(() => expect(openSession).toHaveBeenLastCalledWith('s-oc', 'cli'));
+    await waitFor(() => expect(cliChoice.disabled).toBe(false));
+    fireEvent.click(within(drawer).getByRole('button', { name: '关闭' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    fireEvent.click(within(rowFor('Claude ready')).getByRole('button', { name: 'Claude ready' }));
+    drawer = await screen.findByRole('dialog');
+    const claudeDesktop = within(drawer).getByRole('button', { name: '打开 Claude Code 桌面应用' }) as HTMLButtonElement;
+    expect(claudeDesktop.disabled).toBe(true);
+    expect(claudeDesktop.getAttribute('title')).toBe('Claude Code 未提供桌面应用，请使用 CLI。');
+    expect(within(drawer).getByText('Claude Code 未提供桌面应用，请使用 CLI。')).toBeTruthy();
+    const claudeCli = within(drawer).getByRole('button', { name: '在终端中继续会话（CLI）' }) as HTMLButtonElement;
+    expect(claudeCli.disabled).toBe(false);
+    expect(within(drawer).getAllByText('默认')).toHaveLength(1);
+    fireEvent.click(claudeCli);
+    await waitFor(() => expect(openSession).toHaveBeenLastCalledWith('s-cl', 'cli'));
+    fireEvent.click(within(drawer).getByRole('button', { name: '关闭' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    const blockedButton = within(rowFor('Codex blocked')).getByRole('button', { name: '打开 Codex blocked' }) as HTMLButtonElement;
+    expect(blockedButton.disabled).toBe(true);
+    expect(blockedButton.getAttribute('title')).toBe('未找到已安装的桌面应用。');
   });
   it('exposes details, project change and unlink from the row menu', async () => {
     const session = makeSession({

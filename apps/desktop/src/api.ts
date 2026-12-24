@@ -556,14 +556,25 @@ export interface OpenAvailability {
   message: string | null;
 }
 
+/** The two explicit opening channels; `defaultMethod` decides the primary Open button. */
+export type AgentOpenChannel = 'desktop' | 'cli';
+
 export interface AgentSessionOpenReadiness {
-  session: OpenAvailability;
+  /** Desktop when the Provider offers a desktop app, otherwise CLI. */
+  defaultMethod: AgentOpenChannel | null;
+  /** Opens the desktop app itself; it does not target this exact session. */
+  desktop: OpenAvailability;
+  /** Resumes exactly this session in the Provider CLI (a terminal). */
+  cli: OpenAvailability;
   directory: OpenAvailability;
 }
 
 /** Read-only opening readiness for one Provider; sessions are keyed by internal session id. */
 export interface ProviderOpenReadiness {
+  /** Availability of the primary app action (desktop when offered, otherwise CLI). */
   app: OpenAvailability;
+  defaultMethod: AgentOpenChannel | null;
+  desktop: OpenAvailability;
   sessions: Record<string, AgentSessionOpenReadiness>;
 }
 
@@ -848,8 +859,12 @@ export interface DesktopApi {
   getAgentOpenReadiness(): Promise<AgentOpenReadiness>;
   /** Explicit user-triggered launch of one Provider's app (no version gate, no prompt). */
   openAgentApp(providerKey: string): Promise<void>;
-  /** Explicit user-triggered interactive resume of one indexed session in its Provider. */
-  openAgentSession(sessionId: string): Promise<void>;
+  /**
+   * Explicit user-triggered open of one indexed session. Without `method` the
+   * Provider's default is used (desktop when offered, otherwise CLI); the session
+   * drawer may explicitly choose `desktop` (open the app) or `cli` (resume exactly).
+   */
+  openAgentSession(sessionId: string, method?: AgentOpenChannel): Promise<void>;
   /** Explicit user-triggered opening of one session's validated directory in its Provider. */
   openAgentSessionDirectory(sessionId: string): Promise<void>;
   /**
@@ -1046,7 +1061,8 @@ export const tauriApi: DesktopApi = {
     invoke<AgentProvider[]>('assign_agent_session_project', { sessionId, projectId }),
   getAgentOpenReadiness: () => invoke<AgentOpenReadiness>('get_agent_open_readiness'),
   openAgentApp: (providerKey: string) => invoke<void>('open_agent_app', { providerKey }),
-  openAgentSession: (sessionId: string) => invoke<void>('open_agent_session', { sessionId }),
+  openAgentSession: (sessionId: string, method?: AgentOpenChannel) =>
+    invoke<void>('open_agent_session', method ? { sessionId, method } : { sessionId }),
   openAgentSessionDirectory: (sessionId: string) =>
     invoke<void>('open_agent_session_directory', { sessionId }),
   confirmProjectRepo: (
