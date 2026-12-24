@@ -8,6 +8,7 @@ import {
 } from '../api';
 import { Button, StatePanel, StatusBadge } from '../ui';
 import { isoDateTime, localTimestamp } from './projectFormat';
+import { useAfterAutoRefresh } from '../autoRefresh';
 import {
   SOURCE_FRESHNESS_LABEL as FRESHNESS_LABEL,
   SOURCE_HEALTH_LABEL as HEALTH_LABEL,
@@ -36,11 +37,14 @@ export function SourcesPanel({ api = tauriApi }: SourcesPanelProps) {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [actionErrors, setActionErrors] = useState<Record<string, string>>({});
 
-  async function loadSources() {
-    setLoading(true);
-    setLoadError(null);
+  async function loadSources(silent = false) {
+    if (!silent) {
+      setLoading(true);
+      setLoadError(null);
+    }
     try {
       setSources(await api.listSources());
+      setLoadError(null);
     } catch (error) {
       setLoadError(errorMessage(error));
     } finally {
@@ -53,6 +57,10 @@ export function SourcesPanel({ api = tauriApi }: SourcesPanelProps) {
     // The API object is the IPC boundary for this mount; an explicit refresh is available.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [api]);
+
+  useAfterAutoRefresh(() => {
+    void loadSources(true);
+  });
 
   async function updateSource(sourceId: string, action: () => Promise<Source>) {
     setBusyId(sourceId);

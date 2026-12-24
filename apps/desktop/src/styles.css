@@ -225,6 +225,25 @@ textarea:focus { border-color: var(--primary); }
 .project-scan-actions .project-picker-button { min-height: 38px; font-size: 12px; }
 .project-scan-hint { margin: 9px 0 0; color: var(--ink-tertiary); font-size: 11px; line-height: 1.6; }
 .scan-result { margin-top: 18px; }
+.project-scan-feedback {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 14px;
+  padding: 12px 15px;
+  border: 1px solid var(--ds-sage-border);
+  border-radius: 10px;
+  background: var(--ds-sage-bg);
+}
+.project-scan-feedback.is-partial { border-color: var(--ds-amber-border); background: var(--ds-amber-bg); }
+.project-scan-feedback.is-error { border-color: var(--ds-red-border); background: var(--ds-red-bg); }
+.project-scan-feedback-copy { min-width: 0; }
+.project-scan-feedback strong { display: block; color: var(--ds-sage); font-size: 13px; font-weight: 600; line-height: 1.5; }
+.project-scan-feedback.is-partial strong { color: var(--ds-amber); }
+.project-scan-feedback.is-error strong { color: var(--ds-red); }
+.project-scan-feedback p { margin: 4px 0 0; color: var(--ds-text-secondary); font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
+.project-scan-feedback time { flex: none; color: var(--ds-text-faint); font-family: var(--ds-font-mono); font-size: 10px; line-height: 1.5; white-space: nowrap; }
 .scan-summary { margin: 0 0 12px; color: var(--ink-subtle); font-size: 12px; line-height: 1.65; }
 .form-message.is-warning { border-color: var(--ds-amber-border); background: var(--ds-amber-bg); color: var(--ds-amber); }
 .scan-existing { margin: 0 0 12px; color: var(--ink-subtle); font-size: 12px; line-height: 1.7; overflow-wrap: anywhere; }
@@ -1607,9 +1626,11 @@ textarea:focus { border-color: var(--primary); }
 }
 
 .task-card-title {
+  display: -webkit-box;
   flex: 1;
   min-width: 0;
   margin: 0;
+  overflow: hidden;
   color: var(--ds-text);
   font-family: var(--ds-font-display);
   font-size: 14px;
@@ -1617,6 +1638,8 @@ textarea:focus { border-color: var(--primary); }
   line-height: 1.42;
   letter-spacing: -0.008em;
   overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
 }
 
 .task-card.is-done .task-card-title,
@@ -2253,6 +2276,7 @@ textarea:focus { border-color: var(--primary); }
   .task-card-title {
     font-size: 13.5px;
     letter-spacing: 0;
+    -webkit-line-clamp: 2;
   }
 
   .task-card-description {

@@ -21,7 +21,7 @@
 | 连接 | `#/github` | GitHub | `GitPullRequest` | 0024–0026 真实页面：只读 GitHub 连接、同步范围与仓库快照 |
 | 系统 | `#/settings` | Settings | `Settings2` | 0001 数据库健康与持久化探针 |
 
-根路径与未知路径重定向到 `#/settings`，保证用户进入时不落在一个只有占位内容的页，且不伪装成 Overview 已有真实数据。当前激活导航用 `aria-current="page"` 与淡紫蓝左边线 / 底部线同时提示。
+根路径与未知路径现在重定向到 `#/overview`（2026-12-25 起；Overview 已接入真实 Project/Task/Activity/GitHub/Agent 数据与 Needs Attention）；原 `/settings` 仍是显式导航入口。当前激活导航用 `aria-current="page"` 与淡紫蓝左边线 / 底部线同时提示。
 
 - 桌面默认 1280×860，侧栏 236px；主内容最大 1280px（页面内部可更窄保持可读行长）。
 - ≤980px：侧栏 204px，品牌说明收起。
@@ -163,7 +163,7 @@
 ## 16. 0012 补充：Overview 真实数据 Dashboard
 
 - `/overview` 不再渲染 `ModulePlaceholder`：`src/pages/OverviewPage.tsx` 在唯一 `AppShell`／既有导航内复用 `PageHeader`、`Button`、`StatePanel`、`StatusBadge` 与既有 tokens；`App.tsx` 的 `PLACEHOLDER_KEYS` 与 `navigation.ts` 的 `PlaceholderKey` 只剩 `agents`，导航入口未增删。没有新后端命令、迁移、写 API、依赖、远程资源或第二套壳。
-- 四块真实只读来源：`listProjects()`（仅已确认、活跃且至少一个可访问路径、且有真实证据的最近项目，按提交／活动／确认证据排序，最多 5 个；排除计数如实显示）、`listTasks()`（今日 = 本机日历日到期或创建，排除 `deletedAt`；状态分布覆盖全部未删除 Task 的六状态并显示 raw＋中文＋真实计数）、`listActivityEvents()`（复用 0009 的格式／比较器：已知与未知发生时间分开、最多 5＋3 条、按 id 去重、回填徽标与发生／确认分列保留）、`getGitHubConnection()`（真实连接状态；不虚构 PR／Issue 数量）。Agent 只用共享 `StatePanel kind="unavailable"` 说明“尚未接入 Agent 数据”；Needs Attention 仅是为 0013 预留的明确标注容器，不计算或显示任何条目／数量。
-- 每个来源是独立面板：挂载即 `Promise.allSettled` 读取；初始 loading／error＋“重试”用共享 `StatePanel`；刷新失败保留上次成功数据并显示页级与面板级 `role="alert"` 过期提示，不清空成 0／空状态；GitHub 状态失败只影响它自己的面板。页头“刷新 Overview”在读取中 disabled，完成后可再次手动刷新；“本次读取完成于 …”是 UI 读取时间，不是数据新鲜度；没有定时器或实时推送。
+- 真实只读来源（2026-12-25 更新）：`listProjects()`（仅已确认、活跃且至少一个可访问路径、且有真实证据的最近项目，按提交／活动／确认证据排序，最多 4 个；排除计数如实显示）、`listTasks()`（今日 = 本机日历日到期或创建，排除 `deletedAt`；状态分布覆盖全部未删除 Task 的六状态并显示 raw＋中文＋真实计数）、`listActivityEvents()`（复用 0009 的格式／比较器：已知与未知发生时间分开、最多 5＋3 条、按 id 去重、回填徽标与发生／确认分列保留）、`getGitHubConnection()`（真实连接状态；不虚构 PR／Issue 数量）、`listAgents()`（已启用 Provider 的最近 3 条真实会话，显示标题／Provider／时间；空态才显示“尚未接入 Agent 数据”）。
+- 每个来源是独立面板：挂载即 `Promise.allSettled` 读取；初始 loading／error＋“重试”用共享 `StatePanel`；刷新失败保留上次成功数据并显示页级与面板级 `role="alert"` 过期提示，不清空成 0／空状态；GitHub/Agent 状态失败只影响它自己的面板。页头“刷新 Overview”在读取中 disabled，完成后可再次手动刷新；“本次读取完成于 …”是 UI 读取时间，不是数据新鲜度。2026-12-25 起默认 `App` 外挂 `AutoRefreshProvider`：进入 Overview 刷新相关 Source 后静默重读，后台每 10 分钟再次刷新，详见 [overview-refresh-and-ui-fixes-2026-12-25.md](overview-refresh-and-ui-fixes-2026-12-25.md)。
 - 语义：唯一 `h1`，各面板 `section[aria-labelledby]`（`region`）、面板 `h2`／列表 `h3`、具名列表与可访问状态文字；全部交互为原生按钮／真实 `href` 链接。新增 `.overview-*` 仅做布局；980px 以下单列，760px 以下沿用窄屏规则，420px 以下状态分布单列。
 - 完整定义、排序／截断规则、刷新与部分失败语义、测试与限制见 [overview-0012.md](overview-0012.md)；实现测试为 `overviewModel.test.ts`（20）、`Overview.test.tsx`（8）与更新后的 `App.navigation.test.tsx`（9）。

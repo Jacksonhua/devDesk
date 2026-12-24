@@ -1,5 +1,7 @@
 import type {
   ActivityEvent,
+  AgentProvider,
+  AgentSession,
   GitHubConnection,
   ProjectPath,
   Project,
@@ -25,7 +27,7 @@ import { describeHead, describeWorkingTree, shortHash } from './projectFormat';
  */
 
 /** At most this many active + available confirmed Projects with real evidence are shown. */
-export const RECENT_PROJECT_LIMIT = 5;
+export const RECENT_PROJECT_LIMIT = 4;
 /** At most this many unfinished “today” Tasks are listed. */
 export const TODAY_TASK_LIMIT = 3;
 /** At most this many known-occurrence Activity events are shown in the compact summary. */
@@ -34,6 +36,9 @@ export const RECENT_ACTIVITY_LIMIT = 5;
 export const UNKNOWN_ACTIVITY_LIMIT = 3;
 /** Tie order for equal evidence timestamps: content evidence before plain observation. */
 const EVIDENCE_KIND_ORDER: ProjectEvidenceKind[] = ['commit', 'activity', 'observation'];
+
+/** At most this many recent Agent sessions are shown in the compact Overview AI Coding block. */
+export const RECENT_AGENT_SESSION_LIMIT = 3;
 
 const PRIORITY_RANK: Record<TaskPriority, number> = {
   URGENT: 0,
@@ -513,6 +518,57 @@ export function resolveActivityProjectLabel(
 // ---------------------------------------------------------------------------------------------
 // GitHub connection status (read-only metadata; never a fake count)
 // ---------------------------------------------------------------------------------------------
+
+export interface RecentAgentSessionItem {
+  session: AgentSession;
+  providerKey: string;
+  providerName: string;
+  /** Latest evidence the source supplied for this session's recency. */
+  activityAt: number;
+}
+
+export interface RecentAgentSessionsView {
+  /** Enabled providers' sessions, newest activity first and capped for the compact Overview block. */
+  items: RecentAgentSessionItem[];
+  /** All sessions from enabled providers before the compact cap. */
+  totalCount: number;
+  /** Enabled providers represented by the source list, including providers with zero sessions. */
+  providerCount: number;
+}
+
+/**
+ * Build the Overview AI Coding block from the real `listAgents()` read. Disabled providers are
+ * excluded; their historical sessions stay available on the Agents page but are not presented as
+ * current activity. No title or metric is invented: missing titles are left for the renderer's
+ * existing untitled label and recency uses only `lastActivityAt / startedAt / collectedAt`.
+ */
+export function buildRecentAgentSessions(
+  providers: AgentProvider[],
+  limit: number = RECENT_AGENT_SESSION_LIMIT,
+): RecentAgentSessionsView {
+  const enabled = providers.filter((provider) => provider.source.enabled);
+  const candidates: RecentAgentSessionItem[] = enabled.flatMap((provider) =>
+    provider.sessions.map((session) => ({
+      session,
+      providerKey: provider.providerKey,
+      providerName: provider.displayName,
+      activityAt: session.lastActivityAt ?? session.startedAt ?? session.collectedAt,
+    })),
+  );
+  candidates.sort((left, right) => {
+    const byTime = right.activityAt - left.activityAt;
+    if (byTime !== 0) return byTime;
+    const byId = compareText(left.session.id, right.session.id);
+    if (byId !== 0) return byId;
+    return compareText(left.providerKey, right.providerKey);
+  });
+  const cap = Number.isFinite(limit) ? Math.max(0, Math.trunc(limit)) : 0;
+  return {
+    items: candidates.slice(0, cap),
+    totalCount: candidates.length,
+    providerCount: enabled.length,
+  };
+}
 
 export interface GitHubStatusView {
   state: GitHubConnection['state'] | 'UNKNOWN';

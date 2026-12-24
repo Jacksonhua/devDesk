@@ -33,6 +33,7 @@ import {
 } from '../api';
 import { ThemeToggleButton } from '../ThemeToggleButton';
 import { Button, StatePanel, StatusBadge } from '../ui';
+import { useAfterAutoRefresh } from '../autoRefresh';
 import { localTimestamp, isoDateTime } from './projectFormat';
 import {
   SOURCE_FRESHNESS_LABEL,
@@ -1418,10 +1419,12 @@ export default function AgentsPage({ api = tauriApi }: { api?: DesktopApi }) {
     }
   }
 
-  async function loadAgents() {
+  async function loadAgents(silent = false) {
     const requestId = ++requestRef.current;
-    setLoading(true);
-    setLoadError(null);
+    if (!silent) {
+      setLoading(true);
+      setLoadError(null);
+    }
     try {
       const [next, nextProjects, readiness] = await Promise.all([
         api.listAgents(),
@@ -1433,10 +1436,13 @@ export default function AgentsPage({ api = tauriApi }: { api?: DesktopApi }) {
       setProjects(nextProjects);
       applyOpenReadiness(readiness);
       setOpenErrors({});
+      setLoadError(null);
     } catch (error) {
       if (requestId !== requestRef.current) return;
-      setProviders(null);
-      setLoadError(errorMessage(error));
+      if (!silent) {
+        setProviders(null);
+        setLoadError(errorMessage(error));
+      }
     } finally {
       if (requestId === requestRef.current) setLoading(false);
     }
@@ -1450,6 +1456,10 @@ export default function AgentsPage({ api = tauriApi }: { api?: DesktopApi }) {
       requestRef.current += 1;
     };
   }, [api]);
+
+  useAfterAutoRefresh(() => {
+    void loadAgents(true);
+  });
 
   async function toggleSource(source: Source, enabled: boolean) {
     setBusySourceId(source.id);

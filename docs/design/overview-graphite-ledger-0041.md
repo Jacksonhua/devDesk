@@ -61,12 +61,12 @@ Token 单一源：`apps/desktop/src/design-tokens.css`。旧页面的 `--canvas`
 2. **Needs Attention**：横向单条带，无卡片外壳。无事项且读取完整时收敛为一行；有事项时以扁平行展示；默认最多展示 2 条，其余通过「查看全部 N 项 / 收起」原地展开；加载中、初始失败、刷新失败不会显示「当前没有需要关注的事项」。
    - 来源提醒展示来源名、原因、时间与「查看来源」→ `/settings`；Task 提醒展示逾期标题、项目、截止日期与「查看 Task」→ `/tasks`；已解析 Project 可直接进入项目详情。
 3. **主工作台**：仅使用一个表面（`--ds-surface` + 1px 边框 + 14px 圆角），内部两栏；左栏约 2/3（My Projects），右栏约 1/3（Today's Tasks + AI Coding）。宽屏高 `1424px` 窗口时内容面板宽约 1124px；在更宽窗口中内容上限为 1440px（含左右 32px padding，实际内容 1376px）。不设固定卡片高度。
-4. **My Projects**：沿用原资格/排序/最多 5 项/真实证据规则；展示项目名、分支、工作区状态、最近提交摘要与时间、项目详情入口。失联/归档/无证据项目仍排除，非 Git 与未读取状态仍如实说明。
+4. **My Projects**：沿用原资格/排序/真实证据规则，最多 4 项（2026-12-25 由 5 收紧）；展示项目名、分支、工作区状态、最近提交摘要与时间、项目详情入口。失联/归档/无证据项目仍排除，非 Git 与未读取状态仍如实说明。
 5. **Today's Tasks**：沿用「今天到期或今天创建」的本机日历日规则与未删除过滤，列表最多 3 条未完成任务；展示状态与截止日期；保留 Tasks 看板入口；空态区分无 Task、无今日 Task、今日均已结束。首页没有完整状态分布。
-6. **AI Coding**：作为右栏辅助小模块（`查看 Agents →` + `尚未接入 Agent 数据`）；当前无真实 Session API，不新建假数据。
+6. **AI Coding**：作为右栏辅助小模块（`查看 Agents →`），已接入真实 `listAgents()`：显示已启用 Provider 的最近 3 条真实会话（Provider + 时间），缺失标题显示“未提供会话标题”，不虚构状态/指标。详见 [overview-refresh-and-ui-fixes-2026-12-25.md](overview-refresh-and-ui-fixes-2026-12-25.md)。
 7. **Recent Activity**：底部无圆角账本式时间线带；按本机日期分组、组内保持原有事件时间倒序，保留已知发生时间（左列）与 DevDesk 检测时间（右列）的区别、历史回填标记、未知发生时间独立分区、按 id 去重与已知 5/未知 3 的展示上限。来源使用 Task/Git/GitHub/Agent 文本，不滥用彩色 Badge。
 8. **数据源状态**：底部纯文字状态行；GitHub 连接（含重新授权的真实错误）与每个真实 Source 的健康/鲜度/同步摘要紧凑展示；保持初始错误、刷新失败保旧、重试与来源设置入口。
-9. **错误与刷新**：保留 `Promise.allSettled`、五条请求各一次、旧数据保留、`role=alert`、stale 提示、刷新状态与请求序号守卫。
+9. **错误与刷新**：保留 `Promise.allSettled`、六条读取请求（新增 `listAgents`）各一次、旧数据保留、`role=alert`、stale 提示、刷新状态与请求序号守卫；2026-12-25 起进入页面与每 10 分钟还会静默刷新相关 Source 并重读，详见 [overview-refresh-and-ui-fixes-2026-12-25.md](overview-refresh-and-ui-fixes-2026-12-25.md)。
 
 ## 4. 响应式与可访问性
 

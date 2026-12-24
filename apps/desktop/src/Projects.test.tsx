@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ApplicationRoutes } from './App';
 import type {
@@ -31,6 +31,10 @@ import type {
 const T0 = 1_797_610_000_000;
 const COMMIT_HASH = 'a'.repeat(40);
 const DETACHED_HASH = 'b'.repeat(40);
+
+beforeEach(() => {
+  window.localStorage.removeItem('devdesk.projects.scanFeedback.v1');
+});
 
 function deferred<T>() {
   let resolve!: (value: T | PromiseLike<T>) => void;
@@ -440,6 +444,36 @@ describe('Projects list and scanning', () => {
     expect(screen.getByRole('button', { name: '扫描工作副本' })).toBeTruthy();
     expect(screen.queryByRole('article')).toBeNull();
     expect(listProjects).toHaveBeenCalledOnce();
+  });
+
+  it('keeps a prominent last scan result after leaving and returning to Projects', async () => {
+    const scan = emptyScan({
+      coverage: {
+        visitedDirectories: 7,
+        filteredDirectories: 1,
+        skippedLinks: 0,
+        limitHits: [],
+        warningsOmitted: 0,
+      },
+    });
+    const api = makeApi({ scanProjectDirectory: vi.fn().mockResolvedValue(scan) });
+    renderAt('/projects', api);
+    await screen.findByText('还没有已确认的 Project');
+    fireEvent.change(screen.getByLabelText('扫描目录'), { target: { value: 'C:\\work' } });
+    fireEvent.click(screen.getByRole('button', { name: '扫描工作副本' }));
+
+    const banner = await screen.findByRole('status', { name: '最近扫描结果' });
+    expect(banner.className).toContain('is-success');
+    expect(banner.textContent).toContain('扫描完成');
+    expect(banner.textContent).toContain('检查 7 个目录，发现 0 个候选、0 个已确认项目；0 条提示。');
+    expect(banner.querySelector('time')).toBeTruthy();
+
+    cleanup();
+    renderAt('/projects', api);
+    const restored = await screen.findByRole('status', { name: '最近扫描结果' });
+    expect(restored.textContent).toContain('扫描完成');
+    expect(restored.textContent).toContain('检查 7 个目录');
+    expect(restored.querySelector('time')).toBeTruthy();
   });
 
   it('keeps candidates unconfirmed with real evidence and shared-remote hints until the user confirms one', async () => {

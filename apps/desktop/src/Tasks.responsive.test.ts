@@ -43,6 +43,7 @@ describe('Tasks medium-width six-column board (0054)', () => {
     expect(mediumCss).toMatch(/\.task-status-code\s*\{[^}]*display:\s*none/);
     expect(mediumCss).toMatch(/\.task-card\s*\{[^}]*padding:\s*9px 8px 8px 9px/);
     expect(mediumCss).toMatch(/\.task-card-title\s*\{[^}]*font-size:\s*13\.5px/);
+    expect(mediumCss).toMatch(/\.task-card-title\s*\{[^}]*-webkit-line-clamp:\s*2/);
     expect(mediumCss).toMatch(/\.task-card-description\s*\{[^}]*font-size:\s*11\.5px/);
     expect(mediumCss).toMatch(
       /\.task-due\s*\{[^}]*max-width:\s*100%[^}]*flex-wrap:\s*wrap[^}]*white-space:\s*normal/,
@@ -67,6 +68,9 @@ describe('Tasks medium-width six-column board (0054)', () => {
     );
     expect(beforeMedium).toMatch(/\.task-board\s*\{[^}]*display:\s*flex[^}]*width:\s*max-content/);
     expect(beforeMedium).toMatch(/\.task-column\s*\{[^}]*width:\s*260px[^}]*min-width:\s*260px/);
+    expect(beforeMedium).toMatch(/\.task-card-title\s*\{[^}]*display:\s*-webkit-box/);
+    expect(beforeMedium).toMatch(/\.task-card-title\s*\{[^}]*overflow:\s*hidden/);
+    expect(beforeMedium).toMatch(/\.task-card-title\s*\{[^}]*-webkit-line-clamp:\s*3/);
 
     // No media-query rule is added for narrow widths by this change.
     expect(css).toContain('@media (max-width: 899px)');
