@@ -4,7 +4,18 @@ $repo = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $targetRoot = if ($env:CARGO_TARGET_DIR) {
   [System.IO.Path]::GetFullPath($env:CARGO_TARGET_DIR)
 } else {
-  Join-Path $env:TEMP 'devdesk-targets\open-fresh'
+  $statePath = Join-Path $env:LOCALAPPDATA 'DevDesk\cargo-target\active-target.txt'
+  $targetName = 'dev-release'
+  if (Test-Path -LiteralPath $statePath -PathType Leaf) {
+    $stored = (Get-Content -LiteralPath $statePath -Raw -ErrorAction SilentlyContinue)
+    if ($stored) {
+      $stored = $stored.Trim()
+      if ($stored -match '^[A-Za-z0-9][A-Za-z0-9._-]*$') {
+        $targetName = $stored
+      }
+    }
+  }
+  Join-Path $env:LOCALAPPDATA "DevDesk\cargo-target\$targetName"
 }
 $targetExe = [System.IO.Path]::GetFullPath((Join-Path $targetRoot 'release\devdesk.exe'))
 
