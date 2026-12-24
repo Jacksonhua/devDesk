@@ -2325,9 +2325,8 @@ async fn insert_pull_request(
     pull_request_id: &str,
     number: i64,
     state: &str,
-    source_created_at: Option<i64>,
-    merged_at: Option<i64>,
-    closed_at: Option<i64>,
+    // (source_created_at, merged_at, closed_at) — strict semantic event times only.
+    event_times: (Option<i64>, Option<i64>, Option<i64>),
 ) {
     sqlx::query(
         "INSERT INTO github_pull_requests \
@@ -2344,9 +2343,9 @@ async fn insert_pull_request(
     .bind(format!(
         "https://github.com/acme/pull/{repository_id}/{pull_request_id}"
     ))
-    .bind(source_created_at)
-    .bind(merged_at)
-    .bind(closed_at)
+    .bind(event_times.0)
+    .bind(event_times.1)
+    .bind(event_times.2)
     .bind(T0)
     .bind(T0)
     .bind(T0)
@@ -2440,8 +2439,16 @@ async fn repo_views_report_open_counts_activity_and_honest_missing_data() {
             T0 + 2_000,
         )
         .await;
-    for (id, owner, name) in [("1001", "acme", "alpha"), ("1002", "acme", "beta"), ("1003", "acme", "gamma")] {
-        harness.api.queue(owner, name, ok(snapshot(id, owner, name), &format!("etag-{id}")));
+    for (id, owner, name) in [
+        ("1001", "acme", "alpha"),
+        ("1002", "acme", "beta"),
+        ("1003", "acme", "gamma"),
+    ] {
+        harness.api.queue(
+            owner,
+            name,
+            ok(snapshot(id, owner, name), &format!("etag-{id}")),
+        );
     }
     let outcome = harness.sync(T0 + 10_000, &policy()).await.unwrap();
     assert_eq!(outcome.refreshed, 3);
@@ -2455,9 +2462,7 @@ async fn repo_views_report_open_counts_activity_and_honest_missing_data() {
         "501",
         1,
         "OPEN",
-        Some(1_700_000_000_000),
-        None,
-        None,
+        (Some(1_700_000_000_000), None, None),
     )
     .await;
     insert_pull_request(
@@ -2466,9 +2471,7 @@ async fn repo_views_report_open_counts_activity_and_honest_missing_data() {
         "502",
         2,
         "OPEN",
-        Some(1_700_500_000_000),
-        None,
-        None,
+        (Some(1_700_500_000_000), None, None),
     )
     .await;
     insert_pull_request(
@@ -2477,9 +2480,11 @@ async fn repo_views_report_open_counts_activity_and_honest_missing_data() {
         "503",
         3,
         "MERGED",
-        Some(1_699_000_000_000),
-        Some(1_700_900_000_000),
-        Some(1_700_900_000_001),
+        (
+            Some(1_699_000_000_000),
+            Some(1_700_900_000_000),
+            Some(1_700_900_000_001),
+        ),
     )
     .await;
     insert_issue_page(&harness, "1001").await;
@@ -2508,10 +2513,21 @@ async fn repo_views_report_open_counts_activity_and_honest_missing_data() {
     // open Pull Requests; Issue data was never collected for beta.
     insert_pull_request_page(&harness, "1002").await;
 
-    let repos = list_github_repos(&harness.database, T0 + 20_000).await.unwrap();
-    let alpha = repos.iter().find(|repo| repo.repository_id == "1001").unwrap();
-    let beta = repos.iter().find(|repo| repo.repository_id == "1002").unwrap();
-    let gamma = repos.iter().find(|repo| repo.repository_id == "1003").unwrap();
+    let repos = list_github_repos(&harness.database, T0 + 20_000)
+        .await
+        .unwrap();
+    let alpha = repos
+        .iter()
+        .find(|repo| repo.repository_id == "1001")
+        .unwrap();
+    let beta = repos
+        .iter()
+        .find(|repo| repo.repository_id == "1002")
+        .unwrap();
+    let gamma = repos
+        .iter()
+        .find(|repo| repo.repository_id == "1003")
+        .unwrap();
 
     assert_eq!(alpha.open_pull_request_count, Some(2));
     assert_eq!(alpha.open_issue_count, Some(1));
@@ -2525,8 +2541,13 @@ async fn repo_views_report_open_counts_activity_and_honest_missing_data() {
 
     // A missing (no longer returned) snapshot never counts as open activity.
     mark_pull_request_missing(&harness, "1001", "502").await;
-    let repos = list_github_repos(&harness.database, T0 + 30_000).await.unwrap();
-    let alpha = repos.iter().find(|repo| repo.repository_id == "1001").unwrap();
+    let repos = list_github_repos(&harness.database, T0 + 30_000)
+        .await
+        .unwrap();
+    let alpha = repos
+        .iter()
+        .find(|repo| repo.repository_id == "1001")
+        .unwrap();
     assert_eq!(alpha.open_pull_request_count, Some(1));
     assert_eq!(alpha.last_activity_at, Some(1_701_200_000_000));
 }
