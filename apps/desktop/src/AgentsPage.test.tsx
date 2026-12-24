@@ -169,11 +169,14 @@ describe('AgentsPage', () => {
     render(<AgentsPage api={api} />);
 
     await screen.findByRole('heading', { level: 2, name: 'Codex' });
-    expect(statValue('自动关联')).toBe('1');
-    expect(statValue('用户确认')).toBe('1');
-    expect(statValue('候选待确认')).toBe('1');
-    expect(statValue('未关联')).toBe('1');
+    expect(statValue('已连接 PROVIDER')).toBe('1');
     expect(statValue('已采集 SESSION')).toBe('4');
+    expect(statValue('待确认关联')).toBe('1');
+    const breakdown = statsRegion().querySelector('.agents-stat-breakdown')?.textContent ?? '';
+    expect(breakdown).toContain('自动关联 1');
+    expect(breakdown).toContain('用户确认 1');
+    expect(breakdown).toContain('未关联 1');
+    expect(statsRegion().textContent).toContain('四类互斥 · 合计 4 = 全部会话');
 
     // Every row carries exactly one association badge, so the four buckets are exclusive.
     expect(associationBadge(rowFor('Auto session'))).toBe('自动关联');
@@ -320,7 +323,8 @@ describe('AgentsPage', () => {
     await screen.findByRole('heading', { level: 2, name: 'Codex' });
 
     const row = rowFor('Linked session');
-    expect(within(row).getByRole('link', { name: 'Project 详情' })).toBeTruthy();
+    const projectLink = within(row).getByRole('link', { name: '查看 Project 详情：Alpha' });
+    expect(projectLink.getAttribute('href')).toBe('/projects/p1');
 
     fireEvent.click(within(row).getByRole('button', { name: /更多操作/ }));
     expect(screen.getByRole('menu')).toBeTruthy();
@@ -412,8 +416,223 @@ describe('AgentsPage', () => {
     });
     render(<AgentsPage api={makeApi({ listAgents: vi.fn().mockResolvedValue([unavailable]) })} />);
     await screen.findByRole('heading', { level: 2, name: 'Claude Code' });
-    expect(screen.getByText(/0 个会话/)).toBeTruthy();
-    expect(screen.getByText('未找到 Claude Code 会话记录目录。')).toBeTruthy();
+    expect(screen.getByLabelText('Claude Code 摘要').textContent).toContain('会话0');
     expect(statValue('已采集 SESSION')).toBe('0');
+    // Detailed health stays collapsed in the diagnostics area until asked for.
+    expect(screen.queryByText('未找到 Claude Code 会话记录目录。')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Claude Code 诊断与来源详情' }));
+    expect(screen.getByText('未找到 Claude Code 会话记录目录。')).toBeTruthy();
+  });
+
+  it('filters sessions by Provider and Project, combines filters and clears them', async () => {
+    const alpha = { id: 'p1', name: 'Alpha', status: 'active' } as const;
+    const beta = { id: 'p2', name: 'Beta', status: 'active' } as const;
+    const codexProvider = makeProvider([
+      makeSession({
+        id: 'c-auto', externalSessionId: 'c1', title: 'Codex Alpha',
+        projectId: 'p1', project: alpha, projectAssociation: 'AUTO',
+      }),
+      makeSession({ id: 'c-none', externalSessionId: 'c2', title: 'Codex free', projectAssociation: 'UNASSOCIATED' }),
+    ]);
+    const opencodeProvider = makeProvider(
+      [
+        makeSession({
+          id: 'o-auto', providerId: 'opencode', externalSessionId: 'o1', title: 'OpenCode Beta',
+          projectId: 'p2', project: beta, projectAssociation: 'AUTO',
+        }),
+        makeSession({
+          id: 'o-none', providerId: 'opencode', externalSessionId: 'o2', title: 'OpenCode free',
+          projectAssociation: 'UNASSOCIATED',
+        }),
+        makeSession({
+          id: 'o-cand', providerId: 'opencode', externalSessionId: 'o3', title: 'OpenCode candidate',
+          projectAssociation: 'CANDIDATE', candidateProjects: [makeCandidate()],
+        }),
+      ],
+      {
+        id: 'opencode', providerKey: 'opencode', displayName: 'OpenCode',
+        source: makeSource({ id: 'agent_opencode', providerKey: 'opencode', displayName: 'OpenCode' }),
+      },
+    );
+    render(
+      <AgentsPage
+        api={makeApi({
+          listAgents: vi.fn().mockResolvedValue([codexProvider, opencodeProvider]),
+          listProjects: vi.fn().mockResolvedValue([
+            { ...alpha, description: null, createdAt: 1, updatedAt: 1 } as Project,
+            { ...beta, description: null, createdAt: 1, updatedAt: 1 } as Project,
+          ]),
+        })}
+      />,
+    );
+    await screen.findByRole('heading', { level: 2, name: 'OpenCode' });
+    expect(document.querySelectorAll('.agents-row')).toHaveLength(5);
+    const providerFilter = screen.getByLabelText('筛选 Provider') as HTMLSelectElement;
+    const projectFilter = screen.getByLabelText('筛选 Project') as HTMLSelectElement;
+    expect(Array.from(providerFilter.options).map((option) => option.textContent)).toEqual([
+      '全部', 'Codex', 'OpenCode',
+    ]);
+    expect(Array.from(projectFilter.options).map((option) => option.textContent)).toEqual([
+      '全部', '未关联 Project', 'Alpha', 'Beta',
+    ]);
+
+    fireEvent.change(providerFilter, { target: { value: 'opencode' } });
+    expect(document.querySelectorAll('.agents-row')).toHaveLength(3);
+    expect(screen.queryByText('Codex Alpha')).toBeNull();
+    fireEvent.change(projectFilter, { target: { value: 'p2' } });
+    expect(document.querySelectorAll('.agents-row')).toHaveLength(1);
+    expect(rowFor('OpenCode Beta')).toBeTruthy();
+    expect(screen.getByText('1 / 5')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('筛选关联状态'), { target: { value: 'CANDIDATE' } });
+    expect(document.querySelectorAll('.agents-row')).toHaveLength(0);
+    expect(screen.getByText('没有符合当前筛选的会话。')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: '清除筛选' }));
+    expect(document.querySelectorAll('.agents-row')).toHaveLength(5);
+    fireEvent.change(projectFilter, { target: { value: 'UNASSOCIATED' } });
+    // Sessions without an assigned Project include both explicit unassociated and pending candidates.
+    expect(
+      Array.from(document.querySelectorAll('.agents-row .agents-session-open'))
+        .map((el) => el.textContent)
+        .sort(),
+    ).toEqual(['Codex free', 'OpenCode candidate', 'OpenCode free']);
+    fireEvent.click(screen.getByRole('button', { name: '清除筛选' }));
+
+    fireEvent.change(providerFilter, { target: { value: 'codex' } });
+    fireEvent.click(screen.getByRole('button', { name: '只看待确认' }));
+    expect(document.querySelectorAll('.agents-row')).toHaveLength(1);
+    expect(rowFor('OpenCode candidate')).toBeTruthy();
+    expect(screen.getByText('1 / 5')).toBeTruthy();
+  });
+
+  it('sorts sessions by recent activity or source time', async () => {
+    const sessions = [
+      makeSession({ id: 'a', externalSessionId: 'a', title: 'Session A', startedAt: T - 3000, lastActivityAt: T - 1000 }),
+      makeSession({ id: 'b', externalSessionId: 'b', title: 'Session B', startedAt: T - 2000, lastActivityAt: T - 3000 }),
+      makeSession({ id: 'c', externalSessionId: 'c', title: 'Session C', startedAt: T - 1000, lastActivityAt: T - 2000 }),
+    ];
+    render(<AgentsPage api={makeApi({ listAgents: vi.fn().mockResolvedValue([makeProvider(sessions)]) })} />);
+    await screen.findByRole('heading', { level: 2, name: 'Codex' });
+    const order = () =>
+      Array.from(document.querySelectorAll('.agents-row .agents-session-open')).map((el) => el.textContent);
+    expect(order()).toEqual(['Session A', 'Session C', 'Session B']);
+
+    const sort = screen.getByLabelText('排序会话') as HTMLSelectElement;
+    expect(Array.from(sort.options).map((option) => option.textContent)).toEqual([
+      '最近活动', '最早活动', '来源时间',
+    ]);
+    fireEvent.change(sort, { target: { value: 'started_desc' } });
+    expect(order()).toEqual(['Session C', 'Session B', 'Session A']);
+    fireEvent.change(sort, { target: { value: 'activity_asc' } });
+    expect(order()).toEqual(['Session B', 'Session C', 'Session A']);
+  });
+
+  it('refreshes every enabled provider from the header and reports a partial failure', async () => {
+    const codexProvider = makeProvider([
+      makeSession({ id: 'c1', externalSessionId: 'c1', title: 'Codex session' }),
+    ]);
+    const opencodeProvider = makeProvider(
+      [makeSession({ id: 'o1', providerId: 'opencode', externalSessionId: 'o1', title: 'OpenCode session' })],
+      {
+        id: 'opencode', providerKey: 'opencode', displayName: 'OpenCode',
+        source: makeSource({ id: 'agent_opencode', providerKey: 'opencode', displayName: 'OpenCode' }),
+      },
+    );
+    const disabledProvider = makeProvider(
+      [makeSession({ id: 'd1', providerId: 'claude_code', externalSessionId: 'd1', title: 'Claude session' })],
+      {
+        id: 'claude_code', providerKey: 'claude_code', displayName: 'Claude Code',
+        source: makeSource({
+          id: 'agent_claude_code', providerKey: 'claude_code', displayName: 'Claude Code', enabled: false,
+        }),
+      },
+    );
+    const refreshSource = vi
+      .fn()
+      .mockResolvedValueOnce(makeSource())
+      .mockRejectedValueOnce({ code: 'agent-opencode-sync-failed', message: 'OpenCode 同步失败，请重试。' });
+    const listAgents = vi.fn().mockResolvedValue([codexProvider, opencodeProvider, disabledProvider]);
+    render(
+      <AgentsPage
+        api={makeApi({
+          listAgents,
+          refreshSource,
+        })}
+      />,
+    );
+    await screen.findByRole('heading', { level: 2, name: 'OpenCode' });
+    fireEvent.click(screen.getByRole('button', { name: '刷新来源' }));
+    await waitFor(() => expect(refreshSource).toHaveBeenCalledTimes(2));
+    expect(refreshSource).toHaveBeenNthCalledWith(1, 'agent_codex');
+    expect(refreshSource).toHaveBeenNthCalledWith(2, 'agent_opencode');
+    expect(await screen.findByText('OpenCode 同步失败，请重试。')).toBeTruthy();
+    await waitFor(() => expect(listAgents).toHaveBeenCalledTimes(2));
+    expect(screen.getByText('Codex session')).toBeTruthy();
+    expect(screen.getByText('OpenCode session')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '刷新来源' })).toBeTruthy();
+  });
+
+  it('toggles a provider source and expands its diagnostics on demand', async () => {
+    const source = makeSource();
+    const setSourceEnabled = vi.fn().mockResolvedValue(makeSource({ enabled: false }));
+    render(
+      <AgentsPage
+        api={makeApi({
+          setSourceEnabled,
+          listAgents: vi.fn().mockResolvedValue([makeProvider([makeSession()], { source })]),
+        })}
+      />,
+    );
+    await screen.findByRole('heading', { level: 2, name: 'Codex' });
+    expect(screen.queryByText('来源健康')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Codex 诊断与来源详情' }));
+    expect(screen.getByText('来源健康')).toBeTruthy();
+    expect(screen.getByText('数据鲜度')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Codex 诊断与来源详情' }));
+    expect(screen.queryByText('来源健康')).toBeNull();
+
+    const toggle = screen.getByLabelText('启用 Codex') as HTMLInputElement;
+    expect(toggle.checked).toBe(true);
+    fireEvent.click(toggle);
+    await waitFor(() => expect(setSourceEnabled).toHaveBeenCalledWith('agent_codex', false));
+    await waitFor(() => expect((screen.getByLabelText('启用 Codex') as HTMLInputElement).checked).toBe(false));
+    expect(screen.getByText('已停用')).toBeTruthy();
+  });
+
+  it('opens the Codex app only after an explicit click and shows the real failure', async () => {
+    const openCodexApp = vi.fn().mockRejectedValue({
+      code: 'codex-open-failed',
+      message: '无法启动 Codex，请确认安装与权限后重试。',
+    });
+    render(<AgentsPage api={makeApi({ openCodexApp })} />);
+    await screen.findByRole('heading', { level: 2, name: 'Codex' });
+    const appButton = await screen.findByRole('button', { name: '打开 Codex 应用' });
+    await waitFor(() => expect((appButton as HTMLButtonElement).disabled).toBe(false));
+    expect(openCodexApp).not.toHaveBeenCalled();
+    fireEvent.click(appButton);
+    expect(await screen.findByText('无法启动 Codex，请确认安装与权限后重试。')).toBeTruthy();
+    expect(openCodexApp).toHaveBeenCalledOnce();
+    expect(screen.getByText('Fix the failing build')).toBeTruthy();
+  });
+
+  it('links a Project only for a confirmed active direct association', async () => {
+    const active = { id: 'p1', name: 'Alpha', status: 'active' } as const;
+    const archived = { id: 'p2', name: 'Old', status: 'archived' } as const;
+    const sessions = [
+      makeSession({ id: 'auto', externalSessionId: 'auto', title: 'Auto project', projectId: 'p1', project: active, projectAssociation: 'AUTO' }),
+      makeSession({ id: 'user', externalSessionId: 'user', title: 'User project', projectId: 'p1', project: active, projectAssociation: 'USER' }),
+      makeSession({ id: 'candidate', externalSessionId: 'cand', title: 'Candidate project', projectAssociation: 'CANDIDATE', candidateProjects: [makeCandidate()] }),
+      makeSession({ id: 'free', externalSessionId: 'free', title: 'Free project', projectAssociation: 'UNASSOCIATED' }),
+      makeSession({ id: 'archived', externalSessionId: 'arch', title: 'Archived project', projectId: 'p2', project: archived, projectAssociation: 'USER' }),
+    ];
+    render(<AgentsPage api={makeApi({ listAgents: vi.fn().mockResolvedValue([makeProvider(sessions)]) })} />);
+    await screen.findByRole('heading', { level: 2, name: 'Codex' });
+    for (const title of ['Auto project', 'User project']) {
+      const link = within(rowFor(title)).getByRole('link', { name: '查看 Project 详情：Alpha' });
+      expect(link.getAttribute('href')).toBe('/projects/p1');
+    }
+    for (const title of ['Candidate project', 'Free project', 'Archived project']) {
+      expect(within(rowFor(title)).queryByRole('link', { name: /查看 Project 详情/ })).toBeNull();
+    }
   });
 });

@@ -32,7 +32,6 @@ import {
 } from '../api';
 import { ThemeToggleButton } from '../ThemeToggleButton';
 import { Button, StatePanel, StatusBadge } from '../ui';
-import { clockTime } from '../overview/overviewFormat';
 import { localTimestamp, isoDateTime } from './projectFormat';
 import {
   SOURCE_FRESHNESS_LABEL,
@@ -45,6 +44,12 @@ import {
 import './agentsPage.css';
 
 const PAGE_SIZE = 25;
+type SessionSort = 'activity_desc' | 'activity_asc' | 'started_desc';
+const SORT_LABEL: Record<SessionSort, string> = {
+  activity_desc: '最近活动',
+  activity_asc: '最早活动',
+  started_desc: '来源时间',
+};
 
 /**
  * Project association is one exclusive state per Session: the four values come
@@ -203,31 +208,66 @@ function AssociationBadge({ association }: { association: AgentProjectAssociatio
   );
 }
 
-function StatsBar({ counts }: { counts: AssociationCounts }) {
+function StatsBar({
+  counts,
+  providers,
+}: {
+  counts: AssociationCounts;
+  providers: AgentProvider[];
+}) {
+  const connected = providers.filter(
+    (provider) => provider.source.enabled && provider.source.health.status === 'AVAILABLE',
+  );
+  const latestSuccess = providers
+    .map((provider) => provider.source.lastSuccessAt)
+    .filter((value): value is number => value !== null)
+    .reduce<number | null>((latest, value) => (latest === null || value > latest ? value : latest), null);
   return (
     <section className="agents-stats" aria-label="Agent 会话概览">
-      <div className="agents-stat is-total">
+      <div className="agents-stat">
+        <span className="agents-stat-label">已连接 PROVIDER</span>
+        <div className="agents-stat-value">
+          {connected.length}
+          <small>{providers.map((provider) => provider.displayName).join(' · ')}</small>
+        </div>
+        <p className="agents-stat-note">
+          {connected.length === providers.length
+            ? `${providers.length} 个来源已启用且健康`
+            : `${connected.length} / ${providers.length} 个来源已启用且健康`}
+        </p>
+      </div>
+      <div className="agents-stat">
         <span className="agents-stat-label">已采集 SESSION</span>
         <div className="agents-stat-value">
           {counts.total}
-          <small>四个关联状态合计</small>
+          <small>
+            {providers
+              .map((provider) => `${provider.displayName} ${provider.sessions.length}`)
+              .join(' · ')}
+          </small>
         </div>
+        <p className="agents-stat-note">
+          {latestSuccess !== null
+            ? `最近成功确认 ${localTimestamp(latestSuccess)}`
+            : '尚无成功确认'}
+        </p>
       </div>
-      {ASSOCIATION_ORDER.map((association) => (
-        <div key={association} className={`agents-stat is-${association.toLowerCase()}`}>
-          <span className="agents-stat-label">{ASSOCIATION_LABEL[association]}</span>
-          <div className="agents-stat-value">{counts[association]}</div>
-          <p className="agents-stat-note">
-            {association === 'AUTO'
-              ? '工作目录唯一匹配，自动写入'
-              : association === 'USER'
-                ? '你确认或明确保持的归属'
-                : association === 'CANDIDATE'
-                  ? '有推荐但不自动写入'
-                  : '没有可确认的 Project'}
-          </p>
+      <div
+        className={`agents-stat is-pending${counts.CANDIDATE > 0 ? ' has-pending' : ''}`}
+        title="自动关联、用户确认、候选待确认、未关联四类互斥，合计等于已采集 Session 数"
+      >
+        <span className="agents-stat-label">待确认关联</span>
+        <div className="agents-stat-value">
+          {counts.CANDIDATE}
+          <small>
+            {counts.CANDIDATE > 0 ? '需要你确认项目归属' : '没有需要你决定的归属'}
+          </small>
         </div>
-      ))}
+        <p className="agents-stat-note agents-stat-breakdown">
+          自动关联 {counts.AUTO} · 用户确认 {counts.USER} · 未关联 {counts.UNASSOCIATED}
+        </p>
+        <p className="agents-stat-note">四类互斥 · 合计 {counts.total} = 全部会话</p>
+      </div>
     </section>
   );
 }
@@ -316,6 +356,7 @@ function PendingPanel({
   onConfirm,
   onKeepUnassociated,
   onShowAll,
+  onShowUnassociated,
 }: {
   entries: SessionEntry[];
   busySessionId: string | null;
@@ -323,6 +364,7 @@ function PendingPanel({
   onConfirm: (sessionId: string, projectId: string) => void;
   onKeepUnassociated: (sessionId: string) => void;
   onShowAll: () => void;
+  onShowUnassociated: () => void;
 }) {
   if (entries.length === 0) {
     return (
@@ -330,12 +372,15 @@ function PendingPanel({
         <span className="agents-pending-clear-icon" aria-hidden="true">
           <Check size={13} strokeWidth={2} />
         </span>
-        <div>
+        <div className="agents-pending-clear-copy">
           <h2 className="agents-pending-title-head">没有待确认的项目关联</h2>
           <p className="agents-pending-copy">
             自动关联只在工作目录唯一匹配 Project 路径时写入；有歧义的会话不会替你决定。
           </p>
         </div>
+        <Button variant="ghost" onClick={onShowUnassociated}>
+          查看未关联
+        </Button>
       </section>
     );
   }
@@ -412,6 +457,7 @@ function ProviderCard({
         }
       : { available: false, code: 'unsupported', message: '该 Provider 暂不支持从 DevDesk 启动。' });
   const appBusy = openBusyKey === `app:${provider.id}`;
+  const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
   return (
     <article className="agents-provider-card" aria-labelledby={`agent-provider-${provider.id}`}>
       <header className="agents-provider-head">
@@ -421,29 +467,59 @@ function ProviderCard({
         <div className="agents-provider-identity">
           <div className="agents-provider-title-row">
             <h2 id={`agent-provider-${provider.id}`}>{provider.displayName}</h2>
-            <span className={`agents-health-pill is-${healthReady ? 'ok' : 'attention'}`}>
-              <i aria-hidden="true" />
-              {SOURCE_HEALTH_LABEL[source.health.status]}
-            </span>
-            {!source.enabled && <span className="agents-provider-off">已停用</span>}
           </div>
-          <p className="agents-provider-sub">
-            {sessions.length} 个会话
-            <span aria-hidden="true"> · </span>
-            {latestSync ? `最近同步 ${localTimestamp(latestSync.finishedAt)}` : '尚未同步'}
-          </p>
+          <p className="agents-provider-sub">只读来源 · 仅会话元数据</p>
         </div>
+        <span
+          className={`agents-health-pill is-${healthReady ? 'ok' : 'attention'}`}
+          title={source.health.reason?.message}
+        >
+          <i aria-hidden="true" />
+          {SOURCE_HEALTH_LABEL[source.health.status]}
+        </span>
+      </header>
+
+      <dl className="agents-provider-facts" aria-label={`${provider.displayName} 摘要`}>
+        <div>
+          <dt>会话</dt>
+          <dd>{sessions.length}</dd>
+        </div>
+        <div>
+          <dt>最近同步</dt>
+          <dd className={latestSync && latestSync.result !== 'SUCCEEDED' ? 'is-attention' : undefined}>
+            {latestSync ? localTimestamp(latestSync.finishedAt) : '尚未同步'}
+          </dd>
+        </div>
+        <div>
+          <dt>启用</dt>
+          <dd>
+            <label className="agents-source-toggle">
+              <input
+                type="checkbox"
+                checked={source.enabled}
+                disabled={busy}
+                aria-label={`启用 ${source.displayName}`}
+                onChange={(event) => onToggle(source, event.target.checked)}
+              />
+              <span>{source.enabled ? '已启用' : '已停用'}</span>
+            </label>
+          </dd>
+        </div>
+      </dl>
+
+      {actionError && (
+        <p className="agents-action-error" role="alert">
+          {actionError}
+        </p>
+      )}
+      {openError && (
+        <p className="agents-action-error" role="alert">
+          {openError}
+        </p>
+      )}
+
+      <footer className="agents-provider-foot">
         <div className="agents-provider-actions">
-          <label className="agents-source-toggle">
-            <input
-              type="checkbox"
-              checked={source.enabled}
-              disabled={busy}
-              aria-label={`启用 ${source.displayName}`}
-              onChange={(event) => onToggle(source, event.target.checked)}
-            />
-            <span>{source.enabled ? '已启用' : '已停用'}</span>
-          </label>
           <Button
             variant="ghost"
             className="agents-refresh-button"
@@ -478,22 +554,26 @@ function ProviderCard({
             </Button>
           )}
         </div>
-      </header>
-      {actionError && (
-        <p className="agents-action-error" role="alert">
-          {actionError}
-        </p>
-      )}
-      {openError && (
-        <p className="agents-action-error" role="alert">
-          {openError}
-        </p>
-      )}
-      <details className="agents-diagnostics">
-        <summary>
-          <ChevronDown size={12} strokeWidth={1.8} aria-hidden="true" />
-          诊断与来源详情
-        </summary>
+        <button
+          type="button"
+          className="agents-diagnostics-toggle"
+          aria-expanded={diagnosticsOpen}
+          aria-controls={`diagnostics-${provider.id}`}
+          aria-label={`${provider.displayName} 诊断与来源详情`}
+          onClick={() => setDiagnosticsOpen((value) => !value)}
+        >
+          诊断
+          <ChevronDown
+            size={12}
+            strokeWidth={1.8}
+            aria-hidden="true"
+            className={diagnosticsOpen ? 'is-open' : undefined}
+          />
+        </button>
+      </footer>
+
+      {diagnosticsOpen && (
+        <div id={`diagnostics-${provider.id}`} className="agents-diagnostics-panel">
         <dl className="agents-diagnostics-grid">
           <div>
             <dt>来源健康</dt>
@@ -563,7 +643,8 @@ function ProviderCard({
           <Lock size={12} strokeWidth={1.8} aria-hidden="true" />
           只读来源 · 仅元数据 · 不读取对话正文、推理或工具输出
         </p>
-      </details>
+        </div>
+      )}
     </article>
   );
 }
@@ -571,8 +652,14 @@ function ProviderCard({
 interface SessionTableProps {
   entries: SessionEntry[];
   total: number;
+  grandTotal: number;
   query: string;
   association: 'ALL' | AgentProjectAssociation;
+  providerFilter: string;
+  projectFilter: string;
+  sort: SessionSort;
+  providerOptions: { key: string; name: string }[];
+  projectOptions: Project[];
   busySessionId: string | null;
   sessionErrors: Record<string, string>;
   codexReadiness: CodexOpenReadiness | null;
@@ -580,6 +667,9 @@ interface SessionTableProps {
   openBusyKey: string | null;
   onQuery: (value: string) => void;
   onAssociation: (value: 'ALL' | AgentProjectAssociation) => void;
+  onProviderFilter: (value: string) => void;
+  onProjectFilter: (value: string) => void;
+  onSort: (value: SessionSort) => void;
   onClear: () => void;
   onOpen: (sessionId: string) => void;
   onOpenDirectory: (sessionId: string) => void;
@@ -592,8 +682,14 @@ function SessionTable(props: SessionTableProps) {
   const {
     entries,
     total,
+    grandTotal,
     query,
     association,
+    providerFilter,
+    projectFilter,
+    sort,
+    providerOptions,
+    projectOptions,
     busySessionId,
     sessionErrors,
     codexReadiness,
@@ -601,6 +697,9 @@ function SessionTable(props: SessionTableProps) {
     openBusyKey,
     onQuery,
     onAssociation,
+    onProviderFilter,
+    onProjectFilter,
+    onSort,
     onClear,
     onOpen,
     onOpenDirectory,
@@ -608,6 +707,11 @@ function SessionTable(props: SessionTableProps) {
     onSelect,
     onShowPending,
   } = props;
+  const hasFilters =
+    query !== '' ||
+    association !== 'ALL' ||
+    providerFilter !== 'ALL' ||
+    projectFilter !== 'ALL';
   const [menuId, setMenuId] = useState<string | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
 
@@ -631,9 +735,25 @@ function SessionTable(props: SessionTableProps) {
     <section className="agents-sessions" aria-labelledby="agents-sessions-heading">
       <header className="agents-sessions-head">
         <h2 id="agents-sessions-heading">会话</h2>
-        <span className="agents-sessions-count">{total}</span>
+        <span className="agents-sessions-count">
+          {total}
+          {total !== grandTotal ? ` / ${grandTotal}` : ''}
+        </span>
         <span className="agents-sessions-spacer" />
-        <span className="agents-sessions-sort">最近活动 ↓</span>
+        <label className="agents-sessions-sort">
+          <span>排序</span>
+          <select
+            aria-label="排序会话"
+            value={sort}
+            onChange={(event) => onSort(event.target.value as SessionSort)}
+          >
+            {(Object.keys(SORT_LABEL) as SessionSort[]).map((value) => (
+              <option key={value} value={value}>
+                {SORT_LABEL[value]}
+              </option>
+            ))}
+          </select>
+        </label>
       </header>
       <div className="agents-toolbar">
         <div className="agents-search">
@@ -646,7 +766,44 @@ function SessionTable(props: SessionTableProps) {
             onChange={(event) => onQuery(event.target.value)}
           />
         </div>
-        <div className="agents-filter">
+        <label className="agents-filter">
+          <span className="agents-filter-label">Provider</span>
+          <select
+            aria-label="筛选 Provider"
+            value={providerFilter}
+            onChange={(event) => onProviderFilter(event.target.value)}
+          >
+            <option value="ALL">全部</option>
+            {providerOptions.map((option) => (
+              <option key={option.key} value={option.key}>
+                {option.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="agents-filter">
+          <span className="agents-filter-label">Project</span>
+          <select
+            aria-label="筛选 Project"
+            value={projectFilter}
+            onChange={(event) => onProjectFilter(event.target.value)}
+          >
+            <option value="ALL">全部</option>
+            <option
+              value="UNASSOCIATED"
+              title="当前未分配 Project 的会话（包含候选待确认）"
+            >
+              未关联 Project
+            </option>
+            {projectOptions.map((project) => (
+              <option key={project.id} value={project.id}>
+                {project.name}
+                {project.status === 'archived' ? '（已归档）' : ''}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="agents-filter">
           <span className="agents-filter-label">关联</span>
           <select
             aria-label="筛选关联状态"
@@ -662,20 +819,23 @@ function SessionTable(props: SessionTableProps) {
               </option>
             ))}
           </select>
-        </div>
-        <Button variant="ghost" className="agents-show-pending" onClick={onShowPending}>
-          待确认
-        </Button>
-        {(query !== '' || association !== 'ALL') && (
-          <Button variant="ghost" onClick={onClear}>
+        </label>
+        <span className="agents-toolbar-spacer" />
+        {hasFilters && (
+          <button type="button" className="agents-clear-filters" onClick={onClear}>
             清除筛选
-          </Button>
+          </button>
+        )}
+        {!hasFilters && (
+          <button type="button" className="agents-show-pending" onClick={onShowPending}>
+            待确认
+          </button>
         )}
       </div>
 
       {entries.length === 0 ? (
         <p className="agents-sessions-empty">
-          {total === 0
+          {grandTotal === 0
             ? '没有会话可显示。启用来源并刷新后会同步会话元数据。'
             : '没有符合当前筛选的会话。'}
         </p>
@@ -732,17 +892,24 @@ function SessionTable(props: SessionTableProps) {
                   </div>
                   <div className="agents-cell-project">
                     {session.project ? (
-                      <>
-                        <span className="agents-project-name">{session.project.name}</span>
-                        {session.project.status === 'archived' && (
-                          <span className="agents-project-archived">已归档</span>
-                        )}
-                        {href && (
-                          <Link className="agents-project-link" to={href}>
-                            Project 详情
-                          </Link>
-                        )}
-                      </>
+                      href ? (
+                        <Link
+                          className="agents-project-link"
+                          to={href}
+                          aria-label={`查看 Project 详情：${session.project.name}`}
+                        >
+                          <Folder size={12} strokeWidth={1.8} aria-hidden="true" />
+                          <span className="agents-project-name">{session.project.name}</span>
+                        </Link>
+                      ) : (
+                        <span className="agents-project-static">
+                          <Folder size={12} strokeWidth={1.8} aria-hidden="true" />
+                          <span className="agents-project-name">{session.project.name}</span>
+                          {session.project.status === 'archived' && (
+                            <span className="agents-project-archived">已归档</span>
+                          )}
+                        </span>
+                      )
                     ) : session.projectAssociation === 'CANDIDATE' ? (
                       <span className="agents-candidate-hint">
                         待确认
@@ -1170,9 +1337,13 @@ export default function AgentsPage({ api = tauriApi }: { api?: DesktopApi }) {
   const [openErrors, setOpenErrors] = useState<Record<string, string>>({});
   const [query, setQuery] = useState('');
   const [association, setAssociation] = useState<'ALL' | AgentProjectAssociation>('ALL');
+  const [providerFilter, setProviderFilter] = useState('ALL');
+  const [projectFilter, setProjectFilter] = useState('ALL');
+  const [sort, setSort] = useState<SessionSort>('activity_desc');
   const [page, setPage] = useState(1);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [lastLoadedAt, setLastLoadedAt] = useState<number | null>(null);
+  const [refreshingAll, setRefreshingAll] = useState(false);
+  const [headerError, setHeaderError] = useState<string | null>(null);
   const requestRef = useRef(0);
 
   async function readCodexReadiness(): Promise<
@@ -1212,7 +1383,6 @@ export default function AgentsPage({ api = tauriApi }: { api?: DesktopApi }) {
       setProjects(nextProjects);
       applyCodexReadiness(readiness);
       setOpenErrors({});
-      setLastLoadedAt(Date.now());
     } catch (error) {
       if (requestId !== requestRef.current) return;
       setProviders(null);
@@ -1271,7 +1441,6 @@ export default function AgentsPage({ api = tauriApi }: { api?: DesktopApi }) {
       setProviders(next);
       setProjects(nextProjects);
       applyCodexReadiness(readiness);
-      setLastLoadedAt(Date.now());
     } catch (error) {
       setActionErrors((current) => ({ ...current, [source.id]: errorMessage(error) }));
       try {
@@ -1288,6 +1457,49 @@ export default function AgentsPage({ api = tauriApi }: { api?: DesktopApi }) {
       }
     } finally {
       setBusySourceId(null);
+    }
+  }
+
+  async function refreshAllSources() {
+    if (!providers || refreshingAll) return;
+    const enabled = providers.filter((provider) => provider.source.enabled);
+    if (enabled.length === 0) {
+      setHeaderError('没有已启用的来源可刷新。');
+      return;
+    }
+    setRefreshingAll(true);
+    setHeaderError(null);
+    setActionErrors((current) => {
+      const next = { ...current };
+      for (const provider of enabled) delete next[provider.source.id];
+      return next;
+    });
+    const failures: Record<string, string> = {};
+    for (const provider of enabled) {
+      setBusySourceId(provider.source.id);
+      try {
+        await api.refreshSource(provider.source.id);
+      } catch (error) {
+        failures[provider.source.id] = errorMessage(error);
+      }
+    }
+    setBusySourceId(null);
+    if (Object.keys(failures).length > 0) {
+      setActionErrors((current) => ({ ...current, ...failures }));
+    }
+    try {
+      const [next, nextProjects, readiness] = await Promise.all([
+        api.listAgents(),
+        api.listProjects(),
+        readCodexReadiness(),
+      ]);
+      setProviders(next);
+      setProjects(nextProjects);
+      applyCodexReadiness(readiness);
+    } catch (error) {
+      setHeaderError(`刷新后读取失败：${errorMessage(error)}`);
+    } finally {
+      setRefreshingAll(false);
     }
   }
 
@@ -1346,6 +1558,12 @@ export default function AgentsPage({ api = tauriApi }: { api?: DesktopApi }) {
     const needle = query.trim().toLowerCase();
     return entries
       .filter((entry) => association === 'ALL' || entry.session.projectAssociation === association)
+      .filter((entry) => providerFilter === 'ALL' || entry.providerKey === providerFilter)
+      .filter((entry) => {
+        if (projectFilter === 'ALL') return true;
+        if (projectFilter === 'UNASSOCIATED') return entry.session.projectId === null;
+        return entry.session.projectId === projectFilter;
+      })
       .filter((entry) => {
         if (needle === '') return true;
         const { session } = entry;
@@ -1360,8 +1578,20 @@ export default function AgentsPage({ api = tauriApi }: { api?: DesktopApi }) {
           .toLowerCase()
           .includes(needle);
       })
-      .sort((left, right) => sessionActivityAt(right.session) - sessionActivityAt(left.session));
-  }, [entries, query, association]);
+      .sort((left, right) => {
+        let compared = 0;
+        if (sort === 'activity_desc') {
+          compared = sessionActivityAt(right.session) - sessionActivityAt(left.session);
+        } else if (sort === 'activity_asc') {
+          compared = sessionActivityAt(left.session) - sessionActivityAt(right.session);
+        } else {
+          compared =
+            (right.session.startedAt ?? right.session.collectedAt) -
+            (left.session.startedAt ?? left.session.collectedAt);
+        }
+        return compared !== 0 ? compared : left.session.id.localeCompare(right.session.id);
+      });
+  }, [entries, query, association, providerFilter, projectFilter, sort]);
 
   const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const currentPage = Math.min(page, pageCount);
@@ -1369,28 +1599,59 @@ export default function AgentsPage({ api = tauriApi }: { api?: DesktopApi }) {
 
   useEffect(() => {
     setPage(1);
-  }, [query, association]);
+  }, [query, association, providerFilter, projectFilter, sort]);
 
   const selectedEntry = entries.find((entry) => entry.session.id === selectedId) ?? null;
   const activeProjects = projects.filter((project) => project.status === 'active');
+  const providerOptions = (providers ?? []).map((provider) => ({
+    key: provider.providerKey,
+    name: provider.displayName,
+  }));
+  const sourceBusy = busySourceId !== null || refreshingAll;
+
+  function focusAssociation(value: AgentProjectAssociation) {
+    setAssociation(value);
+    setQuery('');
+    setProviderFilter('ALL');
+    setProjectFilter('ALL');
+  }
 
   return (
     <main
       className="agents-page"
-      aria-busy={loading || busySourceId !== null || openBusyKey !== null}
+      aria-busy={loading || sourceBusy || openBusyKey !== null}
     >
       <header className="agents-head">
         <div>
+          <p className="eyebrow">连接 · AGENTS</p>
           <h1>Agents</h1>
           <p className="agents-lede">管理本地 AI Coding 工具，查看开发会话与项目关联。</p>
         </div>
         <div className="agents-head-actions">
-          <span className="agents-updated">
-            {lastLoadedAt !== null ? `${clockTime(lastLoadedAt)} 更新` : '尚未确认'}
-          </span>
           <ThemeToggleButton />
+          <Button
+            variant="ghost"
+            className="agents-head-refresh"
+            disabled={loading || sourceBusy || providers === null || providers.length === 0}
+            onClick={() => {
+              void refreshAllSources();
+            }}
+          >
+            <RefreshCw
+              size={13}
+              strokeWidth={1.8}
+              aria-hidden="true"
+              className={refreshingAll ? 'agents-spin' : undefined}
+            />
+            {refreshingAll ? '正在刷新…' : '刷新来源'}
+          </Button>
         </div>
       </header>
+      {headerError && (
+        <p className="agents-action-error" role="alert">
+          {headerError}
+        </p>
+      )}
 
       {loading && providers === null && (
         <StatePanel
@@ -1427,7 +1688,7 @@ export default function AgentsPage({ api = tauriApi }: { api?: DesktopApi }) {
 
       {providers !== null && providers.length > 0 && (
         <>
-          <StatsBar counts={counts} />
+          <StatsBar counts={counts} providers={providers} />
 
           <PendingPanel
             entries={pendingEntries}
@@ -1440,9 +1701,9 @@ export default function AgentsPage({ api = tauriApi }: { api?: DesktopApi }) {
               void assignProject(sessionId, null);
             }}
             onShowAll={() => {
-              setAssociation('CANDIDATE');
-              setQuery('');
+              focusAssociation('CANDIDATE');
             }}
+            onShowUnassociated={() => focusAssociation('UNASSOCIATED')}
           />
 
           <section className="agents-provider-grid" aria-label="Provider">
@@ -1450,7 +1711,7 @@ export default function AgentsPage({ api = tauriApi }: { api?: DesktopApi }) {
               <ProviderCard
                 key={provider.id}
                 provider={provider}
-                busy={busySourceId === provider.source.id}
+                busy={busySourceId === provider.source.id || refreshingAll}
                 actionError={actionErrors[provider.source.id]}
                 codexReadiness={codexOpenReadiness}
                 codexReadinessMessage={codexOpenReadinessMessage}
@@ -1472,8 +1733,14 @@ export default function AgentsPage({ api = tauriApi }: { api?: DesktopApi }) {
           <SessionTable
             entries={visible}
             total={filtered.length}
+            grandTotal={counts.total}
             query={query}
             association={association}
+            providerFilter={providerFilter}
+            projectFilter={projectFilter}
+            sort={sort}
+            providerOptions={providerOptions}
+            projectOptions={projects}
             busySessionId={busySessionId}
             sessionErrors={sessionErrors}
             codexReadiness={codexOpenReadiness}
@@ -1481,9 +1748,14 @@ export default function AgentsPage({ api = tauriApi }: { api?: DesktopApi }) {
             openBusyKey={openBusyKey}
             onQuery={setQuery}
             onAssociation={setAssociation}
+            onProviderFilter={setProviderFilter}
+            onProjectFilter={setProjectFilter}
+            onSort={setSort}
             onClear={() => {
               setQuery('');
               setAssociation('ALL');
+              setProviderFilter('ALL');
+              setProjectFilter('ALL');
             }}
             onOpen={(sessionId) => {
               void runOpenAction(`session:${sessionId}`, () => api.openCodexSession(sessionId));
@@ -1498,8 +1770,7 @@ export default function AgentsPage({ api = tauriApi }: { api?: DesktopApi }) {
             }}
             onSelect={setSelectedId}
             onShowPending={() => {
-              setAssociation('CANDIDATE');
-              setQuery('');
+              focusAssociation('CANDIDATE');
             }}
           />
 
