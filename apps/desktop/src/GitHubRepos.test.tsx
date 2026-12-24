@@ -1,5 +1,6 @@
 import {
   act,
+  cleanup,
   fireEvent,
   render,
   renderHook,
@@ -13,6 +14,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ApplicationRoutes } from './App';
 import type {
   DesktopApi,
+  GitHubConnection,
   GitHubRepo,
   GitHubRepoSyncOutcome,
   Source,
@@ -112,6 +114,22 @@ function makeRepo(overrides: Partial<GitHubRepo> = {}): GitHubRepo {
     freshness: 'FRESH',
     lastSyncResult: 'SUCCEEDED',
     lastSyncError: null,
+    openPullRequestCount: 2,
+    openIssueCount: 1,
+    lastActivityAt: T0 - 30_000,
+    ...overrides,
+  };
+}
+
+function makeConnection(overrides: Partial<GitHubConnection> = {}): GitHubConnection {
+  return {
+    state: 'CONNECTED',
+    connectedAt: T0 - 60_000,
+    accessExpiresAt: null,
+    refreshExpiresAt: null,
+    lastRefreshedAt: null,
+    lastError: null,
+    needsRefresh: false,
     ...overrides,
   };
 }
@@ -128,6 +146,8 @@ function makeApi(overrides: Partial<DesktopApi> = {}): DesktopApi {
     getGithubIssue: vi.fn(),
     syncGithubIssues: vi.fn(),
     listSources: vi.fn().mockResolvedValue([]),
+    getGitHubConnection: vi.fn().mockResolvedValue(makeConnection()),
+    listGithubSyncRepositories: vi.fn().mockResolvedValue([]),
     ...overrides,
   } as unknown as DesktopApi;
 }
@@ -163,6 +183,13 @@ function detailField(name: string): HTMLElement {
   return element;
 }
 
+/** Expands the collapsed 连接与同步诊断 details so its content becomes accessible. */
+function expandDiagnostics() {
+  const summary = document.querySelector<HTMLElement>('details.github-diagnostics > summary');
+  if (!summary) throw new Error('diagnostics details summary is not rendered');
+  fireEvent.click(summary);
+}
+
 describe('GitHub repository list and diagnostics', () => {
   it('shows loading first, then real synced repos with stable links, freshness and fallbacks', async () => {
     const pending = deferred<GitHubRepo[]>();
@@ -173,9 +200,9 @@ describe('GitHub repository list and diagnostics', () => {
 
     expect(screen.getByText('正在读取 GitHub 仓库…')).toBeTruthy();
     expect(screen.getByRole('heading', { level: 1, name: 'GitHub' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: '同步所选仓库' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '同步仓库' })).toBeTruthy();
     expect(
-      (screen.getByRole('button', { name: '同步所选仓库' }) as HTMLButtonElement).disabled,
+      (screen.getByRole('button', { name: '同步仓库' }) as HTMLButtonElement).disabled,
     ).toBe(true);
     expect(screen.queryByRole('heading', { level: 1, name: 'GitHub 尚未接入' })).toBeNull();
     expect(screen.queryByText('这里不会显示占位统计或虚构数据。')).toBeNull();
@@ -202,18 +229,23 @@ describe('GitHub repository list and diagnostics', () => {
     expect(await screen.findByRole('heading', { level: 3, name: 'acme/alpha' })).toBeTruthy();
     await waitFor(() => expect(screen.queryByText('正在读取 GitHub 仓库…')).toBeNull());
     expect(
-      (screen.getByRole('button', { name: '同步所选仓库' }) as HTMLButtonElement).disabled,
+      (screen.getByRole('button', { name: '同步仓库' }) as HTMLButtonElement).disabled,
     ).toBe(false);
 
     const alphaCard = repoCard('42');
     expect(within(alphaCard).getByText('Alpha repo description')).toBeTruthy();
     expect(within(alphaCard).getByText('公开')).toBeTruthy();
-    expect(within(alphaCard).getByText('public')).toBeTruthy();
-    expect(within(alphaCard).getByText('FRESH')).toBeTruthy();
-    expect(within(alphaCard).getByText('新鲜')).toBeTruthy();
-    expect(within(alphaCard).getByText('SUCCEEDED')).toBeTruthy();
-    expect(within(alphaCard).getByText('完整成功')).toBeTruthy();
-    const confirmed = alphaCard.querySelector('time');
+    expect(within(alphaCard).getByText('数据正常')).toBeTruthy();
+    expect(within(alphaCard).getByText('PR')).toBeTruthy();
+    expect(within(alphaCard).getByText('2 条')).toBeTruthy();
+    expect(within(alphaCard).getByText('Issues')).toBeTruthy();
+    expect(within(alphaCard).getByText('1 条')).toBeTruthy();
+    expect(
+      within(alphaCard).getByRole('link', { name: '在 GitHub 打开 acme/alpha' }),
+    ).toBeTruthy();
+    // The status row renders the activity time first, then the snapshot time.
+    const statusTimes = alphaCard.querySelectorAll('.github-repo-data-state time');
+    const confirmed = statusTimes[statusTimes.length - 1];
     expect(confirmed?.getAttribute('dateTime')).toBe(isoDateTime(alpha.lastConfirmedAt));
     expect(confirmed?.textContent).toBe(localTimestamp(alpha.lastConfirmedAt));
     expect(within(alphaCard).getByRole('link', { name: '查看详情' }).getAttribute('href')).toBe(
@@ -224,21 +256,17 @@ describe('GitHub repository list and diagnostics', () => {
     expect(within(betaCard).getByText('（无描述）')).toBeTruthy();
     expect(within(betaCard).getByText('私有')).toBeTruthy();
     expect(within(betaCard).getByText('已归档')).toBeTruthy();
-    expect(within(betaCard).getByText('Fork')).toBeTruthy();
-    expect(within(betaCard).getByText('STALE')).toBeTruthy();
-    expect(within(betaCard).getByText('已过期')).toBeTruthy();
-    expect(within(betaCard).getByText('FAILED')).toBeTruthy();
-    expect(within(betaCard).getByText('失败')).toBeTruthy();
-    expect(within(betaCard).getByText(GAP_MESSAGE)).toBeTruthy();
-    expect(within(betaCard).getByText('github-server-error')).toBeTruthy();
+    expect(within(betaCard).getByText('数据已过期')).toBeTruthy();
+    expect(within(betaCard).getByText('最近同步失败')).toBeTruthy();
+    expect(within(betaCard).getByText(`上次同步失败：${GAP_MESSAGE}`)).toBeTruthy();
     expect(within(betaCard).getByRole('link', { name: '查看详情' }).getAttribute('href')).toBe(
       '/github/43',
     );
 
     expect(listGithubRepos).toHaveBeenCalledOnce();
     expect(listSources).toHaveBeenCalledOnce();
-    expect(screen.getByText('已同步的 GitHub 仓库')).toBeTruthy();
-    expect(screen.getByText('2 个（本地快照）')).toBeTruthy();
+    expect(screen.getByText('我的仓库')).toBeTruthy();
+    expect(screen.getByText('2 个')).toBeTruthy();
   });
 
   it('honestly reports an empty list and a missing GitHub source without inventing health or freshness', async () => {
@@ -247,15 +275,15 @@ describe('GitHub repository list and diagnostics', () => {
     const api = makeApi({ listGithubRepos, listSources });
     renderAt('/github', api);
 
-    const emptyTitle = await screen.findByText('还没有同步的 GitHub 仓库');
+    const emptyTitle = await screen.findByText('还没有加入同步范围的仓库');
     const emptyPanel = emptyTitle.closest('section');
     expect(emptyPanel).not.toBeNull();
     const empty = within(emptyPanel as HTMLElement);
-    expect(empty.getByText(/GitHub 连接 \/ 同步仓库范围/)).toBeTruthy();
-    expect(empty.getByText(/然后回到这里点击/)).toBeTruthy();
-    const settingsLink = empty.getByRole('link', { name: '前往 Settings 选择同步仓库范围' });
+    expect(empty.getByText(/DevDesk 只读取你在连接设置中明确选择的仓库/)).toBeTruthy();
+    const settingsLink = empty.getByRole('link', { name: /前往连接设置/ });
     expect(settingsLink.getAttribute('href')).toBe('/settings');
 
+    expandDiagnostics();
     expect(await screen.findByText(/GitHub 来源尚未初始化或尚未连接/)).toBeTruthy();
     expect(document.querySelector('[data-health]')).toBeNull();
     expect(document.querySelector('[data-freshness]')).toBeNull();
@@ -336,6 +364,7 @@ describe('GitHub repository list and diagnostics', () => {
     renderAt('/github', api);
 
     await screen.findByRole('heading', { level: 3, name: 'acme/alpha' });
+    expandDiagnostics();
     const panel = screen.getByRole('region', { name: 'GitHub 来源状态' });
     expect(panel.getAttribute('data-health')).toBe('AVAILABLE');
     expect(panel.getAttribute('data-freshness')).toBe('STALE');
@@ -362,12 +391,10 @@ describe('GitHub repository list and diagnostics', () => {
     expect(within(panel).getByText('同步历史（1）')).toBeTruthy();
     expect(screen.queryByText('Project Scanner')).toBeNull();
 
-    expect(within(repoCard('42')).getByText('FRESH')).toBeTruthy();
-    expect(within(repoCard('42')).getByText('新鲜')).toBeTruthy();
-    expect(within(repoCard('43')).getByText('STALE')).toBeTruthy();
-    expect(within(repoCard('43')).getByText('FAILED')).toBeTruthy();
-    expect(within(repoCard('43')).getByText(GAP_MESSAGE)).toBeTruthy();
-    expect(within(repoCard('43')).getByText('github-server-error')).toBeTruthy();
+    expect(within(repoCard('42')).getByText('数据正常')).toBeTruthy();
+    expect(within(repoCard('43')).getByText('数据已过期')).toBeTruthy();
+    expect(within(repoCard('43')).getByText('最近同步失败')).toBeTruthy();
+    expect(within(repoCard('43')).getByText(`上次同步失败：${GAP_MESSAGE}`)).toBeTruthy();
   });
 
   it('does not claim full coverage when the latest sync record has no coverage entries', async () => {
@@ -380,6 +407,7 @@ describe('GitHub repository list and diagnostics', () => {
     renderAt('/github', api);
 
     await screen.findByRole('heading', { level: 3, name: 'acme/alpha' });
+    expandDiagnostics();
     const panel = screen.getByRole('region', { name: 'GitHub 来源状态' });
     expect(within(panel).getByText('SUCCEEDED')).toBeTruthy();
     expect(within(panel).getByText('最近一次同步记录没有覆盖明细（未记录范围）。')).toBeTruthy();
@@ -397,6 +425,7 @@ describe('GitHub repository list and diagnostics', () => {
     renderAt('/github', api);
 
     await screen.findByRole('heading', { level: 3, name: 'acme/alpha' });
+    expandDiagnostics();
     const panel = screen.getByRole('region', { name: 'GitHub 来源状态' });
     expect(within(panel).getByText('最近一次同步没有未覆盖的范围。')).toBeTruthy();
     expect(within(panel).queryByText('最近一次同步记录没有覆盖明细（未记录范围）。')).toBeNull();
@@ -422,7 +451,7 @@ describe('GitHub repository list and diagnostics', () => {
     renderAt('/github', api);
 
     await screen.findByRole('heading', { level: 3, name: 'acme/alpha' });
-    fireEvent.click(screen.getByRole('button', { name: '同步所选仓库' }));
+    fireEvent.click(screen.getByRole('button', { name: '同步仓库' }));
     await waitFor(() => expect(syncGithubRepos).toHaveBeenCalledOnce());
     const busyButton = screen.getByRole('button', { name: '正在同步…' }) as HTMLButtonElement;
     expect(busyButton.disabled).toBe(true);
@@ -444,15 +473,16 @@ describe('GitHub repository list and diagnostics', () => {
 
     expect(await screen.findByText('已同步 2 个仓库。')).toBeTruthy();
     expect(await screen.findByRole('heading', { level: 3, name: 'acme/beta' })).toBeTruthy();
-    expect(within(repoCard('42')).getByText('FRESH')).toBeTruthy();
+    expect(within(repoCard('42')).getByText('数据正常')).toBeTruthy();
     expect(screen.queryByRole('button', { name: '正在同步…' })).toBeNull();
     expect(
-      (screen.getByRole('button', { name: '同步所选仓库' }) as HTMLButtonElement).disabled,
+      (screen.getByRole('button', { name: '同步仓库' }) as HTMLButtonElement).disabled,
     ).toBe(false);
     expect(syncGithubRepos).toHaveBeenCalledOnce();
     expect(listGithubRepos).toHaveBeenCalledOnce();
     expect(listSources).toHaveBeenCalledOnce();
 
+    expandDiagnostics();
     const panel = screen.getByRole('region', { name: 'GitHub 来源状态' });
     expect(panel.getAttribute('data-freshness')).toBe('FRESH');
     expect(within(panel).getByText('SUCCEEDED')).toBeTruthy();
@@ -505,13 +535,13 @@ describe('GitHub repository list and diagnostics', () => {
     renderAt('/github', api);
 
     await screen.findByRole('heading', { level: 3, name: 'acme/alpha' });
-    fireEvent.click(screen.getByRole('button', { name: '同步所选仓库' }));
+    fireEvent.click(screen.getByRole('button', { name: '同步仓库' }));
 
     expect(await screen.findByText('已同步 1 个仓库，1 个失败。')).toBeTruthy();
     await waitFor(() => expect(repoCard('43')).toBeTruthy());
-    expect(within(repoCard('43')).getByText('FAILED')).toBeTruthy();
-    expect(within(repoCard('43')).getByText(GAP_MESSAGE)).toBeTruthy();
-    expect(screen.getByRole('button', { name: '同步所选仓库' })).toBeTruthy();
+    expect(within(repoCard('43')).getByText('最近同步失败')).toBeTruthy();
+    expect(within(repoCard('43')).getByText(`上次同步失败：${GAP_MESSAGE}`)).toBeTruthy();
+    expect(screen.getByRole('button', { name: '同步仓库' })).toBeTruthy();
   });
 
   it('shows the real sync error, preserves loaded repos, and performs exactly one bounded reload', async () => {
@@ -549,7 +579,7 @@ describe('GitHub repository list and diagnostics', () => {
     renderAt('/github', api);
 
     await screen.findByRole('heading', { level: 3, name: 'acme/alpha' });
-    fireEvent.click(screen.getByRole('button', { name: '同步所选仓库' }));
+    fireEvent.click(screen.getByRole('button', { name: '同步仓库' }));
 
     expect(await screen.findByText(syncError.message)).toBeTruthy();
     expect(screen.getByRole('alert').textContent).toContain(syncError.message);
@@ -558,7 +588,7 @@ describe('GitHub repository list and diagnostics', () => {
     await waitFor(() => expect(listSources).toHaveBeenCalledTimes(2));
     await waitFor(() =>
       expect(
-        (screen.getByRole('button', { name: '同步所选仓库' }) as HTMLButtonElement).disabled,
+        (screen.getByRole('button', { name: '同步仓库' }) as HTMLButtonElement).disabled,
       ).toBe(false),
     );
 
@@ -566,6 +596,7 @@ describe('GitHub repository list and diagnostics', () => {
     expect(within(repoCard('42')).getByText('acme/alpha')).toBeTruthy();
     expect(within(repoCard('43')).getByText('acme/beta')).toBeTruthy();
 
+    expandDiagnostics();
     const panel = screen.getByRole('region', { name: 'GitHub 来源状态' });
     expect(panel.getAttribute('data-health')).toBe('PERMISSION_DENIED');
     expect(within(panel).getByText('权限被拒绝')).toBeTruthy();
@@ -619,6 +650,113 @@ describe('GitHub repository list and diagnostics', () => {
     expect(document.querySelector('[data-health]')).toBeNull();
     expect(document.querySelector('[data-freshness]')).toBeNull();
     expect(screen.getByRole('button', { name: '重试读取来源' })).toBeTruthy();
+  });
+
+  it('shows unknown PR/Issue counts as 未同步 instead of a fake zero', async () => {
+    const api = makeApi({
+      listGithubRepos: vi.fn().mockResolvedValue([
+        makeRepo(),
+        makeRepo({ repositoryId: '43', name: 'beta', fullName: 'acme/beta', htmlUrl: 'https://github.com/acme/beta', openPullRequestCount: null, openIssueCount: null }),
+        makeRepo({ repositoryId: '44', name: 'gamma', fullName: 'acme/gamma', htmlUrl: 'https://github.com/acme/gamma', openIssueCount: 0 }),
+      ]),
+      listSources: vi.fn().mockResolvedValue([makeSource()]),
+    });
+    renderAt('/github', api);
+
+    await screen.findByRole('heading', { level: 3, name: 'acme/beta' });
+    const beta = repoCard('43');
+    expect(within(beta).getAllByText('未同步').length).toBeGreaterThan(0);
+    expect(within(beta).queryByText('0 条')).toBeNull();
+    const gamma = repoCard('44');
+    expect(within(gamma).getByText('PR')).toBeTruthy();
+    expect(within(gamma).getByText('0 条')).toBeTruthy();
+  });
+
+  it('searches and filters repositories and reports the honest filtered count', async () => {
+    const api = makeApi({
+      listGithubRepos: vi.fn().mockResolvedValue([
+        makeRepo(),
+        makeRepo({
+          repositoryId: '43',
+          name: 'beta',
+          fullName: 'acme/beta',
+          htmlUrl: 'https://github.com/acme/beta',
+          description: 'Beta repo description',
+          freshness: 'STALE',
+        }),
+      ]),
+      listSources: vi.fn().mockResolvedValue([makeSource()]),
+    });
+    renderAt('/github', api);
+
+    await screen.findByRole('heading', { level: 3, name: 'acme/alpha' });
+    const search = screen.getByLabelText('搜索仓库');
+    fireEvent.change(search, { target: { value: 'beta' } });
+    expect(screen.queryByRole('heading', { level: 3, name: 'acme/alpha' })).toBeNull();
+    expect(screen.getByRole('heading', { level: 3, name: 'acme/beta' })).toBeTruthy();
+    expect(screen.getByText('1 / 2 个')).toBeTruthy();
+
+    fireEvent.change(search, { target: { value: 'no-such-repo' } });
+    expect(await screen.findByText('没有匹配的仓库')).toBeTruthy();
+
+    fireEvent.change(search, { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText('筛选仓库'), { target: { value: 'stale' } });
+    expect(screen.queryByRole('heading', { level: 3, name: 'acme/alpha' })).toBeNull();
+    expect(screen.getByRole('heading', { level: 3, name: 'acme/beta' })).toBeTruthy();
+  });
+
+  it('distinguishes connected-but-not-synced, disconnected and selected-but-unsynced empty states', async () => {
+    const disconnectedApi = makeApi({
+      listGithubRepos: vi.fn().mockResolvedValue([]),
+      listSources: vi.fn().mockResolvedValue([]),
+      getGitHubConnection: vi.fn().mockResolvedValue(makeConnection({ state: 'DISCONNECTED' })),
+    });
+    renderAt('/github', disconnectedApi);
+    expect(await screen.findByText('还没有可展示的仓库')).toBeTruthy();
+    expect(screen.getByText('未连接')).toBeTruthy();
+    cleanup();
+
+    const selectedApi = makeApi({
+      listGithubRepos: vi.fn().mockResolvedValue([]),
+      listSources: vi.fn().mockResolvedValue([makeSource()]),
+      listGithubSyncRepositories: vi.fn().mockResolvedValue([
+        { repositoryId: '42', installationId: '9001', ownerLogin: 'acme', name: 'alpha', fullName: 'acme/alpha', htmlUrl: 'https://github.com/acme/alpha', private: false, selectedAt: T0 },
+      ]),
+    });
+    renderAt('/github', selectedApi);
+    expect(await screen.findByText('已选择仓库，尚未同步')).toBeTruthy();
+    // One in the header actions, one as the empty-state CTA: both start the same sync.
+    expect(screen.getAllByRole('button', { name: '同步仓库' }).length).toBe(2);
+  });
+
+  it('keeps repo-scoped permission denial distinct from account-level authorization loss', async () => {
+    // The account is connected; only this repository is outside the GitHub App
+    // installation scope, so the card shows the repo-scoped reason and the
+    // strip never claims the account needs re-authorization.
+    const api = makeApi({
+      listGithubRepos: vi.fn().mockResolvedValue([
+        makeRepo({
+          freshness: 'UNVERIFIED',
+          lastSyncResult: 'FAILED',
+          lastSyncError: {
+            code: 'github-permission-denied',
+            message: 'GitHub 拒绝访问这个仓库：权限不足，请检查 App 安装与仓库访问权限后重试。',
+          },
+        }),
+      ]),
+      listSources: vi.fn().mockResolvedValue([makeSource()]),
+    });
+    renderAt('/github', api);
+
+    expect(await screen.findByText('已连接')).toBeTruthy();
+    const card = repoCard('42');
+    expect(
+      within(card).getByText(
+        '上次同步失败：GitHub 拒绝访问这个仓库：权限不足，请检查 App 安装与仓库访问权限后重试。',
+      ),
+    ).toBeTruthy();
+    expect(within(card).getByText('尚未同步')).toBeTruthy();
+    expect(screen.queryByText('需要重新授权')).toBeNull();
   });
 });
 
@@ -867,7 +1005,7 @@ describe('GitHub repository detail', () => {
 
     fireEvent.click(screen.getByRole('link', { name: '← 返回 GitHub 仓库列表' }));
     expect(await screen.findByRole('heading', { level: 1, name: 'GitHub' })).toBeTruthy();
-    expect(await screen.findByText('还没有同步的 GitHub 仓库')).toBeTruthy();
+    expect(await screen.findByText('还没有加入同步范围的仓库')).toBeTruthy();
     expect(within(nav).getByRole('link', { name: 'GitHub' }).getAttribute('aria-current')).toBe(
       'page',
     );

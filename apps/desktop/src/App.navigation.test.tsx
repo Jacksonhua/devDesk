@@ -63,7 +63,7 @@ function makeApi(): DesktopApi {
     cancelGitHubDeviceFlow: vi.fn(),
     refreshGitHubCredentials: vi.fn(),
     clearGitHubCredentials: vi.fn(),
-    listGithubSyncRepositories: vi.fn(),
+    listGithubSyncRepositories: vi.fn().mockResolvedValue([]),
     listGithubAvailableRepositories: vi.fn(),
     addGithubSyncRepositories: vi.fn(),
     removeGithubSyncRepositories: vi.fn(),
@@ -178,7 +178,7 @@ describe('application navigation shell', () => {
     expect(screen.getByRole('link', { name: 'GitHub' }).getAttribute('aria-current')).toBe('page');
     expect(screen.queryByRole('heading', { level: 1, name: 'GitHub 尚未接入' })).toBeNull();
     expect(screen.queryByText('这里不会显示占位统计或虚构数据。')).toBeNull();
-    expect(await screen.findByText('还没有同步的 GitHub 仓库')).toBeTruthy();
+    expect(await screen.findByText('还没有可展示的仓库')).toBeTruthy();
     expect(api.listGithubRepos).toHaveBeenCalledOnce();
     expect(await screen.findByText(/GitHub 来源尚未初始化或尚未连接/)).toBeTruthy();
     expect(api.listSources).toHaveBeenCalledOnce();

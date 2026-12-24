@@ -3,7 +3,9 @@ import { useEffect, useRef, useState } from 'react';
 import {
   errorMessage,
   type DesktopApi,
+  type GitHubConnection,
   type GitHubRepo,
+  type GitHubSyncRepository,
   type Source,
 } from '../api';
 import { findGithubSource } from './sourceFormat';
@@ -12,6 +14,12 @@ import { useAfterAutoRefresh } from '../autoRefresh';
 export interface GitHubReposState {
   repos: GitHubRepo[] | null;
   source: Source | null;
+  /** Non-secret connection metadata (state/expiry); null while loading or unreadable. */
+  connection: GitHubConnection | null;
+  connectionError: string | null;
+  /** Repositories in the user's sync scope; drives honest "selected but not synced" states. */
+  selectedRepos: GitHubSyncRepository[] | null;
+  selectedReposError: string | null;
   loading: boolean;
   loadError: string | null;
   sourceError: string | null;
@@ -32,6 +40,10 @@ export interface GitHubReposState {
 export function useGithubRepos(api: DesktopApi): GitHubReposState {
   const [repos, setRepos] = useState<GitHubRepo[] | null>(null);
   const [source, setSource] = useState<Source | null>(null);
+  const [connection, setConnection] = useState<GitHubConnection | null>(null);
+  const [connectionError, setConnectionError] = useState<string | null>(null);
+  const [selectedRepos, setSelectedRepos] = useState<GitHubSyncRepository[] | null>(null);
+  const [selectedReposError, setSelectedReposError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [sourceError, setSourceError] = useState<string | null>(null);
@@ -49,10 +61,14 @@ export function useGithubRepos(api: DesktopApi): GitHubReposState {
       setLoading(true);
       setLoadError(null);
       setSourceError(null);
+      setConnectionError(null);
+      setSelectedReposError(null);
     }
-    const [reposResult, sourcesResult] = await Promise.allSettled([
+    const [reposResult, sourcesResult, connectionResult, selectedResult] = await Promise.allSettled([
       api.listGithubRepos(),
       api.listSources(),
+      api.getGitHubConnection(),
+      api.listGithubSyncRepositories(),
     ]);
     if (!mountedRef.current || token !== generationRef.current) return;
     if (reposResult.status === 'fulfilled') {
@@ -64,6 +80,16 @@ export function useGithubRepos(api: DesktopApi): GitHubReposState {
       setSource(findGithubSource(sourcesResult.value));
     } else {
       setSourceError(errorMessage(sourcesResult.reason));
+    }
+    if (connectionResult.status === 'fulfilled') {
+      setConnection(connectionResult.value);
+    } else {
+      setConnectionError(errorMessage(connectionResult.reason));
+    }
+    if (selectedResult.status === 'fulfilled') {
+      setSelectedRepos(selectedResult.value);
+    } else {
+      setSelectedReposError(errorMessage(selectedResult.reason));
     }
     setLoading(false);
   }
@@ -130,6 +156,10 @@ export function useGithubRepos(api: DesktopApi): GitHubReposState {
   return {
     repos,
     source,
+    connection,
+    connectionError,
+    selectedRepos,
+    selectedReposError,
     loading,
     loadError,
     sourceError,

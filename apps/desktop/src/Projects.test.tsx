@@ -2858,6 +2858,9 @@ describe('Projects card GitHub guide', () => {
       freshness: 'FRESH',
       lastSyncResult: null,
       lastSyncError: null,
+      openPullRequestCount: null,
+      openIssueCount: null,
+      lastActivityAt: null,
     };
   }
 

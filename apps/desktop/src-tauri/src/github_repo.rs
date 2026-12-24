@@ -8,7 +8,7 @@
 //! SyncResult/Coverage only; only an API 401 triggers the existing auth
 //! revocation state machine. No ActivityEvent is written here.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 use serde::Serialize;
@@ -32,6 +32,7 @@ use crate::sources::{
     evaluate_freshness, get_source, DataFreshness, SourceHealthStatus, SourceReason, SourceView,
     SyncCoverageView, SyncResult, GITHUB_SOURCE_ID, GITHUB_TTL_MS,
 };
+use sqlx::sqlite::SqlitePool;
 
 pub fn repo_scope_key(repository_id: &str) -> String {
     format!("github_repo:{repository_id}")
@@ -80,6 +81,17 @@ pub struct GitHubRepoView {
     pub freshness: DataFreshness,
     pub last_sync_result: Option<SyncResult>,
     pub last_sync_error: Option<SourceReason>,
+    /// Open Pull Requests among locally synced, currently returned snapshots.
+    /// `None` means this repository has never had Pull Request page coverage
+    /// (PR data was never synced); `Some(0)` is a real confirmed zero. The
+    /// count is never invented on the client.
+    pub open_pull_request_count: Option<i64>,
+    /// Same semantics as `open_pull_request_count` for Issues (0029).
+    pub open_issue_count: Option<i64>,
+    /// Latest evidence-backed semantic event time among currently returned
+    /// PR/Issue snapshots (created/merged/closed); `updated_at` is never used.
+    /// `None` when no PR/Issue activity has been synced for this repository.
+    pub last_activity_at: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -94,6 +106,7 @@ pub struct GitHubRepoSyncOutcome {
 fn build_repo_view(
     record: &GitHubRepoRecord,
     latest_coverages: &HashMap<String, SyncCoverageView>,
+    stats: &RepoDataStats,
     now: i64,
 ) -> GitHubRepoView {
     let latest_coverage = latest_coverages.get(&repo_scope_key(&record.repository_id));
@@ -107,6 +120,30 @@ fn build_repo_view(
     let last_sync_error = latest_coverage
         .filter(|coverage| !coverage.refreshed)
         .and_then(|coverage| coverage.reason.clone());
+    let open_pull_request_count = stats
+        .pull_request_pages
+        .contains(&record.repository_id)
+        .then(|| {
+            stats
+                .open_pull_requests
+                .get(&record.repository_id)
+                .copied()
+                .unwrap_or(0)
+        });
+    let open_issue_count = stats.issue_pages.contains(&record.repository_id).then(|| {
+        stats
+            .open_issues
+            .get(&record.repository_id)
+            .copied()
+            .unwrap_or(0)
+    });
+    let last_activity_at = stats
+        .pull_request_activity
+        .get(&record.repository_id)
+        .copied()
+        .into_iter()
+        .chain(stats.issue_activity.get(&record.repository_id).copied())
+        .max();
     GitHubRepoView {
         repository_id: record.repository_id.clone(),
         installation_id: record.installation_id.clone(),
@@ -129,7 +166,100 @@ fn build_repo_view(
         freshness: evaluate_freshness(now, Some(record.last_confirmed_at), GITHUB_TTL_MS),
         last_sync_result,
         last_sync_error,
+        open_pull_request_count,
+        open_issue_count,
+        last_activity_at,
     }
+}
+
+/// Aggregates computed from locally synced PR/Issue snapshots, grouped per
+/// repository. Read-only; the page tables decide whether PR/Issue data was
+/// ever collected for a repository (an empty first page still records a page),
+/// so a confirmed zero never masquerades as "not synced" and vice versa.
+#[derive(Debug, Default)]
+struct RepoDataStats {
+    open_pull_requests: HashMap<String, i64>,
+    pull_request_pages: HashSet<String>,
+    pull_request_activity: HashMap<String, i64>,
+    open_issues: HashMap<String, i64>,
+    issue_pages: HashSet<String>,
+    issue_activity: HashMap<String, i64>,
+}
+
+impl RepoDataStats {
+    async fn load(pool: &SqlitePool) -> Result<Self, sqlx::Error> {
+        let open_pull_requests: HashMap<String, i64> = sqlx::query_as(
+            "SELECT repository_id, COUNT(*) FROM github_pull_requests \
+             WHERE state = 'OPEN' AND missing_at IS NULL GROUP BY repository_id",
+        )
+        .fetch_all(pool)
+        .await?
+        .into_iter()
+        .collect();
+        let pull_request_pages: HashSet<String> =
+            sqlx::query_scalar("SELECT DISTINCT repository_id FROM github_pull_request_pages")
+                .fetch_all(pool)
+                .await?
+                .into_iter()
+                .collect();
+        let pull_request_activity = load_semantic_activity(
+            pool,
+            "SELECT repository_id, MAX(source_created_at), MAX(merged_at), MAX(closed_at) \
+             FROM github_pull_requests WHERE missing_at IS NULL GROUP BY repository_id",
+        )
+        .await?;
+        let open_issues: HashMap<String, i64> = sqlx::query_as(
+            "SELECT repository_id, COUNT(*) FROM github_issues \
+             WHERE state = 'OPEN' AND missing_at IS NULL GROUP BY repository_id",
+        )
+        .fetch_all(pool)
+        .await?
+        .into_iter()
+        .collect();
+        let issue_pages: HashSet<String> =
+            sqlx::query_scalar("SELECT DISTINCT repository_id FROM github_issue_pages")
+                .fetch_all(pool)
+                .await?
+                .into_iter()
+                .collect();
+        let issue_activity = load_semantic_activity(
+            pool,
+            "SELECT repository_id, MAX(source_created_at), MAX(closed_at), MAX(closed_at) \
+             FROM github_issues WHERE missing_at IS NULL GROUP BY repository_id",
+        )
+        .await?;
+        Ok(Self {
+            open_pull_requests,
+            pull_request_pages,
+            pull_request_activity,
+            open_issues,
+            issue_pages,
+            issue_activity,
+        })
+    }
+}
+
+/// Greatest known semantic event time per repository from a grouped query of
+/// `(repository_id, max_time_a, max_time_b, max_time_c)`. Missing (NULL) and
+/// `missing_at`-filtered rows are excluded by the caller's SQL; only times that
+/// strictly correspond to events are ever consulted.
+async fn load_semantic_activity(
+    pool: &SqlitePool,
+    sql: &str,
+) -> Result<HashMap<String, i64>, sqlx::Error> {
+    let rows = sqlx::query_as::<_, (String, Option<i64>, Option<i64>, Option<i64>)>(sql)
+        .fetch_all(pool)
+        .await?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|(repository_id, a, b, c)| {
+            [a, b, c]
+                .into_iter()
+                .flatten()
+                .max()
+                .map(|latest| (repository_id, latest))
+        })
+        .collect())
 }
 
 async fn latest_github_coverages(
@@ -153,9 +283,10 @@ pub async fn list_github_repos(
 ) -> Result<Vec<GitHubRepoView>, ProjectError> {
     let records = GitHubRepoStore::new(database.pool()).list().await?;
     let latest_coverages = latest_github_coverages(database).await?;
+    let stats = RepoDataStats::load(database.pool()).await?;
     Ok(records
         .iter()
-        .map(|record| build_repo_view(record, &latest_coverages, now))
+        .map(|record| build_repo_view(record, &latest_coverages, &stats, now))
         .collect())
 }
 
@@ -171,7 +302,8 @@ pub async fn get_github_repo(
         return Err(repo_not_found());
     };
     let latest_coverages = latest_github_coverages(database).await?;
-    Ok(build_repo_view(&record, &latest_coverages, now))
+    let stats = RepoDataStats::load(database.pool()).await?;
+    Ok(build_repo_view(&record, &latest_coverages, &stats, now))
 }
 
 fn authorization_revoked_reason() -> SourceReason {
