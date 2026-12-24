@@ -251,3 +251,9 @@ Review 预算：reviewer 结论 ≤10 分钟；一轮针对性修复 ≤10 分�
 - 若复用缓存，构建前检查 `out/bindgen.rs`，构建后和最终门禁前再核对一次。
   若再次丢失，保留现场并尽快用文件系统监视/句柄工具抓取删除者——根因仍未闭环，
   不能把“换 target”写成已解决。
+
+**2026-12-24 `start-dev.cmd` 再次复现与处理：**
+
+- 用户在 23:15 左右双击 `start-dev.cmd` 启动失败：`%TEMP%\devdesk-targets\open-fresh\release\build\libsqlite3-sys\<hash>\out` 下有 `sqlite3.lib`/`sqlite3.o` 和 `run/`，但两个正在编译的 hash 目录都缺 `bindgen.rs`，Cargo 没有重跑 build script，报 `couldn't find file ...\out\bindgen.rs`。
+- 该 target 在 `%TEMP%` 下，且 `bindgen.rs` 由 `std::fs::copy` 生成时继承源文件的 2006 年 mtime；这与 §4.7 的“临时文件清理”线索吻合，但仍没有抓到具体清理程序，根因仍记为未闭环。坏的 `open-fresh` target 保留未清理。
+- `start-dev.cmd` 现在通过 `tools/start-dev-target.ps1` 选择 `%LOCALAPPDATA%\DevDesk\cargo-target` 下的持久 release target（默认 `dev-release`，状态写入 `active-target.txt`）；复用前逐个检查有 `run/` 或编译产物的 `release\build\libsqlite3-sys\<hash>\out`，只要有一处缺 `bindgen.rs` 就保留旧目录，并把本次启动切到新的 `dev-release-<timestamp>`；没有构建目录或 bindgen 正常时继续复用。首次/轮换后的启动会全量重编，属于缓存失效后的恢复成本，不再需要手动删 target 或反复重跑。`tools/start-dev-cleanup.ps1` 的默认 target 也改为读取该指针。
