@@ -35,3 +35,12 @@
 - `apps/desktop/src-tauri/tests/agent_projects.rs`：同根候选带 `PATH_ROOT`，弱证据候选带 `GIT_COMMON`，且均带匹配路径；用户确认/保持未关联与自动同步不覆盖行为不变。
 - `apps/desktop/src/AgentsPage.test.tsx`：四桶互斥合计、生命周期与关联独立、弱/强证据展示与两个动作、打开与降级、菜单与抽屉、筛选分页、刷新失败保留数据、错误重试。
 - 前端构建与全量测试、Rust 相关测试见任务报告。
+
+## 6. 追加：对齐概念图的布局与筛选（同一工作树）
+
+- 页头补上 `连接 · AGENTS` eyebrow 与全量“刷新来源”按钮：依次调用既有 `refreshSource` 刷新每个已启用来源，全部结束后重新读取 `listAgents` / `listProjects` / `getCodexOpenReadiness`；部分来源失败时在对应 Provider 卡片显示真实错误并保留其他结果，不打开任何外部应用。移除了仅用于调试的“更新时间”文字。
+- 概览收敛为概念图的三张卡：已连接 Provider（已启用且健康）、已采集 Session（按 Provider 分列）、待确认关联（同时列出自动关联 / 用户确认 / 未关联并写明“四类互斥 · 合计 = 全部会话”）。四项计数仍由同一个 `projectAssociation` 枚举累加并校验和。
+- Provider 卡片改成概念图的三段式：图标+名称+可用状态、最近同步时间与启用开关，底部为刷新/打开应用/诊断操作；健康与鲜度诊断默认折叠，点“诊断”才展开。未接入精确打开能力的 Provider 只提供实际存在的操作。
+- Session 工作区新增 **Provider 筛选**、**Project 筛选**（未分配 Project，含候选待确认）与**关联状态筛选**，三者与搜索、排序、分页组合；提供“最近活动 / 最早活动 / 来源时间”排序与“清除筛选”。“只看待确认”或空待确认区的“查看未关联”会同时重置其它筛选条件。会话计数在筛选时显示 `命中数 / 全量`。
+- Project 列改为“文件夹图标 + Project 名”作为 Project 详情链接（仅 `AUTO`/`USER` 且 Project 为 active）；无链接的归档/候选/未关联仅展示文字，不再堆叠第二个链接文字。行内“状态”列始终是生命周期状态，关联徽标独立一列。
+- `apps/desktop/src/AgentsPage.test.tsx` 追加 Provider/Project 组合筛选、清除筛选、待确认快捷筛选、三种排序、页头批量刷新与部分失败、Provider 开关、诊断展开、应用打开失败、Project 链接条件等回归用例；真实窗口验证 Provider 筛选后只显示该 Provider 的会话并显示 `命中数 / 全量`。
