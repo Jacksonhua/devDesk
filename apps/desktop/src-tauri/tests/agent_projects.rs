@@ -260,6 +260,50 @@ async fn canonical_link_and_case_resolution_matches_the_same_project() {
 }
 
 #[tokio::test]
+async fn user_decision_is_never_overwritten_by_automatic_reconciliation() {
+    let app_data = tempdir().unwrap();
+    let database = initialize_database(app_data.path()).await.unwrap();
+    let workspace = tempdir().unwrap();
+    let path_a = workspace.path().join("alpha");
+    let path_b = workspace.path().join("beta");
+    fs::create_dir_all(&path_a).unwrap();
+    fs::create_dir_all(&path_b).unwrap();
+    insert_project(&database, "p1", "Alpha").await;
+    insert_project(&database, "p2", "Beta").await;
+    insert_path(&database, "path-1", "p1", &path_a).await;
+    insert_path(&database, "path-2", "p2", &path_b).await;
+
+    // The working directory belongs to p1, but the user explicitly chose p2.
+    insert_session(&database, "s-user", Some(&path_a), None).await;
+    assign_session_project(&database, "s-user", Some("p2"), 10)
+        .await
+        .unwrap();
+    // The user also explicitly kept another session unlinked.
+    insert_session(&database, "s-keep", Some(&path_a), None).await;
+    assign_session_project(&database, "s-keep", None, 11)
+        .await
+        .unwrap();
+
+    reconcile_auto_associations(database.pool(), 20)
+        .await
+        .unwrap();
+
+    let user = session_view(&database, "s-user").await;
+    assert_eq!(user.project_id.as_deref(), Some("p2"));
+    assert_eq!(user.project_association, AgentProjectAssociation::User);
+    let kept = session_view(&database, "s-keep").await;
+    assert_eq!(kept.project_id, None);
+    assert_eq!(
+        kept.project_association,
+        AgentProjectAssociation::Unassociated
+    );
+    assert!(
+        kept.candidate_projects.is_empty(),
+        "an explicit keep-unlinked decision must not resurface as a candidate"
+    );
+}
+
+#[tokio::test]
 async fn archived_project_keeps_its_link_and_merge_moves_auto_and_user_sessions_to_keeper() {
     let app_data = tempdir().unwrap();
     let database = initialize_database(app_data.path()).await.unwrap();
