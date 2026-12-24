@@ -182,7 +182,7 @@ function makeApi(overrides: Partial<DesktopApi> = {}): DesktopApi {
 }
 
 describe('TaskLinksSection', () => {
-  it('shows linked session metadata, project context and status with an explicit link action', async () => {
+  it('shows linked session metadata and project context without a lifecycle status', async () => {
     const api = makeApi();
     render(<TaskLinksSection api={api} taskId="task-1" />);
 
@@ -190,7 +190,7 @@ describe('TaskLinksSection', () => {
     expect(screen.getByText('可用')).toBeTruthy();
     expect(screen.getByText('external-1')).toBeTruthy();
     expect(screen.getByText('目标项目：Alpha')).toBeTruthy();
-    expect(screen.getByText('COMPLETED')).toBeTruthy();
+    expect(screen.queryByText('COMPLETED')).toBeNull();
     expect(screen.getByText('C:\\work\\alpha')).toBeTruthy();
     expect(api.listTaskLinks).toHaveBeenCalledWith('task-1');
     expect(api.listAgents).toHaveBeenCalledOnce();

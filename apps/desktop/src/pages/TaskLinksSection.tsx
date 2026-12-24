@@ -12,7 +12,7 @@ import {
   type TaskLinkProjectRef,
   type TaskLinkTargetType,
 } from '../api';
-import { Button, StatusBadge } from '../ui';
+import { Button } from '../ui';
 import { isoDateTime, localTimestamp } from './projectFormat';
 import './taskLinks.css';
 
@@ -427,9 +427,6 @@ export function TaskLinksSection({ api, taskId }: { api: DesktopApi; taskId: str
                         <p className="task-link-path">{session.workingDirectory}</p>
                       )}
                       <p className="task-link-facts">
-                        <StatusBadge tone={sessionBadgeTone(session.status)}>
-                          {session.status}
-                        </StatusBadge>
                         {session.startedAt !== null && (
                           <time dateTime={isoDateTime(session.startedAt)}>
                             来源时间 {localTimestamp(session.startedAt)}
@@ -570,11 +567,4 @@ export function TaskLinksSection({ api, taskId }: { api: DesktopApi; taskId: str
       </p>
     </section>
   );
-}
-
-function sessionBadgeTone(status: string): 'neutral' | 'success' | 'attention' | 'info' {
-  if (status === 'ACTIVE') return 'info';
-  if (status === 'COMPLETED') return 'success';
-  if (status === 'FAILED') return 'attention';
-  return 'neutral';
 }

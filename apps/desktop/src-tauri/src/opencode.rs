@@ -7,7 +7,7 @@
 //! message text.
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
@@ -59,6 +59,10 @@ impl OpenCodeAdapter {
 
     pub fn with_paths(home: PathBuf, executable: PathBuf) -> Self {
         Self { home, executable }
+    }
+
+    pub(crate) fn executable_path(&self) -> &Path {
+        &self.executable
     }
 }
 
@@ -422,6 +426,23 @@ fn find_opencode_cli() -> Option<PathBuf> {
 
 #[cfg(not(windows))]
 fn find_opencode_cli() -> Option<PathBuf> {
+    None
+}
+
+/// The installed OpenCode desktop executable, used only for an explicit user click.
+/// Returns None when the desktop wrapper is not installed.
+#[cfg(windows)]
+pub(crate) fn find_opencode_desktop_executable() -> Option<PathBuf> {
+    let local = std::env::var_os("LOCALAPPDATA")?;
+    let candidate = PathBuf::from(local)
+        .join("Programs")
+        .join("ai.opencode.desktop")
+        .join("OpenCode.exe");
+    candidate.is_file().then_some(candidate)
+}
+
+#[cfg(not(windows))]
+pub(crate) fn find_opencode_desktop_executable() -> Option<PathBuf> {
     None
 }
 

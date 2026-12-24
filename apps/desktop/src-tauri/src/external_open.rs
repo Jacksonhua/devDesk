@@ -1,10 +1,15 @@
-//! Explicit, user-triggered Codex opening commands (ADR-0023).
+//! Explicit, user-triggered application opening.
 //!
-//! This is the only exception to DevDesk's no-agent-control boundary. It is deliberately
-//! narrow: Codex only, validated installed version, validated internal session or
-//! directory, fixed argument arrays, no shell, no prompt, no output capture and no DB
-//! writes. Readiness checks never launch Codex; testable plan builders keep all tests off
-//! the real process-spawn path.
+//! Opening is a handoff, not agent control: the user clicks an app/session/workspace
+//! action, the backend resolves the installed application for that Provider, builds a
+//! fixed argv array (no shell, no prompt, no output capture), spawns it and drops the
+//! handle. Spawn success only means the OS accepted the process. No database rows,
+//! Activity, Source snapshots or external Agent data are written here.
+//!
+//! Opening never gates on a Provider's metadata version. The metadata parsers keep
+//! their own verified-version whitelist; a newer installed CLI must still be usable
+//! for its interactive app/session entry points. Discovery picks the highest installed
+//! package where multiple versions exist.
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;
@@ -14,15 +19,12 @@ use std::process::{Command, Stdio};
 
 use serde::Serialize;
 
-use crate::agent_repository::AgentRepository;
-use crate::agents::{AgentAdapter, AgentDetection, CodexAdapter, CODEX_PROVIDER_KEY};
+use crate::agent_repository::{AgentRepository, AgentSessionRow};
+use crate::agents::CODEX_PROVIDER_KEY;
+use crate::claude_code::{ClaudeCodeAdapter, CLAUDE_PROVIDER_KEY};
 use crate::database::Database;
 use crate::domain::ProjectError;
-use crate::sources::SourceHealthStatus;
-
-pub const CODEX_OPEN_APP_LABEL: &str = "打开 Codex 应用";
-pub const CODEX_OPEN_SESSION_LABEL: &str = "在 Codex 中打开会话";
-pub const CODEX_OPEN_DIRECTORY_LABEL: &str = "用 Codex 打开目录";
+use crate::opencode::{OpenCodeAdapter, OPENCODE_PROVIDER_KEY};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -52,68 +54,115 @@ impl OpenAvailability {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct CodexSessionOpenReadiness {
+pub struct SessionOpenReadiness {
     pub session: OpenAvailability,
     pub directory: OpenAvailability,
 }
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct CodexOpenReadiness {
+pub struct ProviderOpenReadiness {
     pub app: OpenAvailability,
-    pub sessions: BTreeMap<String, CodexSessionOpenReadiness>,
+    pub sessions: BTreeMap<String, SessionOpenReadiness>,
+}
+
+/// Read-only per-Provider readiness keyed by the stable Provider key. The UI renders
+/// open controls from this map instead of branching on Provider names.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentOpenReadiness {
+    pub providers: BTreeMap<String, ProviderOpenReadiness>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ProviderLaunchKind {
+    Codex,
+    OpenCode,
+    ClaudeCode,
+}
+
+/// Resolved launch targets for one installed Provider. `app_executable` may differ
+/// from `cli_executable` (OpenCode opens its desktop window for “打开应用” while
+/// session/workspace entry points use the CLI).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ProviderLaunchers {
+    provider_name: &'static str,
+    kind: ProviderLaunchKind,
+    app_executable: PathBuf,
+    cli_executable: PathBuf,
+    app_new_console: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct CodexInstallation {
-    executable: PathBuf,
-}
-
-impl CodexInstallation {
-    fn verified(adapter: &CodexAdapter) -> Result<Self, ProjectError> {
-        let detection = adapter.detect();
-        if let Some(error) = codex_detection_error(&detection) {
-            return Err(error);
-        }
-        Ok(Self {
-            executable: adapter.executable_path().to_path_buf(),
-        })
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct CodexLaunchPlan {
+pub(crate) struct AgentLaunchPlan {
+    provider_name: &'static str,
     pub(crate) executable: PathBuf,
     pub(crate) args: Vec<OsString>,
     pub(crate) new_console: bool,
+    pub(crate) current_dir: Option<PathBuf>,
 }
 
-impl CodexLaunchPlan {
-    fn app(installation: &CodexInstallation) -> Self {
-        Self {
-            executable: installation.executable.clone(),
-            args: vec![OsString::from("app")],
-            new_console: false,
+impl ProviderLaunchers {
+    fn app_plan(&self) -> AgentLaunchPlan {
+        let args = match self.kind {
+            ProviderLaunchKind::Codex => vec![OsString::from("app")],
+            ProviderLaunchKind::OpenCode | ProviderLaunchKind::ClaudeCode => Vec::new(),
+        };
+        AgentLaunchPlan {
+            provider_name: self.provider_name,
+            executable: self.app_executable.clone(),
+            args,
+            new_console: self.app_new_console,
+            current_dir: None,
         }
     }
 
-    fn directory(installation: &CodexInstallation, directory: &Path) -> Self {
-        Self {
-            executable: installation.executable.clone(),
-            args: vec!["app".into(), directory.as_os_str().to_os_string()],
-            new_console: false,
-        }
-    }
-
-    fn session(installation: &CodexInstallation, external_session_id: &str) -> Self {
-        Self {
-            executable: installation.executable.clone(),
-            args: vec![
+    fn session_plan(
+        &self,
+        external_session_id: &str,
+        directory: Option<PathBuf>,
+    ) -> AgentLaunchPlan {
+        let args = match self.kind {
+            ProviderLaunchKind::Codex => vec![
                 OsString::from("resume"),
                 OsString::from("--all"),
                 OsString::from(external_session_id),
             ],
+            ProviderLaunchKind::OpenCode => vec![
+                OsString::from("--session"),
+                OsString::from(external_session_id),
+            ],
+            ProviderLaunchKind::ClaudeCode => vec![
+                OsString::from("--resume"),
+                OsString::from(external_session_id),
+            ],
+        };
+        AgentLaunchPlan {
+            provider_name: self.provider_name,
+            executable: self.cli_executable.clone(),
+            args,
+            // All three CLIs continue an interactive session in a terminal.
             new_console: true,
+            current_dir: directory,
+        }
+    }
+
+    fn directory_plan(&self, directory: &Path) -> AgentLaunchPlan {
+        match self.kind {
+            ProviderLaunchKind::Codex => AgentLaunchPlan {
+                provider_name: self.provider_name,
+                executable: self.app_executable.clone(),
+                args: vec![OsString::from("app"), directory.as_os_str().to_os_string()],
+                new_console: false,
+                current_dir: None,
+            },
+            ProviderLaunchKind::OpenCode | ProviderLaunchKind::ClaudeCode => AgentLaunchPlan {
+                provider_name: self.provider_name,
+                executable: self.cli_executable.clone(),
+                args: Vec::new(),
+                new_console: true,
+                current_dir: Some(directory.to_path_buf()),
+            },
         }
     }
 }
@@ -125,49 +174,242 @@ fn db_error() -> ProjectError {
     )
 }
 
-fn codex_detection_error(detection: &AgentDetection) -> Option<ProjectError> {
-    if detection.health == SourceHealthStatus::Available {
-        return None;
-    }
-    let reason = detection.reason.as_ref();
-    Some(ProjectError::new(
-        reason.map_or("codex-open-unavailable", |reason| reason.code.as_str()),
-        reason.map_or("Codex 当前不可用于打开。", |reason| {
-            reason.message.as_str()
-        }),
-    ))
+fn availability_error(availability: OpenAvailability) -> ProjectError {
+    let code = availability
+        .code
+        .unwrap_or_else(|| "agent-open-unavailable".to_string());
+    ProjectError::new(
+        &code,
+        availability
+            .message
+            .unwrap_or_else(|| "当前无法打开应用。".to_string()),
+    )
 }
 
-fn availability_from_detection(detection: &AgentDetection) -> OpenAvailability {
-    match codex_detection_error(detection) {
-        None => OpenAvailability::available(),
-        Some(error) => OpenAvailability::unavailable(error.code, error.message),
+fn availability_for<T>(result: Result<T, ProjectError>) -> OpenAvailability {
+    match result {
+        Ok(_) => OpenAvailability::available(),
+        Err(error) => OpenAvailability::unavailable(error.code, error.message),
     }
 }
 
-async fn codex_sessions(
-    database: &Database,
-) -> Result<Vec<crate::agent_repository::AgentSessionRow>, ProjectError> {
+/// Resolve the installed app targets for a Provider. Unknown Providers fail closed
+/// with a capability reason instead of inventing a shell command.
+fn launchers_for_key(provider_key: &str) -> Result<ProviderLaunchers, OpenAvailability> {
+    match provider_key {
+        CODEX_PROVIDER_KEY => {
+            let adapter = crate::agents::CodexAdapter::for_current_user();
+            let executable = adapter.executable_path().to_path_buf();
+            if !executable.is_file() {
+                return Err(OpenAvailability::unavailable(
+                    "agent-app-not-found",
+                    "未找到已安装的 Codex 应用，无法打开。",
+                ));
+            }
+            Ok(ProviderLaunchers {
+                provider_name: "Codex",
+                kind: ProviderLaunchKind::Codex,
+                app_executable: executable.clone(),
+                cli_executable: executable,
+                app_new_console: false,
+            })
+        }
+        OPENCODE_PROVIDER_KEY => {
+            let adapter = OpenCodeAdapter::for_current_user();
+            let cli = adapter.executable_path().to_path_buf();
+            if !cli.is_file() {
+                return Err(OpenAvailability::unavailable(
+                    "agent-app-not-found",
+                    "未找到已安装的 OpenCode 应用，无法打开。",
+                ));
+            }
+            let (app_executable, app_new_console) =
+                match crate::opencode::find_opencode_desktop_executable() {
+                    Some(desktop) => (desktop, false),
+                    None => (cli.clone(), true),
+                };
+            Ok(ProviderLaunchers {
+                provider_name: "OpenCode",
+                kind: ProviderLaunchKind::OpenCode,
+                app_executable,
+                cli_executable: cli,
+                app_new_console,
+            })
+        }
+        CLAUDE_PROVIDER_KEY => {
+            let adapter = ClaudeCodeAdapter::for_current_user();
+            let executable = adapter.executable_path().to_path_buf();
+            if !executable.is_file() {
+                return Err(OpenAvailability::unavailable(
+                    "agent-app-not-found",
+                    "未找到已安装的 Claude Code 应用，无法打开。",
+                ));
+            }
+            Ok(ProviderLaunchers {
+                provider_name: "Claude Code",
+                kind: ProviderLaunchKind::ClaudeCode,
+                app_executable: executable.clone(),
+                cli_executable: executable,
+                app_new_console: true,
+            })
+        }
+        _ => Err(OpenAvailability::unavailable(
+            "provider-open-unsupported",
+            "该 Provider 暂不支持从 DevDesk 启动。",
+        )),
+    }
+}
+
+/// Read-only preflight used by the Agents page. It resolves installed application
+/// paths, reads stored sessions and stats their working directories. It never
+/// launches a process and never runs the metadata-version whitelist.
+pub async fn agent_open_readiness(database: &Database) -> Result<AgentOpenReadiness, ProjectError> {
     let repository = AgentRepository::new(database.pool());
-    let Some(provider) = repository
-        .list_providers()
-        .await
-        .map_err(|_| db_error())?
-        .into_iter()
-        .find(|provider| provider.provider_key == CODEX_PROVIDER_KEY)
-    else {
-        return Ok(Vec::new());
-    };
-    repository
-        .list_sessions(&provider.id)
-        .await
-        .map_err(|_| db_error())
+    let providers = repository.list_providers().await.map_err(|_| db_error())?;
+    let mut mapped = BTreeMap::new();
+    for provider in providers {
+        let sessions = repository
+            .list_sessions(&provider.id)
+            .await
+            .map_err(|_| db_error())?;
+        let readiness = match launchers_for_key(&provider.provider_key) {
+            Ok(launchers) => build_provider_open_readiness(Ok(&launchers), &sessions),
+            Err(unavailable) => build_provider_open_readiness(Err(&unavailable), &sessions),
+        };
+        mapped.insert(provider.provider_key, readiness);
+    }
+    Ok(AgentOpenReadiness { providers: mapped })
 }
 
-async fn load_codex_session(
+fn build_provider_open_readiness(
+    launchers: Result<&ProviderLaunchers, &OpenAvailability>,
+    sessions: &[AgentSessionRow],
+) -> ProviderOpenReadiness {
+    let mut mapped = BTreeMap::new();
+    match launchers {
+        Ok(_launchers) => {
+            for session in sessions {
+                mapped.insert(
+                    session.id.clone(),
+                    SessionOpenReadiness {
+                        session: availability_for(validate_external_session_id(
+                            &session.external_session_id,
+                        )),
+                        directory: availability_for(validate_agent_directory(
+                            session.working_directory.as_deref(),
+                        )),
+                    },
+                );
+            }
+            ProviderOpenReadiness {
+                app: OpenAvailability::available(),
+                sessions: mapped,
+            }
+        }
+        Err(unavailable) => {
+            for session in sessions {
+                mapped.insert(
+                    session.id.clone(),
+                    SessionOpenReadiness {
+                        session: unavailable.clone(),
+                        directory: unavailable.clone(),
+                    },
+                );
+            }
+            ProviderOpenReadiness {
+                app: unavailable.clone(),
+                sessions: mapped,
+            }
+        }
+    }
+}
+
+/// Validate an external session id before it becomes one argv element. Shared by all
+/// Providers: ASCII id characters only, bounded length, never option-like. This only
+/// checks transport safety; it does not require a particular Provider id scheme.
+fn validate_external_session_id(external_session_id: &str) -> Result<(), ProjectError> {
+    let valid = !external_session_id.is_empty()
+        && external_session_id.len() <= 128
+        && !external_session_id.starts_with('-')
+        && external_session_id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'));
+    if valid {
+        Ok(())
+    } else {
+        Err(ProjectError::new(
+            "agent-session-id-invalid",
+            "该会话 ID 不符合可安全传入的格式，未启动应用。",
+        ))
+    }
+}
+
+/// Validate an explicit directory at click/preflight time. Returns the exact explicit
+/// path; never invents a parent/sibling fallback.
+fn validate_agent_directory(directory: Option<&str>) -> Result<PathBuf, ProjectError> {
+    let Some(trimmed) = directory.map(str::trim).filter(|path| !path.is_empty()) else {
+        return Err(ProjectError::new(
+            "agent-directory-missing",
+            "该会话未提供可验证的工作目录，无法打开。",
+        ));
+    };
+    let path = Path::new(trimmed);
+    if !path.is_absolute() {
+        return Err(ProjectError::new(
+            "agent-directory-not-absolute",
+            "工作目录不是可验证的绝对路径，无法打开。",
+        ));
+    }
+    let metadata = fs::metadata(path).map_err(|error| {
+        if error.kind() == std::io::ErrorKind::PermissionDenied {
+            ProjectError::new(
+                "agent-directory-permission-denied",
+                "无权访问该工作目录，无法打开。",
+            )
+        } else {
+            ProjectError::new(
+                "agent-directory-unavailable",
+                "工作目录不存在或当前不可访问，无法打开。",
+            )
+        }
+    })?;
+    if !metadata.is_dir() {
+        return Err(ProjectError::new(
+            "agent-directory-not-a-directory",
+            "该路径不是目录，无法打开。",
+        ));
+    }
+    fs::read_dir(path).map_err(|error| {
+        if error.kind() == std::io::ErrorKind::PermissionDenied {
+            ProjectError::new(
+                "agent-directory-permission-denied",
+                "无权访问该工作目录，无法打开。",
+            )
+        } else {
+            ProjectError::new(
+                "agent-directory-unavailable",
+                "工作目录不存在或当前不可访问，无法打开。",
+            )
+        }
+    })?;
+    Ok(path.to_path_buf())
+}
+
+fn session_plan_for_row(
+    launchers: &ProviderLaunchers,
+    session: &AgentSessionRow,
+) -> Result<AgentLaunchPlan, ProjectError> {
+    validate_external_session_id(&session.external_session_id)?;
+    // A missing directory must not block resuming a session; the CLI still locates
+    // the session by its stable id. When available, it becomes the process cwd.
+    let directory = validate_agent_directory(session.working_directory.as_deref()).ok();
+    Ok(launchers.session_plan(&session.external_session_id, directory))
+}
+
+async fn load_session_with_provider(
     database: &Database,
     session_id: &str,
-) -> Result<crate::agent_repository::AgentSessionRow, ProjectError> {
+) -> Result<(AgentSessionRow, String), ProjectError> {
     let session_id = session_id.trim();
     let repository = AgentRepository::new(database.pool());
     let session = repository
@@ -180,171 +422,30 @@ async fn load_codex_session(
                 "找不到这个 Agent 会话，可能索引已经改变；请刷新后重试。",
             )
         })?;
-    let provider = repository
+    let provider_key = repository
         .list_providers()
         .await
         .map_err(|_| db_error())?
         .into_iter()
-        .find(|provider| provider.id == session.provider_id);
-    if provider.is_none_or(|provider| provider.provider_key != CODEX_PROVIDER_KEY) {
-        return Err(ProjectError::new(
-            "codex-open-not-codex-session",
-            "只能从 DevDesk 打开来自 Codex 的会话。",
-        ));
-    }
-    Ok(session)
-}
-
-/// Validate the stable Codex external session id before it becomes one argv element.
-/// This prevents a stored/malicious id from being interpreted as an option or carrying
-/// whitespace/control characters, without building any shell command line.
-fn validate_codex_session_id(external_session_id: &str) -> Result<(), ProjectError> {
-    let valid = !external_session_id.is_empty()
-        && external_session_id.len() <= 128
-        && !external_session_id.starts_with('-')
-        && external_session_id
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'));
-    if valid {
-        Ok(())
-    } else {
-        Err(ProjectError::new(
-            "codex-session-id-invalid",
-            "该 Codex 会话 ID 不符合已验证的参数格式，未启动 Codex。",
-        ))
-    }
-}
-
-/// Validate an explicit directory at click/preflight time. Returns the exact explicit
-/// path to pass as one argument; never invents a parent/sibling fallback.
-fn validate_codex_directory(directory: Option<&str>) -> Result<PathBuf, ProjectError> {
-    let Some(trimmed) = directory.map(str::trim).filter(|path| !path.is_empty()) else {
-        return Err(ProjectError::new(
-            "codex-directory-missing",
-            "该会话未提供可验证的工作目录，无法用 Codex 打开目录。",
-        ));
-    };
-    let path = Path::new(trimmed);
-    if !path.is_absolute() {
-        return Err(ProjectError::new(
-            "codex-directory-not-absolute",
-            "工作目录不是可验证的绝对路径，无法用 Codex 打开。",
-        ));
-    }
-    let metadata = fs::metadata(path).map_err(|error| {
-        if error.kind() == std::io::ErrorKind::PermissionDenied {
+        .find(|provider| provider.id == session.provider_id)
+        .map(|provider| provider.provider_key)
+        .ok_or_else(|| {
             ProjectError::new(
-                "codex-directory-permission-denied",
-                "无权访问该工作目录，无法用 Codex 打开。",
+                "agent-provider-not-found",
+                "找不到这个会话所属的 Provider，无法打开应用。",
             )
-        } else {
-            ProjectError::new(
-                "codex-directory-unavailable",
-                "工作目录不存在或当前不可访问，无法用 Codex 打开。",
-            )
-        }
-    })?;
-    if !metadata.is_dir() {
-        return Err(ProjectError::new(
-            "codex-directory-not-a-directory",
-            "该路径不是目录，无法用 Codex 打开。",
-        ));
-    }
-    fs::read_dir(path).map_err(|error| {
-        if error.kind() == std::io::ErrorKind::PermissionDenied {
-            ProjectError::new(
-                "codex-directory-permission-denied",
-                "无权访问该工作目录，无法用 Codex 打开。",
-            )
-        } else {
-            ProjectError::new(
-                "codex-directory-unavailable",
-                "工作目录不存在或当前不可访问，无法用 Codex 打开。",
-            )
-        }
-    })?;
-    Ok(path.to_path_buf())
+        })?;
+    Ok((session, provider_key))
 }
 
-fn availability_for<T>(result: Result<T, ProjectError>) -> OpenAvailability {
-    match result {
-        Ok(_) => OpenAvailability::available(),
-        Err(error) => OpenAvailability::unavailable(error.code, error.message),
-    }
-}
-
-fn build_codex_open_readiness(
-    detection: &AgentDetection,
-    sessions: &[crate::agent_repository::AgentSessionRow],
-) -> CodexOpenReadiness {
-    let app = availability_from_detection(detection);
-    let mut mapped = BTreeMap::new();
-    for session in sessions {
-        let (session_availability, directory_availability) = if app.available {
-            (
-                availability_for(validate_codex_session_id(&session.external_session_id)),
-                availability_for(validate_codex_directory(
-                    session.working_directory.as_deref(),
-                )),
-            )
-        } else {
-            (app.clone(), app.clone())
-        };
-        mapped.insert(
-            session.id.clone(),
-            CodexSessionOpenReadiness {
-                session: session_availability,
-                directory: directory_availability,
-            },
-        );
-    }
-    CodexOpenReadiness {
-        app,
-        sessions: mapped,
-    }
-}
-
-/// Read-only preflight used by the Agents page. It runs Codex version detection, reads
-/// stored Codex sessions and stats their explicit directories; it never launches Codex.
-pub async fn codex_open_readiness(database: &Database) -> Result<CodexOpenReadiness, ProjectError> {
-    let adapter = CodexAdapter::for_current_user();
-    let detection = adapter.detect();
-    let sessions = codex_sessions(database).await?;
-    Ok(build_codex_open_readiness(&detection, &sessions))
-}
-
-pub(crate) fn prepare_open_codex_app(installation: &CodexInstallation) -> CodexLaunchPlan {
-    CodexLaunchPlan::app(installation)
-}
-
-pub(crate) async fn prepare_open_codex_session(
-    database: &Database,
-    session_id: &str,
-    installation: &CodexInstallation,
-) -> Result<CodexLaunchPlan, ProjectError> {
-    let session = load_codex_session(database, session_id).await?;
-    validate_codex_session_id(&session.external_session_id)?;
-    Ok(CodexLaunchPlan::session(
-        installation,
-        &session.external_session_id,
-    ))
-}
-
-pub(crate) async fn prepare_open_codex_directory(
-    database: &Database,
-    session_id: &str,
-    installation: &CodexInstallation,
-) -> Result<CodexLaunchPlan, ProjectError> {
-    let session = load_codex_session(database, session_id).await?;
-    let directory = validate_codex_directory(session.working_directory.as_deref())?;
-    Ok(CodexLaunchPlan::directory(installation, &directory))
-}
-
-fn launch_codex(plan: &CodexLaunchPlan) -> Result<(), ProjectError> {
+fn launch_agent(plan: &AgentLaunchPlan) -> Result<(), ProjectError> {
     let mut command = Command::new(&plan.executable);
     command.args(&plan.args);
+    if let Some(directory) = &plan.current_dir {
+        command.current_dir(directory);
+    }
     if plan.new_console {
-        // Interactive `codex resume` needs a user-visible terminal. Never capture output.
+        // Interactive CLI sessions need a user-visible terminal. Never capture output.
         command
             .stdin(Stdio::inherit())
             .stdout(Stdio::inherit())
@@ -358,51 +459,52 @@ fn launch_codex(plan: &CodexLaunchPlan) -> Result<(), ProjectError> {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        // CREATE_NEW_CONSOLE for the interactive resume; CREATE_NO_WINDOW for the desktop
-        // app handoff. Nothing else is forwarded to a shell.
+        // CREATE_NEW_CONSOLE for interactive CLI continuation; CREATE_NO_WINDOW for
+        // desktop handoff. Nothing is forwarded through a shell.
         command.creation_flags(if plan.new_console {
             0x0000_0010
         } else {
             0x0800_0000
         });
     }
-    command.spawn().map(drop).map_err(|_| {
+    command.spawn().map(|_| ()).map_err(|_| {
         ProjectError::new(
-            "codex-open-failed",
-            "无法启动 Codex。请确认安装与权限后重试。",
+            "agent-open-failed",
+            format!("无法启动 {}。请确认安装与权限后重试。", plan.provider_name),
         )
     })
 }
 
-pub async fn open_codex_app() -> Result<(), ProjectError> {
-    let adapter = CodexAdapter::for_current_user();
-    let installation = CodexInstallation::verified(&adapter)?;
-    let plan = prepare_open_codex_app(&installation);
-    launch_codex(&plan)
+/// Explicitly open the installed application for a Provider. No version/metadata
+/// whitelist is consulted and no prompt or extra CLI flags are passed.
+pub async fn open_agent_app(provider_key: &str) -> Result<(), ProjectError> {
+    let launchers = launchers_for_key(provider_key).map_err(availability_error)?;
+    launch_agent(&launchers.app_plan())
 }
 
-pub async fn open_codex_session(database: &Database, session_id: &str) -> Result<(), ProjectError> {
-    let adapter = CodexAdapter::for_current_user();
-    let installation = CodexInstallation::verified(&adapter)?;
-    let plan = prepare_open_codex_session(database, session_id, &installation).await?;
-    launch_codex(&plan)
+/// Explicitly open one stored session in its Provider's app/CLI.
+pub async fn open_agent_session(database: &Database, session_id: &str) -> Result<(), ProjectError> {
+    let (session, provider_key) = load_session_with_provider(database, session_id).await?;
+    let launchers = launchers_for_key(&provider_key).map_err(availability_error)?;
+    let plan = session_plan_for_row(&launchers, &session)?;
+    launch_agent(&plan)
 }
 
-pub async fn open_codex_directory(
+/// Explicitly open the linked session's working directory in its Provider's app/CLI.
+pub async fn open_agent_session_directory(
     database: &Database,
     session_id: &str,
 ) -> Result<(), ProjectError> {
-    let adapter = CodexAdapter::for_current_user();
-    let installation = CodexInstallation::verified(&adapter)?;
-    let plan = prepare_open_codex_directory(database, session_id, &installation).await?;
-    launch_codex(&plan)
+    let (session, provider_key) = load_session_with_provider(database, session_id).await?;
+    let launchers = launchers_for_key(&provider_key).map_err(availability_error)?;
+    let directory = validate_agent_directory(session.working_directory.as_deref())?;
+    launch_agent(&launchers.directory_plan(&directory))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::database::initialize_database;
-    use crate::sources::SourceReason;
     use tempfile::tempdir;
 
     async fn insert_session(
@@ -427,34 +529,57 @@ mod tests {
         .unwrap();
     }
 
-    fn available_detection() -> AgentDetection {
-        AgentDetection {
-            health: SourceHealthStatus::Available,
-            reason: None,
-            version: Some("0.180.0-alpha.5".to_string()),
+    fn codex_launchers() -> ProviderLaunchers {
+        ProviderLaunchers {
+            provider_name: "Codex",
+            kind: ProviderLaunchKind::Codex,
+            app_executable: PathBuf::from(r"C:\Program Files\Codex\codex.exe"),
+            cli_executable: PathBuf::from(r"C:\Program Files\Codex\codex.exe"),
+            app_new_console: false,
+        }
+    }
+
+    fn opencode_launchers() -> ProviderLaunchers {
+        ProviderLaunchers {
+            provider_name: "OpenCode",
+            kind: ProviderLaunchKind::OpenCode,
+            app_executable: PathBuf::from(r"C:\Program Files\OpenCode\OpenCode.exe"),
+            cli_executable: PathBuf::from(r"C:\Program Files\OpenCode\opencode-cli.exe"),
+            app_new_console: false,
+        }
+    }
+
+    fn claude_launchers() -> ProviderLaunchers {
+        ProviderLaunchers {
+            provider_name: "Claude Code",
+            kind: ProviderLaunchKind::ClaudeCode,
+            app_executable: PathBuf::from(r"C:\Program Files\Claude\claude.exe"),
+            cli_executable: PathBuf::from(r"C:\Program Files\Claude\claude.exe"),
+            app_new_console: true,
         }
     }
 
     #[test]
-    fn launch_plans_pass_only_fixed_arguments_without_a_shell() {
-        let installation = CodexInstallation {
-            executable: PathBuf::from(r"C:\Program Files\Codex\codex.exe"),
-        };
+    fn codex_plans_use_app_and_resume_arguments_without_a_version_gate() {
+        let launchers = codex_launchers();
         let directory = PathBuf::from(r"C:\work\alpha");
-        let app = prepare_open_codex_app(&installation);
-        assert_eq!(app.executable, installation.executable);
+
+        let app = launchers.app_plan();
+        assert_eq!(app.executable, launchers.app_executable);
         assert_eq!(app.args, vec![OsString::from("app")]);
         assert!(!app.new_console);
+        assert_eq!(app.current_dir, None);
 
-        let directory_plan = CodexLaunchPlan::directory(&installation, &directory);
+        let directory_plan = launchers.directory_plan(&directory);
         assert_eq!(
             directory_plan.args,
             vec![OsString::from("app"), directory.as_os_str().to_os_string()]
         );
         assert!(!directory_plan.new_console);
+        assert_eq!(directory_plan.current_dir, None);
 
         let session_id = "11111111-1111-4111-8111-111111111111";
-        let session_plan = CodexLaunchPlan::session(&installation, session_id);
+        let session_plan = launchers.session_plan(session_id, Some(directory.clone()));
         assert_eq!(
             session_plan.args,
             vec![
@@ -464,6 +589,7 @@ mod tests {
             ]
         );
         assert!(session_plan.new_console);
+        assert_eq!(session_plan.current_dir, Some(directory));
         for arg in &session_plan.args {
             let arg = arg.to_string_lossy();
             assert_ne!(arg, "--dangerously-bypass-approvals-and-sandbox");
@@ -473,46 +599,97 @@ mod tests {
     }
 
     #[test]
-    fn validation_rejects_unsafe_ids_missing_and_non_directory_paths() {
-        assert!(validate_codex_session_id("11111111-1111-4111-8111-111111111111").is_ok());
+    fn opencode_and_claude_have_explicit_app_session_and_directory_plans() {
+        let directory = PathBuf::from(r"C:\work\beta");
+
+        let opencode = opencode_launchers();
+        let oc_app = opencode.app_plan();
+        assert_eq!(oc_app.executable, opencode.app_executable);
+        assert!(oc_app.args.is_empty());
+        assert!(!oc_app.new_console);
+        let oc_session = opencode.session_plan("ses_dae881e5cffeCj536mIhMXfnlg", None);
+        assert_eq!(oc_session.executable, opencode.cli_executable);
         assert_eq!(
-            validate_codex_session_id("--help").unwrap_err().code,
-            "codex-session-id-invalid"
+            oc_session.args,
+            vec![
+                OsString::from("--session"),
+                OsString::from("ses_dae881e5cffeCj536mIhMXfnlg"),
+            ]
         );
+        assert!(oc_session.new_console);
+        let oc_dir = opencode.directory_plan(&directory);
+        assert!(oc_dir.args.is_empty());
+        assert!(oc_dir.new_console);
+        assert_eq!(oc_dir.current_dir, Some(directory.clone()));
+
+        let claude = claude_launchers();
+        let cl_app = claude.app_plan();
+        assert_eq!(cl_app.executable, claude.app_executable);
+        assert!(cl_app.args.is_empty());
+        assert!(cl_app.new_console);
+        let cl_session = claude.session_plan("4d48d968-0def-4cf6-9dca-debc77ce0467", None);
+        assert_eq!(cl_session.executable, claude.cli_executable);
         assert_eq!(
-            validate_codex_session_id("two words").unwrap_err().code,
-            "codex-session-id-invalid"
+            cl_session.args,
+            vec![
+                OsString::from("--resume"),
+                OsString::from("4d48d968-0def-4cf6-9dca-debc77ce0467"),
+            ]
         );
+        assert!(cl_session.new_console);
+        let cl_dir = claude.directory_plan(&directory);
+        assert!(cl_dir.args.is_empty());
+        assert!(cl_dir.new_console);
+        assert_eq!(cl_dir.current_dir, Some(directory));
+    }
+
+    #[test]
+    fn validation_rejects_unsafe_ids_and_bad_directories() {
+        assert!(validate_external_session_id("11111111-1111-4111-8111-111111111111").is_ok());
+        assert!(validate_external_session_id("ses_dae881e5cffeCj536mIhMXfnlg").is_ok());
+        for bad in ["", "--help", "two words", "x\n", "x;y", &"a".repeat(129)] {
+            assert_eq!(
+                validate_external_session_id(bad).unwrap_err().code,
+                "agent-session-id-invalid",
+                "{bad:?}"
+            );
+        }
         let root = tempdir().unwrap();
         let directory = root.path().join("directory");
         fs::create_dir_all(&directory).unwrap();
         let file = root.path().join("file.txt");
         fs::write(&file, "file").unwrap();
-        assert!(validate_codex_directory(directory.to_str()).is_ok());
+        assert!(validate_agent_directory(directory.to_str()).is_ok());
         assert_eq!(
-            validate_codex_directory(None).unwrap_err().code,
-            "codex-directory-missing"
+            validate_agent_directory(None).unwrap_err().code,
+            "agent-directory-missing"
         );
         assert_eq!(
-            validate_codex_directory(root.path().join("missing").to_str())
+            validate_agent_directory(root.path().join("missing").to_str())
                 .unwrap_err()
                 .code,
-            "codex-directory-unavailable"
+            "agent-directory-unavailable"
         );
         assert_eq!(
-            validate_codex_directory(file.to_str()).unwrap_err().code,
-            "codex-directory-not-a-directory"
+            validate_agent_directory(file.to_str()).unwrap_err().code,
+            "agent-directory-not-a-directory"
         );
         assert_eq!(
-            validate_codex_directory(Some("relative/dir"))
+            validate_agent_directory(Some("relative/dir"))
                 .unwrap_err()
                 .code,
-            "codex-directory-not-absolute"
+            "agent-directory-not-absolute"
         );
     }
 
+    #[test]
+    fn unknown_provider_has_no_launch_route() {
+        let error = launchers_for_key("fourth_provider").unwrap_err();
+        assert_eq!(error.code.as_deref(), Some("provider-open-unsupported"));
+    }
+
     #[tokio::test]
-    async fn readiness_reports_available_and_disabled_targets_without_launching_codex() {
+    async fn readiness_maps_available_and_unavailable_providers_without_launching() {
         let app_data = tempdir().unwrap();
         let database = initialize_database(app_data.path()).await.unwrap();
         let root = tempdir().unwrap();
@@ -520,10 +697,9 @@ mod tests {
         fs::create_dir_all(&valid).unwrap();
         let file = root.path().join("file.txt");
         fs::write(&file, "file").unwrap();
-        let missing = root.path().join("missing");
         let valid = valid.to_string_lossy().into_owned();
         let file = file.to_string_lossy().into_owned();
-        let missing = missing.to_string_lossy().into_owned();
+        let missing = root.path().join("missing").to_string_lossy().into_owned();
         insert_session(
             &database,
             "s-ok",
@@ -559,7 +735,7 @@ mod tests {
         .await;
         let repository = AgentRepository::new(database.pool());
         let rows = repository.list_sessions("codex").await.unwrap();
-        let readiness = build_codex_open_readiness(&available_detection(), &rows);
+        let readiness = build_provider_open_readiness(Ok(&codex_launchers()), &rows);
         assert!(readiness.app.available);
         assert_eq!(readiness.sessions.len(), 5);
         let ok = &readiness.sessions["s-ok"];
@@ -569,7 +745,7 @@ mod tests {
         assert!(!bad_id.session.available);
         assert_eq!(
             bad_id.session.code.as_deref(),
-            Some("codex-session-id-invalid")
+            Some("agent-session-id-invalid")
         );
         assert!(bad_id.directory.available);
         let missing_dir = &readiness.sessions["s-missing-dir"];
@@ -577,50 +753,37 @@ mod tests {
         assert!(!missing_dir.directory.available);
         assert_eq!(
             missing_dir.directory.code.as_deref(),
-            Some("codex-directory-unavailable")
+            Some("agent-directory-unavailable")
         );
         assert_eq!(
             readiness.sessions["s-no-dir"].directory.code.as_deref(),
-            Some("codex-directory-missing")
+            Some("agent-directory-missing")
         );
         assert_eq!(
             readiness.sessions["s-file-dir"].directory.code.as_deref(),
-            Some("codex-directory-not-a-directory")
+            Some("agent-directory-not-a-directory")
         );
 
-        let unsupported = AgentDetection {
-            health: SourceHealthStatus::Unsupported,
-            reason: Some(SourceReason::new(
-                "codex-version-unsupported",
-                "Codex CLI 版本尚未通过验证。",
-            )),
-            version: Some("9.9.9".to_string()),
-        };
-        let blocked = build_codex_open_readiness(&unsupported, &rows);
+        let unavailable =
+            OpenAvailability::unavailable("agent-app-not-found", "未找到已安装的应用，无法打开。");
+        let blocked = build_provider_open_readiness(Err(&unavailable), &rows);
         assert!(!blocked.app.available);
-        assert_eq!(
-            blocked.app.code.as_deref(),
-            Some("codex-version-unsupported")
-        );
+        assert_eq!(blocked.app.code.as_deref(), Some("agent-app-not-found"));
         for session in blocked.sessions.values() {
             assert!(!session.session.available);
             assert!(!session.directory.available);
-            assert_eq!(
-                session.session.code.as_deref(),
-                Some("codex-version-unsupported")
-            );
+            assert_eq!(session.session.code.as_deref(), Some("agent-app-not-found"));
         }
     }
 
     #[tokio::test]
-    async fn prepare_commands_validate_session_identity_provider_and_directory() {
+    async fn session_plans_cover_all_providers_and_keep_internal_id_resolution() {
         let app_data = tempdir().unwrap();
         let database = initialize_database(app_data.path()).await.unwrap();
         let root = tempdir().unwrap();
         let valid = root.path().join("directory");
         fs::create_dir_all(&valid).unwrap();
         let valid_text = valid.to_string_lossy().into_owned();
-        let missing_text = root.path().join("missing").to_string_lossy().into_owned();
         insert_session(
             &database,
             "s-codex",
@@ -631,100 +794,83 @@ mod tests {
         .await;
         insert_session(
             &database,
+            "s-opencode",
+            "opencode",
+            "ses_dae881e5cffeCj536mIhMXfnlg",
+            Some(&valid_text),
+        )
+        .await;
+        insert_session(
+            &database,
+            "s-claude",
+            "claude_code",
+            "4d48d968-0def-4cf6-9dca-debc77ce0467",
+            Some(&valid_text),
+        )
+        .await;
+        insert_session(
+            &database,
             "s-bad-id",
-            "codex",
+            "opencode",
             "--bad-option",
             Some(&valid_text),
         )
         .await;
-        insert_session(
-            &database,
-            "s-missing",
-            "codex",
-            "22222222-2222-4222-8222-222222222222",
-            Some(&missing_text),
-        )
-        .await;
-        insert_session(
-            &database,
-            "s-opencode",
-            "opencode",
-            "33333333-3333-4333-8333-333333333333",
-            Some(&valid_text),
-        )
-        .await;
-        let installation = CodexInstallation {
-            executable: PathBuf::from(r"C:\Program Files\Codex\codex.exe"),
-        };
-        let session_plan = prepare_open_codex_session(&database, "s-codex", &installation)
-            .await
-            .unwrap();
+
+        let repository = AgentRepository::new(database.pool());
+        let codex_row = repository.get_session("s-codex").await.unwrap().unwrap();
+        let codex_plan = session_plan_for_row(&codex_launchers(), &codex_row).unwrap();
         assert_eq!(
-            session_plan.args,
+            codex_plan.args,
             vec![
                 OsString::from("resume"),
                 OsString::from("--all"),
                 OsString::from("11111111-1111-4111-8111-111111111111"),
             ]
         );
-        let directory_plan = prepare_open_codex_directory(&database, "s-codex", &installation)
-            .await
-            .unwrap();
+        let opencode_row = repository.get_session("s-opencode").await.unwrap().unwrap();
+        let opencode_plan = session_plan_for_row(&opencode_launchers(), &opencode_row).unwrap();
         assert_eq!(
-            directory_plan.args,
+            opencode_plan.args,
             vec![
-                OsString::from("app"),
-                PathBuf::from(&valid_text).into_os_string(),
+                OsString::from("--session"),
+                OsString::from("ses_dae881e5cffeCj536mIhMXfnlg"),
             ]
         );
-        let directory_for_bad_session_id =
-            prepare_open_codex_directory(&database, "s-bad-id", &installation)
+        assert_eq!(opencode_plan.current_dir, Some(valid.clone()));
+        let claude_row = repository.get_session("s-claude").await.unwrap().unwrap();
+        let claude_plan = session_plan_for_row(&claude_launchers(), &claude_row).unwrap();
+        assert_eq!(
+            claude_plan.args,
+            vec![
+                OsString::from("--resume"),
+                OsString::from("4d48d968-0def-4cf6-9dca-debc77ce0467"),
+            ]
+        );
+        assert_eq!(claude_plan.current_dir, Some(valid.clone()));
+
+        let invalid_row = repository.get_session("s-bad-id").await.unwrap().unwrap();
+        let invalid = session_plan_for_row(&opencode_launchers(), &invalid_row).unwrap_err();
+        assert_eq!(invalid.code, "agent-session-id-invalid");
+
+        // Each internal session id resolves to its own Provider via the database, and
+        // an unknown internal id is rejected before any plan exists.
+        for (session_id, expected) in [
+            ("s-codex", "codex"),
+            ("s-opencode", "opencode"),
+            ("s-claude", "claude_code"),
+        ] {
+            let (_session, provider_key) = load_session_with_provider(&database, session_id)
                 .await
                 .unwrap();
+            assert_eq!(provider_key, expected);
+        }
         assert_eq!(
-            directory_for_bad_session_id.args,
-            vec![
-                OsString::from("app"),
-                PathBuf::from(&valid_text).into_os_string()
-            ]
-        );
-        assert_eq!(
-            prepare_open_codex_session(&database, "s-bad-id", &installation)
-                .await
-                .unwrap_err()
-                .code,
-            "codex-session-id-invalid"
-        );
-        assert_eq!(
-            prepare_open_codex_session(&database, "missing", &installation)
+            load_session_with_provider(&database, "missing")
                 .await
                 .unwrap_err()
                 .code,
             "agent-session-not-found"
         );
-        assert_eq!(
-            prepare_open_codex_session(&database, "s-opencode", &installation)
-                .await
-                .unwrap_err()
-                .code,
-            "codex-open-not-codex-session"
-        );
-        assert_eq!(
-            prepare_open_codex_directory(&database, "s-missing", &installation)
-                .await
-                .unwrap_err()
-                .code,
-            "codex-directory-unavailable"
-        );
-        let row = AgentRepository::new(database.pool())
-            .get_session("s-missing")
-            .await
-            .unwrap()
-            .unwrap();
-        assert_eq!(
-            row.working_directory.as_deref(),
-            Some(missing_text.as_str())
-        );
-        assert_eq!(row.updated_at, 1000);
     }
 }
