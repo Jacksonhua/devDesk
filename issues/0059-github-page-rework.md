@@ -24,7 +24,7 @@ started_at: 2026-12-24T16:33:55.133Z
 - [x] 仓库列表支持按名称/描述搜索与状态筛选，多仓库场景可浏览。
 - [x] 未连接、已连接未选仓库、已选未同步、加载、读取错误、同步部分成功六类状态均有完整且诚实的展示；未授权访问与同步失败、账号未授权 App 三种情况文案可区分。
 - [x] 点击仓库卡片进入现有 /github/:repositoryId 详情页；详情页只做必要兼容性修改，路由不重复。
-- [ ] Open PR 计数、Open Issue 计数、最近活动来自后端真实查询（聚合已同步 PR/Issue 数据）；无法提供的字段在报告中列出缺口并在 UI 显示未知，不伪造。
+- [x] Open PR 计数、Open Issue 计数、最近活动来自后端真实查询（聚合已同步 PR/Issue 数据）；无法提供的字段在报告中列出缺口并在 UI 显示未知，不伪造。
 - [ ] pnpm --dir apps/desktop build（tsc --noEmit && vite build）通过；GitHubRepos / GitHubRepositorySelection / GitHubPullRequests / GitHubIssues 等受影响旧测试与新增测试通过；改动 Rust 时 cargo fmt --check 与 clippy -D warnings 通过。
 - [ ] 用户进入 GitHub 页面第一眼看到的是自己的仓库与值得关注的信息，而不是 DevDesk 的同步运行状态。
 
