@@ -728,6 +728,36 @@ describe('GitHub repository list and diagnostics', () => {
     // One in the header actions, one as the empty-state CTA: both start the same sync.
     expect(screen.getAllByRole('button', { name: '同步仓库' }).length).toBe(2);
   });
+
+  it('keeps repo-scoped permission denial distinct from account-level authorization loss', async () => {
+    // The account is connected; only this repository is outside the GitHub App
+    // installation scope, so the card shows the repo-scoped reason and the
+    // strip never claims the account needs re-authorization.
+    const api = makeApi({
+      listGithubRepos: vi.fn().mockResolvedValue([
+        makeRepo({
+          freshness: 'UNVERIFIED',
+          lastSyncResult: 'FAILED',
+          lastSyncError: {
+            code: 'github-permission-denied',
+            message: 'GitHub 拒绝访问这个仓库：权限不足，请检查 App 安装与仓库访问权限后重试。',
+          },
+        }),
+      ]),
+      listSources: vi.fn().mockResolvedValue([makeSource()]),
+    });
+    renderAt('/github', api);
+
+    expect(await screen.findByText('已连接')).toBeTruthy();
+    const card = repoCard('42');
+    expect(
+      within(card).getByText(
+        '上次同步失败：GitHub 拒绝访问这个仓库：权限不足，请检查 App 安装与仓库访问权限后重试。',
+      ),
+    ).toBeTruthy();
+    expect(within(card).getByText('尚未同步')).toBeTruthy();
+    expect(screen.queryByText('需要重新授权')).toBeNull();
+  });
 });
 
 describe('GitHub repository state guards', () => {
