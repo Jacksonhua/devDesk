@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { ArrowRight, ChevronDown, TriangleAlert } from 'lucide-react';
 
 import type { SettingsAlertItem, SettingsAlertView } from './settingsModel';
@@ -12,10 +12,6 @@ interface SettingsAlertProps {
 export function SettingsAlert({ view, onLocate }: SettingsAlertProps) {
   const [expanded, setExpanded] = useState(false);
   const hasMultiple = view.total > 1;
-
-  useEffect(() => {
-    setExpanded(false);
-  }, [view.total]);
 
   function handleSummary() {
     if (hasMultiple) {
