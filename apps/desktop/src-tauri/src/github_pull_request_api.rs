@@ -376,7 +376,7 @@ impl RawPullRequest {
 
 #[cfg(test)]
 mod tests {
-    use super::link_has_next;
+    use super::{link_has_next, RawPullRequest};
 
     #[test]
     fn link_header_next_detection_is_case_and_quote_tolerant() {
@@ -388,5 +388,54 @@ mod tests {
             "<https://api.github.com/x?page=1>; rel=\"prev\", <https://api.github.com/x?page=1>; rel=\"first\""
         ));
         assert!(!link_has_next(""));
+    }
+
+    #[test]
+    fn raw_pull_request_parses_branches_body_mergeable_and_comment_count() {
+        let value = serde_json::json!({
+            "id": 21,
+            "number": 7,
+            "title": "Rich PR",
+            "state": "open",
+            "html_url": "https://github.com/acme/alpha/pull/7",
+            "user": { "login": "octocat" },
+            "head": { "ref": " feature/pr-view " },
+            "base": { "ref": "main" },
+            "body": "PR body from GitHub",
+            "mergeable": false,
+            "comments": 2
+        });
+        let snapshot = serde_json::from_value::<RawPullRequest>(value)
+            .unwrap()
+            .into_snapshot()
+            .unwrap();
+        assert_eq!(snapshot.source_branch.as_deref(), Some("feature/pr-view"));
+        assert_eq!(snapshot.target_branch.as_deref(), Some("main"));
+        assert_eq!(snapshot.body.as_deref(), Some("PR body from GitHub"));
+        assert_eq!(snapshot.mergeable, Some(false));
+        assert_eq!(snapshot.comments_count, Some(2));
+    }
+
+    #[test]
+    fn raw_pull_request_keeps_null_mergeable_unknown_not_false() {
+        let value = serde_json::json!({
+            "id": 22,
+            "number": 8,
+            "title": "PR with lazy mergeability",
+            "state": "closed",
+            "html_url": "https://github.com/acme/alpha/pull/8",
+            "head": { "ref": "" },
+            "base": null,
+            "mergeable": null
+        });
+        let snapshot = serde_json::from_value::<RawPullRequest>(value)
+            .unwrap()
+            .into_snapshot()
+            .unwrap();
+        assert_eq!(snapshot.source_branch, None);
+        assert_eq!(snapshot.target_branch, None);
+        assert_eq!(snapshot.mergeable, None);
+        assert_eq!(snapshot.comments_count, None);
+        assert_eq!(snapshot.body, None);
     }
 }

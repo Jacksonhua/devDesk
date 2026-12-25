@@ -1,4 +1,4 @@
-﻿//! 0029 — GitHubIssue read-only sync, stable composite identity, page
+//! 0029 — GitHubIssue read-only sync, stable composite identity, page
 //! cursors/ETag confirmations, coverage/health rules, PR filtering and view
 //! freshness.
 //!
@@ -3863,8 +3863,14 @@ async fn migration_0011_adds_github_issue_tables_and_current_schema_version() {
         "comments_count",
         "details_synced_at",
     ] {
-        let column = pr_columns.iter().find(|column| column.0 == nullable).unwrap();
-        assert_eq!(column.2, 0, "{nullable} must be nullable for honest unknowns");
+        let column = pr_columns
+            .iter()
+            .find(|column| column.0 == nullable)
+            .unwrap();
+        assert_eq!(
+            column.2, 0,
+            "{nullable} must be nullable for honest unknowns"
+        );
     }
 
     let page_columns: Vec<String> =
@@ -4360,4 +4366,48 @@ async fn issue_activity_insert_failure_rolls_back_snapshot_page_state_and_sync_t
     h.sync(now4, &default_policy()).await.unwrap();
     assert_eq!(activities(&h).await.len(), 1);
     assert_eq!(count(&h, "github_pull_request_baselines").await, 0);
+}
+
+#[tokio::test]
+async fn issue_detail_fields_round_trip_from_sync_to_list_and_single_views() {
+    let h = Harness::connected().await;
+    h.add_repo("1001", "acme", "alpha", T0 + 1_000).await;
+    let now = T0 + 10_000;
+    h.api.queue(
+        "acme",
+        "alpha",
+        ok_page(
+            vec![issue("111", 7, "Rich issue", GitHubIssueState::Open)],
+            Some("etag-rich"),
+            false,
+        ),
+    );
+    h.sync(now, &default_policy()).await.unwrap();
+
+    let view = list_github_issues(&h.database, now + 1).await.unwrap();
+    let row = view.issues.first().expect("synced Issue is listed");
+    assert_eq!(
+        row.labels,
+        Some(vec!["bug".to_string(), "auth".to_string()])
+    );
+    assert_eq!(row.assignees, Some(vec!["alice".to_string()]));
+    assert_eq!(row.milestone_title.as_deref(), Some("v1.0"));
+    assert_eq!(row.comments_count, Some(3));
+    assert_eq!(row.body.as_deref(), Some("Issue body from GitHub"));
+    assert_eq!(row.details_synced_at, Some(now));
+
+    let record = h.record("1001", "111").await;
+    assert_eq!(record.labels, row.labels);
+    assert_eq!(record.assignees, row.assignees);
+    assert_eq!(record.milestone_title, row.milestone_title);
+    assert_eq!(record.comments_count, row.comments_count);
+    assert_eq!(record.body, row.body);
+
+    let single = get_github_issue(&h.database, "1001", "111", now + 1)
+        .await
+        .unwrap();
+    assert_eq!(single.labels, row.labels);
+    assert_eq!(single.assignees, row.assignees);
+    assert_eq!(single.comments_count, Some(3));
+    assert_eq!(single.body, row.body);
 }

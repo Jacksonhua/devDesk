@@ -402,7 +402,7 @@ impl RawIssue {
 
 #[cfg(test)]
 mod tests {
-    use super::link_has_next;
+    use super::{link_has_next, RawIssue};
 
     #[test]
     fn link_header_next_detection_is_case_and_quote_tolerant() {
@@ -414,5 +414,51 @@ mod tests {
             "<https://api.github.com/x?page=1>; rel=\"prev\", <https://api.github.com/x?page=1>; rel=\"first\""
         ));
         assert!(!link_has_next(""));
+    }
+
+    #[test]
+    fn raw_issue_parses_detail_fields_and_normalizes_labels_assignees() {
+        let value = serde_json::json!({
+            "id": 11,
+            "number": 7,
+            "title": "Rich issue",
+            "state": "open",
+            "html_url": "https://github.com/acme/alpha/issues/7",
+            "user": { "login": "octocat" },
+            "labels": [{ "name": " bug " }, { "name": "bug" }, { "name": "" }],
+            "assignees": [{ "login": " alice " }, { "login": "alice" }, { "login": null }],
+            "milestone": { "title": " v1.0 " },
+            "comments": 3,
+            "body": "Issue body from GitHub"
+        });
+        let snapshot = serde_json::from_value::<RawIssue>(value)
+            .unwrap()
+            .into_snapshot()
+            .unwrap();
+        assert_eq!(snapshot.labels, Some(vec!["bug".to_string()]));
+        assert_eq!(snapshot.assignees, Some(vec!["alice".to_string()]));
+        assert_eq!(snapshot.milestone_title.as_deref(), Some("v1.0"));
+        assert_eq!(snapshot.comments_count, Some(3));
+        assert_eq!(snapshot.body.as_deref(), Some("Issue body from GitHub"));
+    }
+
+    #[test]
+    fn raw_issue_keeps_absent_detail_fields_unknown_instead_of_zero_or_empty() {
+        let value = serde_json::json!({
+            "id": 12,
+            "number": 8,
+            "title": "Minimal issue",
+            "state": "closed",
+            "html_url": "https://github.com/acme/alpha/issues/8"
+        });
+        let snapshot = serde_json::from_value::<RawIssue>(value)
+            .unwrap()
+            .into_snapshot()
+            .unwrap();
+        assert_eq!(snapshot.labels, None);
+        assert_eq!(snapshot.assignees, None);
+        assert_eq!(snapshot.milestone_title, None);
+        assert_eq!(snapshot.comments_count, None);
+        assert_eq!(snapshot.body, None);
     }
 }

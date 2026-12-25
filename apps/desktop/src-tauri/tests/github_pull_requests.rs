@@ -1,4 +1,4 @@
-﻿//! 0028 — GitHubPullRequest read-only sync, stable composite identity, page
+//! 0028 — GitHubPullRequest read-only sync, stable composite identity, page
 //! cursors/ETag confirmations, coverage/health rules and view freshness.
 //!
 //! Sync tests use an injected clock, a real temporary SQLite database, an
@@ -3599,8 +3599,14 @@ async fn migration_0010_adds_github_pull_request_tables_and_current_schema_versi
         "comments_count",
         "details_synced_at",
     ] {
-        let column = pr_columns.iter().find(|column| column.0 == nullable).unwrap();
-        assert_eq!(column.2, 0, "{nullable} must be nullable for honest unknowns");
+        let column = pr_columns
+            .iter()
+            .find(|column| column.0 == nullable)
+            .unwrap();
+        assert_eq!(
+            column.2, 0,
+            "{nullable} must be nullable for honest unknowns"
+        );
     }
 
     let page_columns: Vec<String> = sqlx::query_scalar(
@@ -4362,4 +4368,47 @@ async fn pr_activity_insert_and_baseline_failures_roll_back_everything_then_retr
         1,
         "retry yields no duplicate event"
     );
+}
+
+#[tokio::test]
+async fn pull_request_detail_fields_round_trip_from_sync_to_list_and_single_views() {
+    let h = Harness::connected().await;
+    h.add_repo("1001", "acme", "alpha", T0 + 1_000).await;
+    let now = T0 + 10_000;
+    h.api.queue(
+        "acme",
+        "alpha",
+        ok_page(
+            vec![pr("111", 7, "Rich PR", GitHubPullRequestState::Open)],
+            Some("etag-rich"),
+            false,
+        ),
+    );
+    h.sync(now, &default_policy()).await.unwrap();
+
+    let view = list_github_pull_requests(&h.database, now + 1)
+        .await
+        .unwrap();
+    let row = view.pull_requests.first().expect("synced PR is listed");
+    assert_eq!(row.source_branch.as_deref(), Some("feature/pr-view"));
+    assert_eq!(row.target_branch.as_deref(), Some("main"));
+    assert_eq!(row.body.as_deref(), Some("PR body from GitHub"));
+    assert_eq!(row.mergeable, Some(true));
+    assert_eq!(row.comments_count, Some(2));
+    assert_eq!(row.details_synced_at, Some(now));
+
+    let record = h.record("1001", "111").await;
+    assert_eq!(record.source_branch, row.source_branch);
+    assert_eq!(record.target_branch, row.target_branch);
+    assert_eq!(record.body, row.body);
+    assert_eq!(record.mergeable, row.mergeable);
+    assert_eq!(record.comments_count, row.comments_count);
+
+    let single = get_github_pull_request(&h.database, "1001", "111", now + 1)
+        .await
+        .unwrap();
+    assert_eq!(single.source_branch, row.source_branch);
+    assert_eq!(single.target_branch, row.target_branch);
+    assert_eq!(single.mergeable, Some(true));
+    assert_eq!(single.comments_count, Some(2));
 }
