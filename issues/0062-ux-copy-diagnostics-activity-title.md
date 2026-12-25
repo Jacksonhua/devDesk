@@ -4,9 +4,10 @@ title: "界面文案与窄列诊断收口、Activity 单日标题去重"
 milestone: M1
 type: AFK
 label: ready-for-agent
-status: in_progress
+status: done
 blocked_by: []
 started_at: 2026-12-25T13:37:05.683Z
+completed_at: 2026-12-25T13:59:47.800Z
 ---
 
 # 0062 — 界面文案与窄列诊断收口、Activity 单日标题去重
