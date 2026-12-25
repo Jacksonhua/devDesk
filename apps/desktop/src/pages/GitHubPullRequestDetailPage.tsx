@@ -9,6 +9,7 @@ import {
   type GitHubPullRequest,
   type Source,
 } from '../api';
+import { ExternalLinkAnchor } from '../ExternalLinkAnchor';
 import { Button, StatePanel, StatusBadge } from '../ui';
 import {
   SOURCE_FRESHNESS_LABEL,
@@ -200,9 +201,9 @@ function IssueStyleComments({
                   </time>
                 )}
                 {comment.htmlUrl !== null && (
-                  <a href={comment.htmlUrl} target="_blank" rel="noreferrer noopener" className="github-discussion-link">
+                  <ExternalLinkAnchor href={comment.htmlUrl} rel="noreferrer noopener" className="github-discussion-link">
                     在 GitHub 查看 ↗
-                  </a>
+                  </ExternalLinkAnchor>
                 )}
               </div>
               <div className="github-discussion-body">{comment.body}</div>
@@ -246,9 +247,9 @@ function ReviewsSection({ pr }: { pr: GitHubPullRequest }) {
                   </time>
                 )}
                 {review.htmlUrl !== null && (
-                  <a href={review.htmlUrl} target="_blank" rel="noreferrer noopener" className="github-discussion-link">
+                  <ExternalLinkAnchor href={review.htmlUrl} rel="noreferrer noopener" className="github-discussion-link">
                     在 GitHub 查看 ↗
-                  </a>
+                  </ExternalLinkAnchor>
                 )}
               </div>
               {review.body !== null && review.body.trim() !== '' && (
@@ -296,9 +297,9 @@ function ReviewCommentsSection({ pr }: { pr: GitHubPullRequest }) {
                   </time>
                 )}
                 {comment.htmlUrl !== null && (
-                  <a href={comment.htmlUrl} target="_blank" rel="noreferrer noopener" className="github-discussion-link">
+                  <ExternalLinkAnchor href={comment.htmlUrl} rel="noreferrer noopener" className="github-discussion-link">
                     在 GitHub 查看 ↗
-                  </a>
+                  </ExternalLinkAnchor>
                 )}
               </div>
               <div className="github-discussion-body">{comment.body}</div>
@@ -335,7 +336,7 @@ function CommitsSection({ pr }: { pr: GitHubPullRequest }) {
               <li className="github-commit-row" key={commit.sha}>
                 <code title={commit.sha}>{commit.sha.slice(0, 7)}</code>
                 {commit.htmlUrl !== null ? (
-                  <a href={commit.htmlUrl} target="_blank" rel="noreferrer noopener">{subject}</a>
+                  <ExternalLinkAnchor href={commit.htmlUrl} rel="noreferrer noopener">{subject}</ExternalLinkAnchor>
                 ) : (
                   <span>{subject}</span>
                 )}
@@ -397,7 +398,7 @@ function ChecksList({ pr }: { pr: GitHubPullRequest }) {
       {pr.checks.map((check) => (
         <li key={check.id}>
           {check.detailsUrl !== null ? (
-            <a href={check.detailsUrl} target="_blank" rel="noreferrer noopener">{check.name}</a>
+            <ExternalLinkAnchor href={check.detailsUrl} rel="noreferrer noopener">{check.name}</ExternalLinkAnchor>
           ) : (
             <span>{check.name}</span>
           )}
@@ -690,15 +691,14 @@ export function GitHubPullRequestDetailPage({ api = tauriApi }: GitHubPullReques
                     </Fact>
                   )}
                 </dl>
-                <a
+                <ExternalLinkAnchor
                   className="github-ext-link-button"
                   data-field="htmlUrl"
                   href={pr.htmlUrl}
-                  target="_blank"
                   rel="noreferrer noopener"
                 >
                   在 GitHub 查看 Pull Request ↗
-                </a>
+                </ExternalLinkAnchor>
                 <p className="github-snapshot-note">
                   数据来源：本地只读快照 · 快照更新于{' '}
                   <span data-field="lastSyncedAt">

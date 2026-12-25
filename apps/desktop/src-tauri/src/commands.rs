@@ -9,6 +9,7 @@ use crate::domain::{
 };
 use crate::explorer;
 use crate::external_open;
+use crate::external_url;
 use crate::github_auth::{
     cancel_device_flow, GitHubAuthService, GitHubConnectionView, GitHubDeviceFlowPoll,
     GitHubDeviceFlowView, HttpGitHubTransport,
@@ -184,6 +185,11 @@ pub async fn open_project_path_in_explorer(
 ) -> Result<(), ProjectError> {
     let database = state.database().map_err(|_| database_unavailable())?;
     explorer::open_project_path_in_explorer(&database, &project_id, &path_id).await
+}
+
+#[tauri::command]
+pub async fn open_external_url(url: String) -> Result<(), ProjectError> {
+    external_url::open_github_url_in_browser(&url)
 }
 
 #[tauri::command]

@@ -439,7 +439,18 @@ export default function ProjectDetailPage({ api = tauriApi }: ProjectDetailPageP
                 <span className="pd-mono-time">{localTimestamp(observation.at)}</span>
               )}
             </span>
-            <a className="pd-meta-item pd-meta-link" href="#project-github-section">
+            <a
+              className="pd-meta-item pd-meta-link"
+              href="#project-github-section"
+              onClick={(event) => {
+                // HashRouter owns the location hash for routes; a bare hash anchor
+                // would replace the current route and hit the catch-all redirect.
+                event.preventDefault();
+                document
+                  .getElementById('project-github-section')
+                  ?.scrollIntoView?.({ block: 'start' });
+              }}
+            >
               <GitPullRequest size={13} strokeWidth={1.75} aria-hidden="true" />
               <span className={`pd-status-line ${githubTone}`}>
                 <i className="pd-status-dot" aria-hidden="true" />
