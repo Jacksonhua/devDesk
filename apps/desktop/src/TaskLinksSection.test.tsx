@@ -199,6 +199,17 @@ describe('TaskLinksSection', () => {
     ).toBeTruthy();
   });
 
+  it('describes linking in user-facing words without internal entity or boundary jargon', async () => {
+    render(<TaskLinksSection api={makeApi()} taskId="task-1" />);
+    await screen.findByText('Explicit session title');
+
+    const note = document.querySelector('.task-links-note') as HTMLElement | null;
+    expect(note).not.toBeNull();
+    expect((note?.textContent ?? '').replace(/\s+/g, ' ').trim()).toBe(
+      '关联只用于在任务中查看相关会话与 GitHub 内容；不会更改任务状态或活动记录，也不会修改项目文件或读取对话内容。',
+    );
+  });
+
   it('creates a link with the internal session id then removes it explicitly', async () => {
     const sessionOne = makeSession();
     const sessionTwo = makeSession({

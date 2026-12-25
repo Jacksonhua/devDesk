@@ -542,7 +542,7 @@ function ProviderCard({
         <dl className="agents-diagnostics-grid">
           <div>
             <dt>来源健康</dt>
-            <dd>
+            <dd className="agents-diagnostics-status">
               <StatusBadge tone={sourceHealthTone(source.health.status)}>
                 {source.health.status}
               </StatusBadge>
@@ -559,7 +559,7 @@ function ProviderCard({
           </div>
           <div>
             <dt>数据鲜度</dt>
-            <dd>
+            <dd className="agents-diagnostics-status">
               <StatusBadge tone={sourceFreshnessTone(source.freshness)}>
                 {source.freshness}
               </StatusBadge>
@@ -569,7 +569,7 @@ function ProviderCard({
           </div>
           <div>
             <dt>最近同步</dt>
-            <dd>
+            <dd className="agents-diagnostics-status">
               {latestSync ? (
                 <>
                   <StatusBadge tone={sourceSyncTone(latestSync.result)}>

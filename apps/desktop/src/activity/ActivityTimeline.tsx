@@ -166,6 +166,7 @@ export function ActivityTimeline({
   filtersActive,
   unknownCount,
   onClearFilters,
+  singleDayRange,
 }: {
   view: ActivityView;
   projects: readonly Project[];
@@ -174,6 +175,7 @@ export function ActivityTimeline({
   filtersActive: boolean;
   unknownCount: number;
   onClearFilters: () => void;
+  singleDayRange: boolean;
 }) {
   const renderList = (events: ActivityEvent[]) => (
     <ol className="activity-event-list">
@@ -197,6 +199,9 @@ export function ActivityTimeline({
         // Keep the same accessible heading wording as the established page formatter while the
         // visual layout separates the short lead ("今天") and localized date into columns.
         const fullHeading = formatActivityDateHeading(bucket.dateKey, nowMs);
+        // A single-day range already states its date and total in the page summary; keep only the
+        // accessible heading so the section stays labelled without repeating the visible title.
+        const hideSoleDayHeader = singleDayRange && view.buckets.length === 1;
         return (
           <section
             key={bucket.dateKey}
@@ -204,13 +209,19 @@ export function ActivityTimeline({
             data-date={bucket.dateKey}
             aria-labelledby={headingId}
           >
-            <header className="activity-day-head">
-              <h2 id={headingId} aria-label={fullHeading}>
+            {hideSoleDayHeader ? (
+              <h2 id={headingId} className="activity-sr-only" aria-label={fullHeading}>
                 <DayHeading dateKey={bucket.dateKey} nowMs={nowMs} />
               </h2>
-              <span className="activity-day-rule" aria-hidden="true" />
-              <span className="activity-day-count">{bucket.events.length} 条</span>
-            </header>
+            ) : (
+              <header className="activity-day-head">
+                <h2 id={headingId} aria-label={fullHeading}>
+                  <DayHeading dateKey={bucket.dateKey} nowMs={nowMs} />
+                </h2>
+                <span className="activity-day-rule" aria-hidden="true" />
+                <span className="activity-day-count">{bucket.events.length} 条</span>
+              </header>
+            )}
             {renderList(bucket.events)}
           </section>
         );

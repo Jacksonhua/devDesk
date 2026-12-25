@@ -563,7 +563,7 @@ export function TaskLinksSection({ api, taskId }: { api: DesktopApi; taskId: str
         </p>
       )}
       <p className="task-links-note">
-        只记录 Task 与 Agent 会话、GitHub PR／Issue 的内部身份关联；不改写 Task 状态或 Activity，也不会启动 Agent、修改项目或读取正文。
+        关联只用于在任务中查看相关会话与 GitHub 内容；不会更改任务状态或活动记录，也不会修改项目文件或读取对话内容。
       </p>
     </section>
   );

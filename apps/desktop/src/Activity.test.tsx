@@ -189,10 +189,14 @@ describe('Activity timeline page — layout, loading, empty and errors', () => {
     expect(flat(document.querySelector('.activity-summary-count') as HTMLElement)).toBe('1 条活动');
 
     expect(idsIn(timeline)).toEqual(['today-early']);
-    expect(
-      within(timeline).getByRole('heading', { level: 2, name: '今天 · 2026-12-16' }),
-    ).toBeTruthy();
-    expect(flat(within(timeline).getByRole('heading', { level: 2 }))).toBe('今天 12月16日 周三');
+    const todayHeading = within(timeline).getByRole('heading', {
+      level: 2,
+      name: '今天 · 2026-12-16',
+    });
+    expect(todayHeading).toBeTruthy();
+    expect(todayHeading.classList.contains('activity-sr-only')).toBe(true);
+    expect(timeline.querySelector('.activity-day-head')).toBeNull();
+    expect(flat(todayHeading)).toBe('今天 12月16日 周三');
 
     const row = rowIn(timeline, 'today-early');
     expect(row.tagName).toBe('BUTTON');
@@ -281,9 +285,13 @@ describe('Activity timeline page — layout, loading, empty and errors', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '昨天' }));
     expect(idsIn(timeline)).toEqual(['yesterday-only']);
-    expect(
-      within(timeline).getByRole('heading', { level: 2, name: '昨天 · 2026-12-15' }),
-    ).toBeTruthy();
+    const yesterdayHeading = within(timeline).getByRole('heading', {
+      level: 2,
+      name: '昨天 · 2026-12-15',
+    });
+    expect(yesterdayHeading).toBeTruthy();
+    expect(yesterdayHeading.classList.contains('activity-sr-only')).toBe(true);
+    expect(timeline.querySelector('.activity-day-head')).toBeNull();
     expect(within(timeline).queryByText('所选范围内没有已确认发生时间的记录')).toBeNull();
     expect(flat(document.querySelector('.activity-summary') as HTMLElement)).toContain('昨天 12月15日');
     expect(flat(document.querySelector('.activity-summary-count') as HTMLElement)).toBe('1 条活动');
@@ -492,6 +500,9 @@ describe('Activity timeline page — local-calendar ranges and ordering', () => 
     expect(
       within(daySections[4]).getByRole('heading', { level: 2, name: '2026-12-14 · 周一' }),
     ).toBeTruthy();
+    expect(timeline.querySelectorAll('.activity-day-head')).toHaveLength(5);
+    expect(daySections[2].querySelector('.activity-day-head')).not.toBeNull();
+    expect(daySections[2].querySelector('h2')?.classList.contains('activity-sr-only')).toBe(false);
     expect(idsIn(timeline)).not.toContain('previous-week-last-ms');
     expect(idsIn(timeline)).not.toContain('next-monday-start');
   });
@@ -531,6 +542,14 @@ describe('Activity timeline page — local-calendar ranges and ordering', () => 
     expect(
       within(timeline).getByRole('heading', { level: 2, name: '2026-12-11 · 周五' }),
     ).toBeTruthy();
+    expect(
+      timeline.querySelectorAll('section.activity-day[data-date] .activity-day-head'),
+    ).toHaveLength(2);
+    expect(
+      within(timeline)
+        .getByRole('heading', { level: 2, name: '2026-12-11 · 周五' })
+        .classList.contains('activity-sr-only'),
+    ).toBe(false);
     expect(idsIn(timeline)).not.toContain('dec9-last-ms');
     expect(idsIn(timeline)).not.toContain('dec12-start');
 
@@ -549,6 +568,41 @@ describe('Activity timeline page — local-calendar ranges and ordering', () => 
     timeline = screen.getByRole('region', { name: 'Activity 时间线' });
     expect(idsIn(timeline)).toEqual(['dec11-last-ms', 'dec10-start', 'unknown-dec10']);
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('collapses the visible sole day header for a single-day custom range while keeping the summary and accessible heading', async () => {
+    const events = [
+      makeEvent({
+        id: 'dec16',
+        title: 'Today event',
+        occurredAt: at(2026, 11, 16, 9, 0),
+        collectedAt: at(2026, 11, 16, 9, 0),
+      }),
+      makeEvent({
+        id: 'dec15',
+        title: 'Yesterday event',
+        occurredAt: at(2026, 11, 15, 9, 0),
+        collectedAt: at(2026, 11, 15, 9, 0),
+      }),
+    ];
+    const api = makeApi({ listActivityEvents: vi.fn().mockResolvedValue(events) });
+    renderPage(api);
+    let timeline = await screen.findByRole('region', { name: 'Activity 时间线' });
+    expect(idsIn(timeline)).toEqual(['dec16']);
+
+    fireEvent.click(screen.getByRole('button', { name: '自定义范围' }));
+    timeline = screen.getByRole('region', { name: 'Activity 时间线' });
+    expect(flat(document.querySelector('.activity-summary') as HTMLElement)).toContain(
+      '自定义范围 12月16日 至 12月16日',
+    );
+    expect(idsIn(timeline)).toEqual(['dec16']);
+    const heading = within(timeline).getByRole('heading', {
+      level: 2,
+      name: '今天 · 2026-12-16',
+    });
+    expect(heading.classList.contains('activity-sr-only')).toBe(true);
+    expect(timeline.querySelector('.activity-day-head')).toBeNull();
+    expect(within(timeline).queryByText('1 条')).toBeNull();
   });
 
   it('orders known events by occurredAt/collectedAt/id, newest date first, and unknown events by collectedAt/id after them', async () => {
