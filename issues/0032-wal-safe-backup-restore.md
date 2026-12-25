@@ -4,9 +4,10 @@ title: WAL 安全的备份、校验与恢复
 milestone: M4
 type: AFK
 label: ready-for-agent
-status: in_progress
+status: done
 blocked_by: [31]
 started_at: 2026-12-25T15:04:12.725Z
+completed_at: 2026-12-25T15:32:49.258Z
 ---
 
 # 0032 — WAL 安全的备份、校验与恢复
