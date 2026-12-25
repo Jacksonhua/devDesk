@@ -6096,7 +6096,7 @@ github 连接与数据：将账号连接、github app 安装、授权状态、�
         </span>
         <span class="type-badge" title="可直接实现与测试">AFK</span>
         <span class="task-milestone">M4</span>
-        <span class="criteria-fraction" title="2 / 6 条验收项已完成">2<span>/6</span></span>
+        <span class="criteria-fraction" title="3 / 6 条验收项已完成">3<span>/6</span></span>
         <span class="status status-in_progress"><i aria-hidden="true"></i>进行中</span>
         <span class="chevron" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
       </summary>
@@ -6104,8 +6104,8 @@ github 连接与数据：将账号连接、github app 安装、授权状态、�
         <div class="task-panel-main">
           <div class="panel-label">What to build</div>
           <div class="summary-copy"><p>用户反馈进入页面时即使数据还新也会重新刷新获取，等待和开销明显。当前 AutoRefreshProvider 在每次实际路由进入（含冷启动第一个可刷新路由）调用 refreshDataForScope，按 Source 的 refreshIntervalMs（Git／四个 Agent 为 5 分钟）判断，所以 5–15 分钟内的数据仍会在进入页面时重新 refreshSource / syncGithubRepos / syncGithubPullRequests / syncGithubIssues；ProjectDetailPage 每次进入也都无条件 refreshProject。</p><p>目标：新增“页面进入复用窗口 = 15 分钟”。进入页面时，只有相关 Source 当前所有 scope 的最早成功确认（lastConfirmedAt；没有 scope 时退回 lastSuccessAt）距今不足 15 分钟、且最近一次同步不是失败／部分完成，才跳过该 Source 的获取与 GitHub 同步；没有任何确认、任一当前 scope 未确认、年龄 ≥15 分钟或最近同步 FAILED/PARTIAL 时仍按现有规则刷新（失败重试不丢）。被跳过时冷启动门控不得等待刷新，只做必要的本地读取后立即放行页面；useAfterAutoRefresh 的既有静默重读不变。Project 详情进入的自动本地观察同理：所有 ProjectPath 的 lastVerifiedAt 均在 15 分钟内时跳过该次 refreshProject，否则照旧一次；手动「刷新观察」永远执行。</p><p>只改前端刷新调度与相关测试、文档：不改 Source 的 refreshIntervalMs／TTL 默认值、不动后端命令／schema／migration、不改变外部只读边界。背景 10 分钟定时刷新、窗口重新可见、手动刷新按钮沿用既有到期规则（按 Source 周期，失败仍重试），不应用 15 分钟页面进入窗口。不新增缓存持久化、来源设置项或页面数据缓存层。</p></div>
-          <div class="criteria-heading"><span class="panel-label">Acceptance criteria</span><span class="criteria-count">2 / 6</span></div>
-          <div class="criteria-progress"><span style="width:33.33333333333333%"></span></div>
+          <div class="criteria-heading"><span class="panel-label">Acceptance criteria</span><span class="criteria-count">3 / 6</span></div>
+          <div class="criteria-progress"><span style="width:50%"></span></div>
           <ol class="criterion-list">
     <li class="criterion">
       <label>
@@ -6124,7 +6124,7 @@ github 连接与数据：将账号连接、github app 安装、授权状态、�
     <li class="criterion">
       <label>
         <input type="checkbox" class="crit-toggle" data-task="0068" data-index="2"
-           disabled />
+          checked disabled />
         <span>15 分钟窗口只用于页面进入：10 分钟定时器、visibilitychange 回到窗口与手动刷新仍按原 Source refreshIntervalMs／无条件规则工作，行为不回退；TTL、refreshIntervalMs、Source 默认值与后端契约不变。</span>
       </label>
     </li>
@@ -6161,7 +6161,7 @@ github 连接与数据：将账号连接、github app 安装、授权状态、�
         <code>F:\AI_space\devdesk\.worktrees\M4\0068-page-entry-refresh-reuse-15-min</code>
         
       </div>
-      <ul class="reasons"><li>还有 4 条验收项未勾选</li></ul>
+      <ul class="reasons"><li>还有 3 条验收项未勾选</li></ul>
       
     </div>
       </div>
@@ -6170,7 +6170,7 @@ github 连接与数据：将账号连接、github app 安装、授权状态、�
     </section>
       <div class="empty-filter" id="empty-filter" hidden>没有符合当前筛选条件的任务。清除搜索或重置筛选再看一次。</div>
     </section>
-    <footer class="footer"><span>Source of truth <code>issues/*.md</code> on main</span><span>Snapshot <time datetime="2026-12-25T15:58:39.504Z">2026-12-25 15:58:39 UTC</time></span></footer>
+    <footer class="footer"><span>Source of truth <code>issues/*.md</code> on main</span><span>Snapshot <time datetime="2026-12-25T15:58:42.033Z">2026-12-25 15:58:42 UTC</time></span></footer>
   </main>
   
   <script>
