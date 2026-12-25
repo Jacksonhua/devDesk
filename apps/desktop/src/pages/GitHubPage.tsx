@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { ExternalLink, Settings2 } from 'lucide-react';
 
 import { tauriApi, type DesktopApi, type GitHubRepo, type Source } from '../api';
+import { ExternalLinkAnchor } from '../ExternalLinkAnchor';
 import { Button, PageHeader, SearchField, SelectField, StatePanel, StatusBadge } from '../ui';
 import {
   SOURCE_FRESHNESS_LABEL,
@@ -307,15 +308,14 @@ function GitHubRepoCard({ repo }: { repo: GitHubRepo }) {
               <span className="github-visibility-tag">
                 {repo.private ? '私有' : '公开'}
               </span>
-              <a
+              <ExternalLinkAnchor
                 className="github-external-link"
                 href={repo.htmlUrl}
-                target="_blank"
                 rel="noreferrer noopener"
                 aria-label={`在 GitHub 打开 ${repo.fullName}`}
               >
                 <ExternalLink size={15} strokeWidth={1.8} aria-hidden="true" />
-              </a>
+              </ExternalLinkAnchor>
             </div>
             <p className="github-repo-description">{repo.description ?? '（无描述）'}</p>
           </div>
@@ -614,15 +614,14 @@ export function GitHubPage({ api = tauriApi }: GitHubPageProps) {
                 不会修改 GitHub 上的安装范围。连接、重新授权与选择仓库都在连接设置中完成。
               </p>
               <p className="github-diagnostics-actions">
-                <a
+                <ExternalLinkAnchor
                   className="github-app-install-link"
                   href={GITHUB_APP_INSTALL_URL}
-                  target="_blank"
                   rel="noreferrer noopener"
                 >
                   {GITHUB_CHOOSE_REPOS_LABEL}
                   <ExternalLink size={13} strokeWidth={1.9} aria-hidden="true" />
-                </a>
+                </ExternalLinkAnchor>
                 <Link className="quiet-link" to="/settings">打开连接设置</Link>
               </p>
             </section>

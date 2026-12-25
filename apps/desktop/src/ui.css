@@ -48,6 +48,16 @@
 .ui-state-error { border-color: var(--ds-red); background: var(--ds-danger-bg); }
 .ui-state-error .ui-state-icon { border-color: var(--ds-red); background: var(--ds-danger-bg-strong); color: var(--ds-red); }
 .ui-state-error h2 { color: var(--ds-red); }
+
+/* ExternalLinkAnchor: shown only when the system-browser handoff fails. */
+.external-link-error {
+  display: block;
+  margin-top: 6px;
+  color: var(--ds-red);
+  font-size: 12px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
 .ui-state-permission-denied { border-color: var(--ds-amber); }
 .ui-state-permission-denied .ui-state-icon { border-color: var(--ds-amber); background: var(--ds-attention-bg); color: var(--ds-amber); }
 .ui-state-empty .ui-state-icon { color: var(--ink-subtle); }

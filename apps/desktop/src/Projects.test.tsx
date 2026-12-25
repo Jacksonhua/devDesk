@@ -3464,3 +3464,29 @@ describe('Projects card GitHub guide', () => {
     expectNoImplementationWords(cardFor());
   });
 });
+
+describe('Project detail GitHub section anchor', () => {
+  it('scrolls to the GitHub section instead of replacing the current route hash', async () => {
+    const project = makeProject('demo');
+    const api = makeApi({ getProject: vi.fn().mockResolvedValue(project) });
+    renderAt('/projects/project-demo', api);
+    expect(await screen.findByRole('heading', { level: 1, name: 'demo' })).toBeTruthy();
+
+    const statusLink = screen.getByRole('link', { name: 'GitHub 尚未关联' });
+    expect(statusLink.getAttribute('href')).toBe('#project-github-section');
+    const section = document.getElementById('project-github-section');
+    expect(section).not.toBeNull();
+    const scrollIntoView = vi.fn();
+    Object.defineProperty(section, 'scrollIntoView', {
+      configurable: true,
+      value: scrollIntoView,
+    });
+
+    // `fireEvent.click` returns false when the anchor's default hash navigation
+    // was prevented; without the handler HashRouter would treat the hash as a
+    // new route and send the page to the catch-all Overview redirect.
+    expect(fireEvent.click(statusLink)).toBe(false);
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'start' });
+    expect(screen.getByRole('heading', { level: 1, name: 'demo' })).toBeTruthy();
+  });
+});

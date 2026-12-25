@@ -8,6 +8,7 @@ import {
   type GitHubIssue,
   type Source,
 } from '../api';
+import { ExternalLinkAnchor } from '../ExternalLinkAnchor';
 import { Button, StatePanel, StatusBadge } from '../ui';
 import {
   SOURCE_FRESHNESS_LABEL,
@@ -99,14 +100,13 @@ function IssueComments({ issue }: { issue: GitHubIssue }) {
                   </time>
                 )}
                 {comment.htmlUrl !== null && (
-                  <a
+                  <ExternalLinkAnchor
                     href={comment.htmlUrl}
-                    target="_blank"
                     rel="noreferrer noopener"
                     className="github-discussion-link"
                   >
                     在 GitHub 查看 ↗
-                  </a>
+                  </ExternalLinkAnchor>
                 )}
               </div>
               <div className="github-discussion-body">{comment.body}</div>
@@ -376,15 +376,14 @@ export function GitHubIssueDetailPage({ api = tauriApi }: GitHubIssueDetailPageP
                     </Fact>
                   )}
                 </dl>
-                <a
+                <ExternalLinkAnchor
                   className="github-ext-link-button"
                   data-field="htmlUrl"
                   href={issue.htmlUrl}
-                  target="_blank"
                   rel="noreferrer noopener"
                 >
                   在 GitHub 查看 Issue ↗
-                </a>
+                </ExternalLinkAnchor>
                 <p className="github-snapshot-note">
                   数据来源：本地只读快照 · 快照更新于{' '}
                   <span data-field="lastSyncedAt">

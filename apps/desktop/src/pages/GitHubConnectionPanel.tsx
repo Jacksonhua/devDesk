@@ -9,6 +9,7 @@ import {
   type GitHubDeviceFlow,
   type GitHubDeviceFlowPoll,
 } from '../api';
+import { ExternalLinkAnchor } from '../ExternalLinkAnchor';
 import { Button, StatePanel, StatusBadge } from '../ui';
 import { GitHubRepositorySelection } from './GitHubRepositorySelection';
 import {
@@ -227,15 +228,14 @@ export function GitHubConnectionPanel({ api = tauriApi }: GitHubConnectionPanelP
       {connection?.state === 'CONNECTED' && (
         <div className="github-app-install-entry">
           <strong>选择 DevDesk 可以读取的仓库</strong>
-          <a
+          <ExternalLinkAnchor
             className="github-app-install-link"
             href={GITHUB_APP_INSTALL_URL}
-            target="_blank"
             rel="noreferrer"
           >
             {GITHUB_CHOOSE_REPOS_LABEL}
             <ExternalLink size={13} strokeWidth={1.9} aria-hidden="true" />
-          </a>
+          </ExternalLinkAnchor>
           <span>
             在 GitHub 上让 GitHub App `DevDesk-Jacksonhua` 只读你选择的仓库。DevDesk
             不会修改 GitHub 上的仓库访问范围。
@@ -420,9 +420,9 @@ export function GitHubConnectionPanel({ api = tauriApi }: GitHubConnectionPanelP
           <h3 id="github-device-flow-title">在 GitHub 输入一次性配对码</h3>
           <p className="github-device-flow-copy">
             打开{' '}
-            <a href={flow.verificationUri} target="_blank" rel="noreferrer">
+            <ExternalLinkAnchor href={flow.verificationUri} rel="noreferrer">
               {flow.verificationUri}
-            </a>{' '}
+            </ExternalLinkAnchor>{' '}
             并输入下面的配对码。配对码只能使用一次，有效期内未批准将会过期。
           </p>
           <p className="github-user-code"><code>{flow.userCode}</code></p>

@@ -9,6 +9,7 @@ import type {
   ProjectRepo,
   ProjectRepoCandidate,
 } from '../api';
+import { ExternalLinkAnchor } from '../ExternalLinkAnchor';
 import { Button, Modal } from '../ui';
 import { ConfirmRepoModal } from './ProjectRepoModals';
 import {
@@ -213,15 +214,14 @@ function ProjectGitHubGuideRow({
       actions = (
         <>
           <span className="project-github-short-state">{GITHUB_REPO_UNREADABLE}</span>
-          <a
+          <ExternalLinkAnchor
             className="ghost-button project-github-next"
             href={GITHUB_APP_INSTALL_URL}
-            target="_blank"
             rel="noreferrer"
           >
             {GITHUB_ALLOW_REPO_LABEL}
             <ExternalLink size={12} strokeWidth={1.9} aria-hidden="true" />
-          </a>
+          </ExternalLinkAnchor>
         </>
       );
       break;

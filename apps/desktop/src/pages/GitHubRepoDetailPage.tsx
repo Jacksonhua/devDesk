@@ -8,6 +8,7 @@ import {
   type GitHubRepo,
   type Source,
 } from '../api';
+import { ExternalLinkAnchor } from '../ExternalLinkAnchor';
 import { Button, PageHeader, StatePanel, StatusBadge } from '../ui';
 import {
   SOURCE_FRESHNESS_LABEL,
@@ -163,14 +164,13 @@ export function GitHubRepoDetailPage({ api = tauriApi }: GitHubRepoDetailPagePro
             title={repo.fullName}
             description="以 GitHub 外部 Repository ID 为稳定身份的本地只读仓库快照；改名或转移不会创建新对象。"
             actions={(
-              <a
+              <ExternalLinkAnchor
                 className="ui-link-button"
                 href={repo.htmlUrl}
-                target="_blank"
                 rel="noreferrer noopener"
               >
                 在 GitHub 查看仓库
-              </a>
+              </ExternalLinkAnchor>
             )}
           />
 
@@ -213,9 +213,9 @@ export function GitHubRepoDetailPage({ api = tauriApi }: GitHubRepoDetailPagePro
                 {repo.name}
               </Fact>
               <Fact name="htmlUrl" label="htmlUrl">
-                <a href={repo.htmlUrl} target="_blank" rel="noreferrer noopener">
+                <ExternalLinkAnchor href={repo.htmlUrl} rel="noreferrer noopener">
                   {repo.htmlUrl}
-                </a>
+                </ExternalLinkAnchor>
               </Fact>
               <Fact name="description" label="description" wide>
                 {repo.description ?? '（无描述）'}

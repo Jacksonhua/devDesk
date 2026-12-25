@@ -12,6 +12,7 @@ pub mod domain;
 pub mod dsh;
 pub mod explorer;
 pub mod external_open;
+pub mod external_url;
 pub mod git;
 pub mod git_change;
 mod git_change_repository;
@@ -183,6 +184,7 @@ pub fn run() {
             commands::share_project_path,
             commands::remove_project_path,
             commands::open_project_path_in_explorer,
+            commands::open_external_url,
             commands::list_sources,
             commands::set_source_enabled,
             commands::refresh_source,
