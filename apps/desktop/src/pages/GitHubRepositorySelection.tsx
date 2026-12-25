@@ -18,6 +18,8 @@ interface GitHubRepositorySelectionProps {
   connection: GitHubConnection;
   /** Reload the parent's connection view when an API call made the auth invalid. */
   onConnectionRefresh?: () => void;
+  /** The parent overview may use the changed sync scope. */
+  onChanged?: () => void;
 }
 
 const AUTH_INVALID_CODES = new Set([
@@ -52,6 +54,7 @@ export function GitHubRepositorySelection({
   api = tauriApi,
   connection,
   onConnectionRefresh,
+  onChanged,
 }: GitHubRepositorySelectionProps) {
   const [selected, setSelected] = useState<GitHubSyncRepository[] | null>(null);
   const [selectedError, setSelectedError] = useState<string | null>(null);
@@ -153,6 +156,7 @@ export function GitHubRepositorySelection({
           ? `已把 ${added} 个仓库加入 DevDesk 的读取列表。`
           : '没有仓库加入 DevDesk 的读取列表。',
       );
+      onChanged?.();
     } catch (error) {
       setActionError(errorMessage(error));
       if (authWasInvalidated(error)) onConnectionRefresh?.();
@@ -171,6 +175,7 @@ export function GitHubRepositorySelection({
       setSelected(next);
       setPickedIds((current) => current.filter((id) => id !== repository.repositoryId));
       setNotice(`已从 DevDesk 的读取列表移除 ${repository.fullName}；历史数据保留。`);
+      onChanged?.();
     } catch (error) {
       setActionError(errorMessage(error));
     } finally {

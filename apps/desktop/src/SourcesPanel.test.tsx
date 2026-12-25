@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -93,39 +94,60 @@ function makeScanner(overrides: Partial<Source> = {}): Source {
   });
 }
 
-function makeApi(overrides: {
-  listSources: ReturnType<typeof vi.fn>;
-  setSourceEnabled?: ReturnType<typeof vi.fn>;
-  refreshSource?: ReturnType<typeof vi.fn>;
-}): DesktopApi {
+function makeApi(overrides: Partial<DesktopApi> = {}): DesktopApi {
   return {
-    listSources: overrides.listSources,
-    setSourceEnabled: overrides.setSourceEnabled ?? vi.fn(),
-    refreshSource: overrides.refreshSource ?? vi.fn(),
+    setSourceEnabled: vi.fn(),
+    refreshSource: vi.fn(),
+    ...overrides,
   } as unknown as DesktopApi;
 }
 
-function card(sourceId: string): HTMLElement {
+function SourcesHarness({
+  api,
+  initialSources,
+}: {
+  api: DesktopApi;
+  initialSources: Source[];
+}): React.ReactElement {
+  const [sources, setSources] = useState<Source[]>(initialSources);
+  return (
+    <SourcesPanel
+      api={api}
+      sources={sources}
+      onSourceUpdated={(updated) => {
+        setSources((current) => current.map((source) => (
+          source.id === updated.id ? updated : source
+        )));
+      }}
+    />
+  );
+}
+
+function row(sourceId: string): HTMLElement {
   const element = document.querySelector<HTMLElement>(`[data-source-id="${sourceId}"]`);
-  if (!element) throw new Error(`source card ${sourceId} is not rendered`);
+  if (!element) throw new Error(`source row ${sourceId} is not rendered`);
   return element;
 }
 
-describe('SourcesPanel', () => {
-  it('shows health, sync result, coverage gaps and freshness as separate facts', async () => {
-    const api = makeApi({
-      listSources: vi.fn().mockResolvedValue([makeScanner(), makeSource()]),
-    });
-    render(<SourcesPanel api={api} />);
+describe('Settings source rows', () => {
+  it('shows concise state by default and expands separate health, sync and freshness facts', async () => {
+    const api = makeApi();
+    render(<SourcesHarness api={api} initialSources={[makeScanner(), makeSource()]} />);
 
-    await screen.findByRole('heading', { name: 'Git' });
-    const git = within(card('git'));
-    expect(card('git').getAttribute('data-health')).toBe('AVAILABLE');
-    expect(card('git').getAttribute('data-freshness')).toBe('STALE');
+    const git = within(row('git'));
+    expect(git.getByRole('heading', { name: 'Git' })).toBeTruthy();
+    expect(git.getByText('可用')).toBeTruthy();
+    expect(git.getByText('已过期')).toBeTruthy();
+    expect(git.getByText('部分完成')).toBeTruthy();
+    expect(git.queryByText('AVAILABLE')).toBeNull();
+    expect(git.queryByText('同步历史（1）')).toBeNull();
+
+    fireEvent.click(git.getByRole('button', { name: '查看 Git 的详情' }));
+    expect(row('git').getAttribute('data-health')).toBe('AVAILABLE');
+    expect(row('git').getAttribute('data-freshness')).toBe('STALE');
     expect(git.getByText('AVAILABLE')).toBeTruthy();
     expect(git.getAllByText('STALE').length).toBeGreaterThanOrEqual(2);
     expect(git.getByText('PARTIAL')).toBeTruthy();
-    expect(git.getByText('部分完成')).toBeTruthy();
     expect(git.getAllByText('Alpha · F:\\work\\alpha').length).toBeGreaterThan(0);
     expect(git.getAllByText('Beta · F:\\work\\beta').length).toBeGreaterThan(0);
     expect(git.getAllByText(GAP_MESSAGE).length).toBeGreaterThan(0);
@@ -137,9 +159,8 @@ describe('SourcesPanel', () => {
     expect(git.queryByRole('spinbutton')).toBeNull();
     expect(git.queryByRole('textbox')).toBeNull();
 
-    const scanner = within(card('project_scanner'));
-    expect(card('project_scanner').getAttribute('data-health')).toBe('UNKNOWN');
-    expect(card('project_scanner').getAttribute('data-freshness')).toBe('UNVERIFIED');
+    fireEvent.click(screen.getByRole('button', { name: '查看 Project Scanner 的详情' }));
+    const scanner = within(row('project_scanner'));
     expect(scanner.getByText('UNKNOWN')).toBeTruthy();
     expect(scanner.getByText('UNVERIFIED')).toBeTruthy();
     expect(scanner.getByText('尚无同步记录。')).toBeTruthy();
@@ -177,15 +198,11 @@ describe('SourcesPanel', () => {
     const disabled = { ...refreshed, enabled: false };
     const refreshSource = vi.fn().mockResolvedValue(refreshed);
     const setSourceEnabled = vi.fn().mockResolvedValue(disabled);
-    const api = makeApi({
-      listSources: vi.fn().mockResolvedValue([initial]),
-      refreshSource,
-      setSourceEnabled,
-    });
-    render(<SourcesPanel api={api} />);
+    const api = makeApi({ refreshSource, setSourceEnabled });
+    render(<SourcesHarness api={api} initialSources={[initial]} />);
 
-    const refreshButton = await screen.findByRole('button', { name: '手动刷新 Git' });
-    fireEvent.click(refreshButton);
+    fireEvent.click(screen.getByRole('button', { name: '查看 Git 的详情' }));
+    fireEvent.click(screen.getByRole('button', { name: '手动刷新 Git' }));
     await waitFor(() => expect(refreshSource).toHaveBeenCalledWith('git'));
     await waitFor(() => expect(screen.getAllByText('完整成功').length).toBeGreaterThan(0));
     expect(screen.getAllByText('SUCCEEDED').length).toBeGreaterThan(0);
@@ -202,15 +219,13 @@ describe('SourcesPanel', () => {
     expect(screen.getByText('来源已停用；启用后才能刷新。')).toBeTruthy();
   });
 
-  it('keeps the existing diagnostics and shows an inline error when refresh fails', async () => {
+  it('keeps the open detail visible and shows an inline error when refresh fails', async () => {
     const refreshSource = vi.fn().mockRejectedValue(new Error('Git 健康检查失败'));
-    const api = makeApi({
-      listSources: vi.fn().mockResolvedValue([makeSource()]),
-      refreshSource,
-    });
-    render(<SourcesPanel api={api} />);
+    const api = makeApi({ refreshSource });
+    render(<SourcesHarness api={api} initialSources={[makeSource()]} />);
 
-    const refreshButton = await screen.findByRole('button', { name: '手动刷新 Git' });
+    fireEvent.click(screen.getByRole('button', { name: '查看 Git 的详情' }));
+    const refreshButton = screen.getByRole('button', { name: '手动刷新 Git' });
     fireEvent.click(refreshButton);
     expect(await screen.findByRole('alert')).toBeTruthy();
     expect(screen.getByText('Git 健康检查失败')).toBeTruthy();
@@ -219,34 +234,35 @@ describe('SourcesPanel', () => {
     expect((screen.getByRole('button', { name: '手动刷新 Git' }) as HTMLButtonElement).disabled).toBe(false);
   });
 
-  it('shows an independent load error and recovers on retry', async () => {
-    const listSources = vi
-      .fn()
-      .mockRejectedValueOnce(new Error('database locked'))
-      .mockResolvedValueOnce([makeSource()]);
-    const api = makeApi({ listSources });
-    render(<SourcesPanel api={api} />);
+  it('shows a load error and exposes retry without inventing source rows', () => {
+    const onRetry = vi.fn();
+    const api = makeApi();
+    const { rerender } = render(
+      <SourcesPanel api={api} sources={null} error="database locked" onSourceUpdated={vi.fn()} onRetry={onRetry} />,
+    );
 
-    expect(await screen.findByText('无法读取来源状态')).toBeTruthy();
+    expect(screen.getByText('无法读取来源状态')).toBeTruthy();
     expect(screen.getByText('database locked')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '重试' }));
-    expect(await screen.findByRole('heading', { name: 'Git' })).toBeTruthy();
-    expect(listSources).toHaveBeenCalledTimes(2);
+    expect(onRetry).toHaveBeenCalledOnce();
+
+    rerender(
+      <SourcesPanel api={api} sources={[makeSource()]} onSourceUpdated={vi.fn()} />,
+    );
+    expect(screen.getByRole('heading', { name: 'Git' })).toBeTruthy();
   });
 
-  it('delegates GitHub source authorization and refresh to the connection panel', async () => {
+  it('does not repeat GitHub as a source card in the data-source section', () => {
     const github = makeSource({
       id: 'github',
       sourceType: 'GITHUB',
       displayName: 'GitHub',
     });
-    const api = makeApi({
-      listSources: vi.fn().mockResolvedValue([github]),
-    });
-    render(<SourcesPanel api={api} />);
+    render(<SourcesHarness api={makeApi()} initialSources={[github]} />);
 
-    expect(await screen.findByRole('heading', { name: 'GitHub' })).toBeTruthy();
-    expect(screen.getByText('GitHub 的授权与刷新由“GitHub 连接”管理。')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: '手动刷新 GitHub' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'GitHub' })).toBeNull();
+    expect(screen.queryByRole('checkbox', { name: '启用 GitHub' })).toBeNull();
+    expect(screen.getByText('还没有其他可管理的本地数据源。')).toBeTruthy();
+    expect(screen.getByText('GitHub 数据源的状态与启停由上方 GitHub 模块统一管理。')).toBeTruthy();
   });
 });

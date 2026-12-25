@@ -1,0 +1,175 @@
+/* Settings overview: one calm vertical page, with technical detail on demand. */
+.settings-page { max-width: 1100px; }
+.settings-page-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 26px; margin-bottom: 28px; }
+.settings-page-header h1 { margin: 0; max-width: 720px; font-size: clamp(38px, 4.4vw, 54px); font-weight: 600; line-height: 1.06; letter-spacing: -.052em; }
+.settings-page-header p { margin: 11px 0 0; color: var(--ink-subtle); font-size: 15px; line-height: 1.65; }
+.settings-header-actions { display: flex; flex: none; align-items: center; gap: 14px; padding-top: 8px; }
+.settings-local-state { display: inline-flex; align-items: center; gap: 7px; color: var(--ink-subtle); font-size: 12px; line-height: 1.4; white-space: nowrap; }
+.settings-local-state::before { content: ''; display: block; width: 6px; height: 6px; border-radius: 50%; background: var(--ink-tertiary); }
+.settings-local-state.is-ready { color: var(--ds-sage); }
+.settings-local-state.is-ready::before { background: var(--ds-sage); }
+.settings-local-state.is-attention { color: var(--ds-amber); }
+.settings-local-state.is-attention::before { background: var(--ds-amber); }
+.settings-page > .ui-state-panel { max-width: none; margin-top: 24px; }
+
+/* Lightweight actionable warning summary; no empty wrapper is rendered when healthy. */
+.settings-alert { margin-bottom: 18px; overflow: hidden; border: 1px solid var(--ds-amber-border); border-radius: 12px; background: var(--ds-amber-bg-subtle); }
+.settings-alert-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; width: 100%; min-height: 42px; padding: 10px 14px; border: 0; background: transparent; color: var(--ink-subtle); font-size: 12px; line-height: 1.55; text-align: left; }
+.settings-alert-summary:hover { background: var(--ds-attention-bg); }
+.settings-alert-summary:focus-visible { outline-offset: -4px; }
+.settings-alert-summary > svg { flex: none; color: var(--ds-amber); }
+.settings-alert-count { flex: none; color: var(--ds-amber); font-weight: 600; }
+.settings-alert-title { min-width: 0; flex: 1 1 180px; color: var(--ink-muted); overflow-wrap: anywhere; }
+.settings-alert-action { display: inline-flex; flex: none; align-items: center; gap: 5px; margin-left: auto; color: var(--ds-amber); white-space: nowrap; }
+.settings-alert-action svg, .settings-row-disclosure svg, .settings-disclosure-button svg, .settings-diagnostics-toggle svg { transition: transform var(--ds-motion-fast) ease; }
+.settings-alert-action svg.is-open, .settings-row-disclosure svg.is-open, .settings-disclosure-button svg.is-open, .settings-diagnostics-toggle svg.is-open { transform: rotate(180deg); }
+.settings-alert-locators { margin: 0; padding: 0 14px 7px 40px; list-style: none; }
+.settings-alert-locators li { border-top: 1px solid var(--ds-amber-border); }
+.settings-alert-locators button { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; padding: 9px 0; border: 0; background: transparent; color: var(--ink-muted); font-size: 12px; line-height: 1.5; text-align: left; }
+.settings-alert-locators button:hover { color: var(--ink); }
+.settings-alert-locators button:focus-visible { outline-offset: -3px; border-radius: 4px; }
+.settings-alert-locator-action { display: inline-flex; flex: none; align-items: center; gap: 4px; color: var(--ds-amber); font-size: 11px; white-space: nowrap; }
+
+/* Shared module surface. */
+.settings-card { margin-top: 16px; min-width: 0; padding: 22px 24px; border: 1px solid var(--hairline); border-radius: 14px; background: var(--surface-1); }
+.settings-card.is-target, .settings-source-row.is-target { outline: 2px solid var(--primary-hover); outline-offset: 3px; background: var(--ds-accent-soft); }
+.settings-section-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; margin-bottom: 19px; }
+.settings-section-kicker { margin: 0 0 6px; color: var(--ink-tertiary); font-size: 11px; font-weight: 500; line-height: 1.4; letter-spacing: .03em; }
+.settings-section-head h2 { margin: 0; color: var(--ink); font-size: 22px; font-weight: 500; line-height: 1.25; letter-spacing: -.035em; }
+.settings-section-link { display: inline-flex; flex: none; align-items: center; gap: 5px; margin-top: 21px; white-space: nowrap; }
+.settings-section-note { margin: 21px 0 0; max-width: 410px; color: var(--ink-subtle); font-size: 12px; line-height: 1.65; text-align: right; }
+.settings-loading-line, .settings-empty-line { margin: 0; color: var(--ink-subtle); font-size: 12px; line-height: 1.65; }
+
+/* GitHub account / sync / repository overview. */
+.settings-github-status-columns { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, .95fr); border: 1px solid var(--hairline); border-radius: 10px; background: var(--ds-surface-inset); }
+.settings-github-status-block { min-width: 0; padding: 15px 16px 16px; }
+.settings-github-status-block + .settings-github-status-block { border-left: 1px solid var(--hairline); }
+.settings-github-status-block h3 { margin: 0 0 8px; color: var(--ink-subtle); font-size: 11px; font-weight: 500; letter-spacing: .01em; }
+.settings-github-status-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-height: 24px; margin: 0 0 12px; }
+.settings-freshness-text { color: var(--ink-tertiary); font-size: 11px; line-height: 1.5; }
+.settings-facts { display: grid; gap: 7px; margin: 0; }
+.settings-facts > div { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
+.settings-facts dt { flex: none; color: var(--ink-tertiary); font-size: 11px; line-height: 1.5; }
+.settings-facts dd { min-width: 0; margin: 0; color: var(--ink-muted); font-size: 12px; line-height: 1.5; text-align: right; overflow-wrap: anywhere; }
+.settings-facts dd.is-muted { color: var(--ink-tertiary); }
+.settings-facts time { color: var(--ink-subtle); font-family: var(--ds-font-mono); font-size: 10.5px; }
+.settings-github-status-block .quiet-button { margin-top: 10px; padding: 0; }
+.settings-github-source-toggle { margin-top: 12px; }
+.settings-github-status-block .form-message { margin-top: 10px; }
+
+.settings-github-counts { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1fr) minmax(0, 1.2fr); padding: 16px 0 15px; border-bottom: 1px solid var(--hairline); }
+.settings-github-count { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 0 18px 0 0; }
+.settings-github-count + .settings-github-count { padding-left: 18px; border-left: 1px solid var(--hairline); }
+.settings-github-count:last-child { padding-right: 0; }
+.settings-count-label { color: var(--ink-tertiary); font-size: 11px; line-height: 1.5; }
+.settings-github-count strong { color: var(--ink); font-size: 20px; font-weight: 500; line-height: 1.35; letter-spacing: -.025em; overflow-wrap: anywhere; }
+.settings-github-count-status strong { font-size: 15px; line-height: 1.55; letter-spacing: -.015em; }
+.settings-count-note { color: var(--ink-tertiary); font-size: 11px; line-height: 1.55; }
+
+.settings-inline-errors { display: flex; flex-direction: column; align-items: flex-start; gap: 7px; margin-top: 13px; }
+.settings-inline-errors .form-message { width: 100%; margin-top: 0; }
+.settings-inline-errors .quiet-button { margin-top: 0; padding: 0; }
+.settings-source-paused { margin: 14px 0 0; padding: 10px 12px; border: 1px solid var(--hairline); border-radius: 8px; background: var(--ds-surface-inset); color: var(--ink-subtle); font-size: 12px; line-height: 1.65; }
+
+.settings-repo-attention { margin-top: 17px; }
+.settings-attention-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
+.settings-attention-head h3 { margin: 0; color: var(--ink-muted); font-size: 13px; font-weight: 500; }
+.settings-attention-head > span { color: var(--ds-amber); font-size: 11px; }
+.settings-repo-list { margin: 0; padding: 0; border-top: 1px solid var(--hairline); list-style: none; }
+.settings-repo-list li { display: grid; grid-template-columns: minmax(135px, 1fr) auto minmax(155px, .9fr) auto; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--hairline); }
+.settings-repo-name { min-width: 0; color: var(--ink-muted); font-family: var(--ds-font-mono); font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
+.settings-repo-detail { min-width: 0; color: var(--ink-tertiary); font-size: 11px; line-height: 1.5; }
+.settings-repo-link { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.settings-repo-overflow { display: inline-flex; align-items: center; gap: 4px; margin-top: 10px; font-size: 11px; }
+
+.settings-github-management { margin-top: 17px; padding-top: 9px; border-top: 1px solid var(--hairline); }
+.settings-disclosure-button { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 0; border: 0; background: transparent; color: var(--ink-subtle); font-size: 12px; line-height: 1.5; text-align: left; }
+.settings-disclosure-button > span { flex: 1; min-width: 0; }
+.settings-disclosure-button:hover { color: var(--ink); }
+.settings-disclosure-button:focus-visible { outline-offset: 2px; border-radius: 4px; }
+.settings-github-management-body { margin-top: 8px; }
+.settings-github-management-body .github-connection-section { margin-top: 0; padding-top: 0; border-top: 0; }
+.settings-github-management-body .sources-heading h2 { font-size: 20px; }
+.settings-github-management-body .github-connection-card { background: var(--ds-surface-inset); }
+.settings-github-management-body .github-repository-section { margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--hairline); }
+
+/* Data-source rows: switch + concise state always, detail on demand. */
+.settings-sources-section .ui-state-panel { max-width: none; margin-bottom: 12px; }
+.settings-source-list { margin: 0 -10px; }
+.settings-source-row { padding: 12px 10px 12px; border-top: 1px solid var(--hairline); border-radius: 6px; }
+.settings-source-row:last-child { border-bottom: 1px solid var(--hairline); }
+.settings-source-row.is-target { outline-offset: -2px; }
+.settings-source-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.settings-source-title { display: flex; flex: 1 1 170px; flex-wrap: wrap; align-items: baseline; gap: 4px 9px; min-width: 0; }
+.settings-source-title h3 { margin: 0; color: var(--ink); font-size: 15px; font-weight: 500; letter-spacing: -.02em; line-height: 1.4; }
+.settings-source-title > span { color: var(--ink-tertiary); font-size: 10px; line-height: 1.4; }
+.settings-source-toggle { flex: none; padding: 4px 7px; font-size: 11px; }
+.settings-source-state { display: flex; flex: 1 1 230px; flex-wrap: wrap; align-items: center; gap: 5px 6px; min-width: 0; }
+.settings-source-state .ui-badge { font-family: var(--ds-font-sans); font-size: 11px; letter-spacing: 0; }
+.settings-source-disabled { color: var(--ink-tertiary); font-size: 11px; }
+.settings-row-disclosure { display: inline-flex; flex: none; align-items: center; gap: 4px; padding: 5px 6px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--ink-subtle); font-size: 11px; line-height: 1.4; white-space: nowrap; }
+.settings-row-disclosure:hover { border-color: var(--hairline); background: var(--surface-2); color: var(--ink); }
+.settings-row-disclosure:focus-visible { outline-offset: 2px; }
+.settings-source-details { margin-top: 12px; padding-top: 3px; border-top: 1px solid var(--hairline); }
+.settings-source-details .source-facts { margin-top: 13px; }
+.settings-source-details .source-actions { margin-top: 13px; }
+.settings-source-action-error { margin: 10px 0 0; }
+.settings-github-note { margin: 15px 0 0; padding-top: 13px; border-top: 1px solid var(--hairline); color: var(--ink-tertiary); font-size: 11px; line-height: 1.6; }
+
+/* Local diagnostics: the header stays visible, technical depth is opt-in. */
+.settings-diagnostics { padding-bottom: 20px; }
+.settings-diagnostics-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; }
+.settings-diagnostics-head .settings-section-note { margin: 8px 0 0; max-width: 600px; text-align: left; }
+.settings-diagnostics-toggle { margin-top: 16px; }
+.settings-diagnostics-body { margin-top: 17px; padding-top: 17px; border-top: 1px solid var(--hairline); }
+.settings-diagnostics-body > .ui-state-panel { margin-top: 0; max-width: none; }
+.settings-diagnostics-summary { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; margin-bottom: 15px; }
+.settings-diagnostics-summary > div { display: flex; flex-wrap: wrap; align-items: center; gap: 7px 10px; min-width: 0; }
+.settings-diagnostics-summary > div > span:last-child { color: var(--ink-subtle); font-size: 12px; line-height: 1.6; }
+.settings-diagnostics-summary .quiet-button { margin-top: 0; padding: 0; }
+.settings-diagnostics .metrics { margin-bottom: 11px; }
+.settings-diagnostics .lower-grid { margin-bottom: 11px; }
+.settings-diagnostics .panel { background: var(--ds-surface-inset); }
+.settings-diagnostics .lower-grid + .lower-grid { margin-top: 11px; }
+
+@media (max-width: 900px) {
+  .settings-github-status-columns { grid-template-columns: 1fr; }
+  .settings-github-status-block + .settings-github-status-block { border-top: 1px solid var(--hairline); border-left: 0; }
+  .settings-github-counts { grid-template-columns: 1fr 1fr; }
+  .settings-github-count:nth-child(3) { grid-column: 1 / -1; margin-top: 13px; padding-top: 13px; padding-left: 0; border-top: 1px solid var(--hairline); border-left: 0; }
+  .settings-section-note { max-width: 330px; }
+}
+
+@media (max-width: 760px) {
+  .settings-page-header { flex-direction: column; gap: 15px; margin-bottom: 23px; }
+  .settings-header-actions { gap: 13px; padding-top: 0; }
+  .settings-page-header p { margin-top: 9px; font-size: 14px; }
+  .settings-card { padding: 18px 16px; border-radius: 12px; }
+  .settings-section-head { flex-wrap: wrap; gap: 8px 14px; margin-bottom: 15px; }
+  .settings-section-head h2 { font-size: 20px; }
+  .settings-section-note { flex-basis: 100%; max-width: none; margin-top: 0; text-align: left; }
+  .settings-section-link { margin-top: 3px; }
+  .settings-alert-summary { gap: 5px 8px; padding: 10px 12px; }
+  .settings-alert-locators { padding-left: 34px; padding-right: 12px; }
+  .settings-github-status-block { padding: 14px 14px 15px; }
+  .settings-github-counts { grid-template-columns: 1fr; }
+  .settings-github-count { padding: 0; }
+  .settings-github-count + .settings-github-count { margin-top: 12px; padding-top: 12px; padding-left: 0; border-top: 1px solid var(--hairline); border-left: 0; }
+  .settings-github-count:nth-child(3) { margin-top: 12px; }
+  .settings-repo-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 8px; }
+  .settings-repo-name { flex: 1 1 100%; }
+  .settings-repo-detail { flex: 1 1 auto; }
+  .settings-repo-link { margin-left: auto; }
+  .settings-source-list { margin: 0 -7px; }
+  .settings-source-row { padding: 12px 7px; }
+  .settings-source-title { flex-basis: 100%; }
+  .settings-source-state { flex-basis: 100%; order: 3; }
+  .settings-row-disclosure { margin-left: auto; }
+  .settings-diagnostics-head { flex-wrap: wrap; }
+  .settings-diagnostics-toggle { margin-top: 0; }
+  .settings-source-details .source-facts { grid-template-columns: 1fr; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .settings-alert-action svg, .settings-row-disclosure svg, .settings-disclosure-button svg, .settings-diagnostics-toggle svg { transition: none; }
+}

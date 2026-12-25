@@ -690,6 +690,8 @@ export interface GitHubRepositoryCatalog {
   available: GitHubAvailableRepository[];
   problems: GitHubRepositoryProblem[];
   fetchedAt: number;
+  /** Authenticated GitHub user's login; read-only GET /user when available. */
+  viewerLogin?: string | null;
 }
 
 /** An explicit, persistent sync-scope selection. Soft removal keeps the row. */
