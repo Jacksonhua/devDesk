@@ -37,14 +37,67 @@ pub const PROJECT_SCANNER_SOURCE_ID: &str = "project_scanner";
 pub const GIT_SOURCE_ID: &str = "git";
 pub const GITHUB_SOURCE_ID: &str = "github";
 
-/// Internal freshness thresholds. These are deliberately not polling intervals
-/// or SLAs, and 0034 calibrates them against measured load.
-pub const PROJECT_SCANNER_TTL_MS: i64 = 15 * 60 * 1000;
-pub const GIT_TTL_MS: i64 = 5 * 60 * 1000;
-/// Placeholder freshness threshold for the GitHub Source. 0024 only manages
-/// authorization; repository coverage is added by 0025/0026 and 0034 calibrates
-/// the final value. It is internal and not editable in Settings.
-pub const GITHUB_TTL_MS: i64 = 15 * 60 * 1000;
+const MINUTE_MS: i64 = 60 * 1000;
+
+/// Internal policy declared for one Source identity.
+///
+/// `refresh_interval_ms` is the minimum elapsed time since the previous
+/// confirmation before an automatic refresh is due. `ttl_ms` is a separate
+/// freshness threshold used to explain how long the last successful data remains
+/// fresh. Neither value is a polling SLA, and the TTL is not derived from the
+/// refresh interval. Both are fixed internal defaults in V1; Settings only shows
+/// them as read-only facts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SourcePolicy {
+    pub refresh_interval_ms: i64,
+    pub ttl_ms: i64,
+}
+
+/// 0034 calibration result. The rationale and measured workload live in
+/// `docs/design/performance-ttl-calibration-0034.md` and COLLECTOR_SPEC §5.
+pub const PROJECT_SCANNER_POLICY: SourcePolicy = SourcePolicy {
+    refresh_interval_ms: 15 * MINUTE_MS,
+    ttl_ms: 30 * MINUTE_MS,
+};
+pub const GIT_POLICY: SourcePolicy = SourcePolicy {
+    refresh_interval_ms: 5 * MINUTE_MS,
+    ttl_ms: 15 * MINUTE_MS,
+};
+pub const GITHUB_POLICY: SourcePolicy = SourcePolicy {
+    refresh_interval_ms: 15 * MINUTE_MS,
+    ttl_ms: 30 * MINUTE_MS,
+};
+pub const CODEX_POLICY: SourcePolicy = SourcePolicy {
+    refresh_interval_ms: 5 * MINUTE_MS,
+    ttl_ms: 15 * MINUTE_MS,
+};
+pub const OPENCODE_POLICY: SourcePolicy = SourcePolicy {
+    refresh_interval_ms: 5 * MINUTE_MS,
+    ttl_ms: 15 * MINUTE_MS,
+};
+pub const CLAUDE_CODE_POLICY: SourcePolicy = SourcePolicy {
+    refresh_interval_ms: 5 * MINUTE_MS,
+    ttl_ms: 15 * MINUTE_MS,
+};
+pub const DSH_POLICY: SourcePolicy = SourcePolicy {
+    refresh_interval_ms: 5 * MINUTE_MS,
+    ttl_ms: 15 * MINUTE_MS,
+};
+
+pub const PROJECT_SCANNER_REFRESH_INTERVAL_MS: i64 = PROJECT_SCANNER_POLICY.refresh_interval_ms;
+pub const PROJECT_SCANNER_TTL_MS: i64 = PROJECT_SCANNER_POLICY.ttl_ms;
+pub const GIT_REFRESH_INTERVAL_MS: i64 = GIT_POLICY.refresh_interval_ms;
+pub const GIT_TTL_MS: i64 = GIT_POLICY.ttl_ms;
+pub const GITHUB_REFRESH_INTERVAL_MS: i64 = GITHUB_POLICY.refresh_interval_ms;
+pub const GITHUB_TTL_MS: i64 = GITHUB_POLICY.ttl_ms;
+pub const CODEX_REFRESH_INTERVAL_MS: i64 = CODEX_POLICY.refresh_interval_ms;
+pub const CODEX_TTL_MS: i64 = CODEX_POLICY.ttl_ms;
+pub const OPENCODE_REFRESH_INTERVAL_MS: i64 = OPENCODE_POLICY.refresh_interval_ms;
+pub const OPENCODE_TTL_MS: i64 = OPENCODE_POLICY.ttl_ms;
+pub const CLAUDE_CODE_REFRESH_INTERVAL_MS: i64 = CLAUDE_CODE_POLICY.refresh_interval_ms;
+pub const CLAUDE_TTL_MS: i64 = CLAUDE_CODE_POLICY.ttl_ms;
+pub const DSH_REFRESH_INTERVAL_MS: i64 = DSH_POLICY.refresh_interval_ms;
+pub const DSH_TTL_MS: i64 = DSH_POLICY.ttl_ms;
 
 /// Number of recent sync records exposed in a Source view.
 pub const SOURCE_HISTORY_LIMIT: i64 = 10;
@@ -220,6 +273,7 @@ pub struct SourceView {
     pub display_name: String,
     pub enabled: bool,
     pub health: SourceHealthView,
+    pub refresh_interval_ms: i64,
     pub ttl_ms: i64,
     pub freshness: DataFreshness,
     pub last_success_at: Option<i64>,
@@ -485,6 +539,7 @@ async fn build_source_view(
         display_name: row.display_name,
         enabled: row.enabled,
         health,
+        refresh_interval_ms: row.refresh_interval_ms,
         ttl_ms: row.refresh_ttl_ms,
         freshness,
         last_success_at,

@@ -72,7 +72,8 @@ function makeSource(overrides: Partial<Source> = {}): Source {
     displayName: 'GitHub',
     enabled: true,
     health: { status: 'AVAILABLE', reason: null, checkedAt: T0 },
-    ttlMs: 900_000,
+    refreshIntervalMs: 900_000,
+    ttlMs: 1_800_000,
     freshness: 'FRESH',
     lastSuccessAt: T0,
     latestSync: null,
@@ -477,7 +478,7 @@ describe('GitHub Issue list', () => {
     expect(within(panel).getByText('GitHub 健康检查确认授权不可用。')).toBeTruthy();
     expect(within(panel).getByText('STALE')).toBeTruthy();
     expect(within(panel).getByText('已过期')).toBeTruthy();
-    expect(within(panel).getByText(/内部 TTL：15 分钟/)).toBeTruthy();
+    expect(within(panel).getByText(/内部 TTL：30 分钟/)).toBeTruthy();
     expect(within(panel).getByText(/最后成功确认/).querySelector('time')?.getAttribute('dateTime')).toBe(
       isoDateTime(T0 - 30_000),
     );

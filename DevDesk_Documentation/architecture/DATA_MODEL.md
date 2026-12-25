@@ -173,9 +173,11 @@ Task 当前状态表是事实源。Task Service 处理创建、状态变更、�
 - **Sync Result**：一次同步运行的结果（完整成功、部分完成、失败、取消等）和覆盖范围；部分分页失败时须能指出未覆盖范围。
 - **Data Freshness**：数据按来源声明的 TTL 被成功确认的程度，取值为 `UNVERIFIED`、`FRESH`、`STALE`。`STALE` 只是数据上的叠加标志，不等于 `AVAILABLE` 的替代值。
 
-鲜度纯粹比较“当前时间－最近一次成功确认时间”和来源声明的 TTL：无成功确认时为 `UNVERIFIED`；成功但未变化的扫描重置计时，不推进内容变化时间，也不生成活动事件。同步失败属于 Sync Result，本身不会立即把仍在 TTL 内的数据改为 `STALE`，到期后由时间与 TTL 判定；部分同步按实际覆盖范围／对象分别判断。V1 的刷新周期与 TTL 都是按来源声明的内部固定默认值，Settings 不暴露可编辑项；默认值在实现前以真实测量与测试校准，不直接把建议轮询间隔当阈值。
+鲜度纯粹比较“当前时间－最近一次成功确认时间”和来源声明的 TTL：无成功确认时为 `UNVERIFIED`；成功但未变化的扫描重置计时，不推进内容变化时间，也不生成活动事件。同步失败属于 Sync Result，本身不会立即把仍在 TTL 内的数据改为 `STALE`，到期后由时间与 TTL 判定；部分同步按实际覆盖范围／对象分别判断。V1 的刷新周期与 TTL 都是按来源声明的内部固定默认值，Settings 不暴露可编辑项；0034 已以真实可重复测量校准，最终值见 [性能、资源与 TTL／周期校准（0034）](../../docs/design/performance-ttl-calibration-0034.md)。
 
 **0011 实现：** 新增 `sources`、`source_sync_records`、`source_sync_coverage` 三张表。`sources` 以 `id` 为主键，并用 `(source_type, COALESCE(provider_key, ''))` 唯一索引保证每个采集身份一个实例；`enabled` 与六值 `health` 分列。每次同步及其全部 coverage 在同一事务写入；coverage 仅对实际刷新的 scope 写 `confirmed_at`，失败／未覆盖 scope 保留原因并继续使用历史成功确认。Git 以每个活跃 Git ProjectPath 为 scope，Project Scanner 以上次成功扫描根为当前 scope；Source 汇总鲜度取当前 scope 的最弱值。实现与内部默认 TTL 见 [Source 健康、同步结果、覆盖与鲜度（0011）](../../docs/design/sources-0011.md)。
+
+**0034 实现：** migration `0024_source_refresh_calibration.sql` 给 `sources` 增加只读内部字段 `refresh_interval_ms`，并把已有 Project Scanner／Git／四个 Agent Source 以及惰性创建的 GitHub Source 的 TTL 更新为实测校准值；不删除或重写历史、确认、启用、健康与配置。`SourcePolicy` 同时声明 `refresh_interval_ms` 与 `ttl_ms`，前端 `Source.refreshIntervalMs` 读取持久化值决定自动刷新到期，TTL 只用于 `UNVERIFIED`／`FRESH`／`STALE` 显示与 Needs Attention。详见 [性能、资源与 TTL／周期校准（0034）](../../docs/design/performance-ttl-calibration-0034.md)。
 
 **0024 实现：** 新增单行 `github_connection` 表（主键固定 `primary`、provider 固定 `github.com`）：只保存 `credential_ref`、`CONNECTED`／`REAUTH_REQUIRED`、授权／刷新过期时间、最后刷新时间与固定脱敏错误；不保存 token、refresh token、device_code、client secret 或私钥。OS 凭据库中的单个条目保存 token bundle；数据库、日志、IPC 与 UI 只见可引用身份或必要元数据。GitHub Source 在首次成功授权时惰性创建，0024 只写空 coverage 的凭据健康检查 SyncRecord，数据鲜度保持 `UNVERIFIED`。状态机、刷新边界、清除语义与错误映射见 [GitHub device flow 与令牌生命周期（0024）](../../docs/design/github-device-flow-0024.md)。
 
@@ -247,5 +249,4 @@ Task 当前状态表是事实源。Task Service 处理创建、状态变更、�
 - GitHub Review 只有在未来重新纳入范围时才定义实体与存储；V1 不实现。
 - 除已确认的 Project 归档／别名与 Task 逻辑删除外，其余表的保留与清理策略。
 - DSH 后续版本与其他 Provider 新版本的迁移/状态证据映射；当前只固定已测版本。
-- 各来源 TTL 的内部初始值与校准方式；新鲜度按对象／同步范围存放的实现细节。
 - V1 不涉及 Notification 数据模型；不得添加占位通知表或未评审的规则引擎。

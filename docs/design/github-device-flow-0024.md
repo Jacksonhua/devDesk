@@ -87,7 +87,7 @@
 
 ## 6. Source 与三轴映射
 
-- GitHub Source 在首次成功授权时惰性创建（`id='github'`、`type=GITHUB`、TTL 暂定 15 分钟，0034 校准；已存在时既有的 enabled 不被覆盖）。`sources` 仍只有一行的唯一身份；Provider 静态信息不重复保存运行状态。
+- GitHub Source 在首次成功授权时惰性创建（`id='github'`、`type=GITHUB`；0034 终值为刷新周期 15 分钟、TTL 30 分钟，已存在时既有的 enabled 不被覆盖）。`sources` 仍只有一行的唯一身份；Provider 静态信息不重复保存运行状态。
 - `refresh_source('github')` 由 0024 的授权服务管理；通用 0011 手动刷新在健康检查前返回 `source-managed-by-github-auth`，不会写入误导性的 `UNSUPPORTED` 或空覆盖。Settings 的 GitHub Source 卡片不显示“手动刷新”，改为提示到“GitHub 连接”管理。0011 的 Source Health／Sync Result／历史模型不变。
 - 0024 的 GitHub `SUCCEEDED` SyncRecord coverage 为空，仅表示凭据健康检查完成；不把任何 Repo／PR／Issue 范围标为已确认，Data Freshness 仍为 `UNVERIFIED`，Source 汇总不为“新鲜”。
 

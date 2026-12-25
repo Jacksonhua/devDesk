@@ -9,6 +9,7 @@ import {
   AutoRefreshProvider,
   autoRefreshScopeForPath,
   refreshDataForScope,
+  sourceNeedsAutoRefresh,
   useAfterAutoRefresh,
   useAutoRefreshRevision,
 } from './autoRefresh';
@@ -23,7 +24,8 @@ function makeSource(overrides: Partial<Source> = {}): Source {
     displayName: 'Codex',
     enabled: true,
     health: { status: 'AVAILABLE', reason: null, checkedAt: NOW },
-    ttlMs: 300_000,
+    refreshIntervalMs: 300_000,
+    ttlMs: 900_000,
     freshness: 'STALE',
     lastSuccessAt: NOW,
     latestSync: null,
@@ -85,6 +87,50 @@ afterEach(() => {
 });
 
 describe('auto refresh scope and source refresh', () => {
+  it('schedules from its own refresh cadence, not from freshness TTL', async () => {
+    const now = Date.now();
+    const source = makeSource({
+      freshness: 'FRESH',
+      refreshIntervalMs: 300_000,
+      ttlMs: 900_000,
+      lastSuccessAt: now - 300_000,
+    });
+    expect(sourceNeedsAutoRefresh(source, now)).toBe(true);
+    expect(sourceNeedsAutoRefresh({ ...source, ttlMs: 3_600_000 }, now)).toBe(true);
+    expect(sourceNeedsAutoRefresh({ ...source, lastSuccessAt: now - 299_999 }, now)).toBe(false);
+
+    const api = makeApi([source]);
+    await refreshDataForScope(api, 'agents');
+    expect(api.refreshSource).toHaveBeenCalledWith('agent_codex');
+  });
+
+  it('checks every current scope so a recent confirmation cannot hide a due scope', () => {
+    const now = Date.now();
+    const source = makeSource({
+      freshness: 'FRESH',
+      refreshIntervalMs: 300_000,
+      ttlMs: 900_000,
+      lastSuccessAt: now - 1_000,
+      scopes: [
+        {
+          scopeKey: 'codex_sessions',
+          scopeLabel: 'Codex 会话目录',
+          lastConfirmedAt: now - 1_000,
+          freshness: 'FRESH',
+          refreshedInLatest: true,
+          reason: null,
+        },
+      ],
+    });
+    expect(sourceNeedsAutoRefresh(source, now)).toBe(false);
+    source.scopes.push({
+      ...source.scopes[0],
+      scopeKey: 'older_scope',
+      lastConfirmedAt: now - 300_000,
+    });
+    expect(sourceNeedsAutoRefresh(source, now)).toBe(true);
+  });
+
   it('maps each page to the relevant refreshable data', () => {
     expect(autoRefreshScopeForPath('/overview')).toBe('all');
     expect(autoRefreshScopeForPath('/projects')).toBe('all');
@@ -226,7 +272,7 @@ describe('auto refresh scope and source refresh', () => {
 
   it('skips fresh successfully synced sources but retries fresh sources whose last sync failed', async () => {
     const api = makeApi([
-      makeSource({ id: 'agent_fresh', freshness: 'FRESH' }),
+      makeSource({ id: 'agent_fresh', freshness: 'FRESH', lastSuccessAt: Date.now() }),
       makeSource({
         id: 'agent_fresh_failed',
         freshness: 'FRESH',
@@ -251,7 +297,10 @@ describe('auto refresh scope and source refresh', () => {
   });
 
   it('skips GitHub syncs while the GitHub source is fresh and syncs again once it is stale', async () => {
-    const api = makeApi([makeGithubSource({ freshness: 'FRESH' })], 'CONNECTED');
+    const api = makeApi(
+      [makeGithubSource({ freshness: 'FRESH', refreshIntervalMs: 900_000, lastSuccessAt: Date.now() })],
+      'CONNECTED',
+    );
     await refreshDataForScope(api, 'github-issues');
     expect(api.syncGithubIssues).not.toHaveBeenCalled();
     expect(api.syncGithubRepos).not.toHaveBeenCalled();

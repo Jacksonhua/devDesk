@@ -165,8 +165,8 @@ async fn backup_during_active_wal_writes_is_self_contained_and_restores_in_an_is
     writer.await.unwrap();
 
     assert_eq!(info.integrity_check, "ok");
-    assert_eq!(info.schema_version, 23);
-    assert_eq!(info.latest_supported_schema_version, 23);
+    assert_eq!(info.schema_version, 24);
+    assert_eq!(info.latest_supported_schema_version, 24);
     assert!(!info.requires_migration);
     assert_eq!(info.sha256.len(), 64);
     assert!(info.size_bytes > 0);
@@ -196,15 +196,15 @@ async fn backup_during_active_wal_writes_is_self_contained_and_restores_in_an_is
         .restore_backup(Path::new(&info.path))
         .await
         .unwrap();
-    assert_eq!(restore.migration_version, 23);
+    assert_eq!(restore.migration_version, 24);
     assert_eq!(restore.backup.sha256, info.sha256);
     assert_eq!(isolated.notes().await, snapshot_notes);
     let health = inspect_health(&isolated.state.database().unwrap())
         .await
         .unwrap();
     assert_eq!(health.state, HealthState::Ready);
-    assert_eq!(health.migration_version, 23);
-    assert_eq!(health.migrations.len(), 23);
+    assert_eq!(health.migration_version, 24);
+    assert_eq!(health.migrations.len(), 24);
 
     let reopened = isolated.restart().await;
     assert_eq!(sorted_notes(&reopened).await, snapshot_notes);
@@ -242,7 +242,7 @@ async fn corrupt_non_app_and_incompatible_backups_are_rejected_without_touching_
     let future = destination.path().join("future.db");
     fs::copy(&valid.path, &future).unwrap();
     let future_pool = writable_pool(&future, false).await;
-    sqlx::query("UPDATE _sqlx_migrations SET version = 999 WHERE version = 23")
+    sqlx::query("UPDATE _sqlx_migrations SET version = 999 WHERE version = 24")
         .execute(&future_pool)
         .await
         .unwrap();
@@ -255,7 +255,7 @@ async fn corrupt_non_app_and_incompatible_backups_are_rejected_without_touching_
     let tampered = destination.path().join("tampered-checksum.db");
     fs::copy(&valid.path, &tampered).unwrap();
     let tampered_pool = writable_pool(&tampered, false).await;
-    sqlx::query("UPDATE _sqlx_migrations SET checksum = X'00' WHERE version = 23")
+    sqlx::query("UPDATE _sqlx_migrations SET checksum = X'00' WHERE version = 24")
         .execute(&tampered_pool)
         .await
         .unwrap();
@@ -270,7 +270,7 @@ async fn corrupt_non_app_and_incompatible_backups_are_rejected_without_touching_
         .await
         .unwrap();
     assert_eq!(health.state, HealthState::Ready);
-    assert_eq!(health.migration_version, 23);
+    assert_eq!(health.migration_version, 24);
     assert!(Path::new(&valid.path).exists());
 
     let raw_log = app.raw_log();
@@ -307,7 +307,7 @@ async fn restore_replaces_current_wal_state_without_applying_old_wal_or_shm_remn
         .restore_backup(Path::new(&backup.path))
         .await
         .unwrap();
-    assert_eq!(restore.migration_version, 23);
+    assert_eq!(restore.migration_version, 24);
     assert_eq!(app.notes().await, vec!["backup-only"]);
     assert!(
         Path::new(&backup.path).exists(),
@@ -319,7 +319,7 @@ async fn restore_replaces_current_wal_state_without_applying_old_wal_or_shm_remn
         .unwrap();
     assert_eq!(health.state, HealthState::Ready);
     assert_eq!(health.journal_mode.to_lowercase(), "wal");
-    assert_eq!(health.migration_version, 23);
+    assert_eq!(health.migration_version, 24);
     let data_dir = app.database_path().parent().unwrap().to_path_buf();
     let leftovers = fs::read_dir(data_dir)
         .unwrap()

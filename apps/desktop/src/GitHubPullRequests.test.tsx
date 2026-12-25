@@ -70,7 +70,8 @@ function makeSource(overrides: Partial<Source> = {}): Source {
     displayName: 'GitHub',
     enabled: true,
     health: { status: 'AVAILABLE', reason: null, checkedAt: T0 },
-    ttlMs: 900_000,
+    refreshIntervalMs: 900_000,
+    ttlMs: 1_800_000,
     freshness: 'FRESH',
     lastSuccessAt: T0,
     latestSync: null,
@@ -428,7 +429,7 @@ describe('GitHub Pull Request list', () => {
     expect(within(panel).getByText('PERMISSION_DENIED')).toBeTruthy();
     expect(within(panel).getByText('权限被拒绝')).toBeTruthy();
     expect(within(panel).getByText('STALE')).toBeTruthy();
-    expect(within(panel).getByText(/内部 TTL：15 分钟/)).toBeTruthy();
+    expect(within(panel).getByText(/内部 TTL：30 分钟/)).toBeTruthy();
     expect(panel.querySelectorAll('.source-history-list li')).toHaveLength(1);
 
     const gaps = within(panel).getByRole('region', { name: '最近一次 Pull Request 同步未覆盖的分页' });

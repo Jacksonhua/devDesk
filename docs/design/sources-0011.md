@@ -2,7 +2,9 @@
 
 0011 为首个纵向切片建立独立的 Source 运行模型：Project Scanner 与 Git 各自恰有一个实例，持有启用配置、最后已知健康、同步历史／覆盖与鲜度输入。Settings 的数据库诊断后新增“来源状态”区域；不新建导航，不接入 Agent／GitHub 来源，不实现自动调度或凭据。
 
-> **0024 后续：** GitHub Source 现在会在首次成功授权后惰性创建（`id='github'`，内部 TTL 暂定 15 分钟；其授权、刷新与清除由 [GitHub device flow 与令牌生命周期（0024）](github-device-flow-0024.md) 管理）。0011 的通用 Source 视图、健康／同步／鲜度三轴和手动刷新规则不变；GitHub Source 不提供这里的通用手动刷新，以免在仓库同步（0026）之前伪造 coverage。
+> **0024 后续：** GitHub Source 现在会在首次成功授权后惰性创建（`id='github'`；其授权、刷新与清除由 [GitHub device flow 与令牌生命周期（0024）](github-device-flow-0024.md) 管理）。0011 的通用 Source 视图、健康／同步／鲜度三轴和手动刷新规则不变；GitHub Source 不提供这里的通用手动刷新，以免在仓库同步（0026）之前伪造 coverage。
+>
+> **0034 后续：** 下文 §4 的 0011 暂定 TTL 已被 [性能、资源与 TTL／周期校准（0034）](performance-ttl-calibration-0034.md) 的实测默认值取代；每个 Source 同时持久化独立的 `refresh_interval_ms`，自动刷新不再从 TTL 推导。
 
 > **0010 后续：** Git Source 的成功刷新现在还会在既有 snapshot 验证之后只读采集本地 Git 提交历史。`refresh_source("git")`、`refresh_project` 与扫描中已验证的 Git ProjectPath 共享 `record_git_path_refresh`：其单事务同时写提交 `ActivityEvent`、每 ProjectPath cursor／anchors、Git SyncRecord 与全部 coverage；某路径提交采集失败或游标冲突时，该路径 coverage 记为未刷新并带固定原因，只有同时完成 snapshot 验证与历史采集的路径才 `refreshed=1, confirmed_at=now`。Source health 仍只由既有健康检查／实际成功验证决定；TTL 与鲜度仍只按成功 `confirmed_at` 计算，失败／部分批次不撤销已有确认。Git Source 的 scope 仍是每个活跃 Git ProjectPath；没有新增 Source、自动调度或网络。详见 [Git 提交历史回填与新提交 Activity（0010）](git-commit-history-0010.md)。
 
@@ -51,15 +53,16 @@
 - 同步失败本身不改变任何确认时间，也不会立即改变鲜度；TTL 内仍为 `FRESH`，之后按时间自然变 `STALE`。健康可同时保持 `AVAILABLE`。
 - 部分同步各 scope 独立判断：一个 scope 在旧确认超过 TTL 后为 `STALE`，另一个新确认仍为 `FRESH`。
 
-## 4. 内部默认 TTL
+## 4. 内部刷新周期与默认 TTL（0034 最终值）
 
-| Source | 内部 TTL | 说明 |
-|---|---:|---|
-| Project Scanner | 15 分钟（900000 ms） | 上次扫描根的确认计时；未配置或未成功扫描时为 `UNVERIFIED` |
-| Git | 5 分钟（300000 ms） | 每个活跃 Git ProjectPath 的确认计时 |
-| GitHub（0024 起） | 15 分钟（900000 ms，暂定） | 0024 只有凭据健康检查（空 coverage），鲜度保持 `UNVERIFIED`；仓库范围与最终 TTL 分别由 0025／0026／0034 补齐 |
+| Source | 内部刷新周期 | 默认 TTL |
+|---|---:|---:|
+| Project Scanner | 15 分钟（900000 ms） | 30 分钟（1800000 ms） |
+| Git | 5 分钟（300000 ms） | 15 分钟（900000 ms） |
+| Codex／OpenCode／Claude Code／DSH（各自独立 Source） | 5 分钟（300000 ms） | 15 分钟（900000 ms） |
+| GitHub（0024 起） | 15 分钟（900000 ms） | 30 分钟（1800000 ms） |
 
-这些是 0011 的内部固定暂定值，独立于任何自动刷新周期或建议轮询间隔，不是 SLA；0034 用真实测量校准并记录理由。UI 只读显示“内部 TTL：…（只读）”，不提供可编辑 TTL／频率输入，命令行也不接收客户端 TTL。当前没有自动刷新调度器。
+这些是 0034 的内部固定默认值，不是 SLA。刷新周期只决定自动刷新最早何时到期；TTL 独立比较当前时间与最近成功确认，两者不是同一个值，也不存在统一换算公式。每个 Source 行在 migration `0024_source_refresh_calibration.sql` 中保存这两个值；UI 只读显示“内部刷新周期：…（只读）”与“内部 TTL：…（只读）”，不提供可编辑输入，命令行也不接收客户端 TTL／周期。自动刷新由前端协调器按各 Source 的 `refreshIntervalMs` 判断到期并保留启用／停用与手动刷新；失败只影响 Sync Result，不立即篡改 TTL 内鲜度。测量、理由与失败边界见 [0034 校准记录](performance-ttl-calibration-0034.md)。
 
 ## 5. 界面与 IPC
 
@@ -70,7 +73,7 @@
 
 ## 6. 边界与后续
 
-- 不实现自动调度、Agent／GitHub Source、凭据存储、取消长任务和 0034 的最终 TTL 校准。
+- 不实现自动调度、Agent／GitHub Source、凭据存储、取消长任务和 0034 的最终 TTL 校准（后续分别由各自工单实现）。
 - 不引入新的外部写入；健康检查和同步仍只读。
 - Provider 静态注册与运行状态不混存：`sources` 只按稳定身份存运行状态；未来 AgentProvider 仅保留 key、显示名、Adapter 映射，其 Source 仍只有一行。
 - 0013 Needs Attention 可直接读取 Source 的已启用配置、健康、最近同步结果与 scope 鲜度，不需要新增通知实体。

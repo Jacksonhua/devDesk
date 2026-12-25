@@ -182,7 +182,8 @@ function makeSource(overrides: Partial<Source> = {}): Source {
     displayName: 'Git',
     enabled: true,
     health: { status: 'AVAILABLE', reason: null, checkedAt: NOW_MS - 5 * MINUTE },
-    ttlMs: 300_000,
+    refreshIntervalMs: 300_000,
+    ttlMs: 900_000,
     freshness: 'FRESH',
     lastSuccessAt: NOW_MS - 5 * MINUTE,
     latestSync: null,
@@ -433,7 +434,8 @@ function populatedAgents(): AgentProvider[] {
       sourceType: 'AGENT',
       providerKey,
       displayName,
-      ttlMs: 300_000,
+      refreshIntervalMs: 300_000,
+      ttlMs: 900_000,
     });
   return [
     {

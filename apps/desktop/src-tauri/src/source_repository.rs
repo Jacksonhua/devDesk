@@ -11,7 +11,8 @@ use sqlx::Row;
 use uuid::Uuid;
 
 use crate::sources::{
-    SourceHealthStatus, SourceReason, SourceType, SyncCoverageView, SyncRecordView, SyncResult,
+    SourceHealthStatus, SourcePolicy, SourceReason, SourceType, SyncCoverageView, SyncRecordView,
+    SyncResult,
 };
 
 #[derive(Debug, Clone)]
@@ -25,6 +26,7 @@ pub struct SourceRow {
     pub health_reason: Option<SourceReason>,
     pub health_checked_at: Option<i64>,
     pub config_json: String,
+    pub refresh_interval_ms: i64,
     pub refresh_ttl_ms: i64,
 }
 
@@ -100,6 +102,7 @@ fn source_from_row(row: &SqliteRow) -> Result<SourceRow, sqlx::Error> {
         ),
         health_checked_at: row.try_get("health_checked_at")?,
         config_json: string_column(row, "config_json")?,
+        refresh_interval_ms: row.try_get("refresh_interval_ms")?,
         refresh_ttl_ms: row.try_get("refresh_ttl_ms")?,
     })
 }
@@ -221,19 +224,20 @@ impl<'a> SourceRepository<'a> {
         source_id: &str,
         source_type: SourceType,
         display_name: &str,
-        refresh_ttl_ms: i64,
+        policy: SourcePolicy,
         now: i64,
     ) -> Result<(), sqlx::Error> {
         sqlx::query(
             "INSERT OR IGNORE INTO sources \
              (id, source_type, provider_key, display_name, enabled, health, config_json, \
-              refresh_ttl_ms, created_at, updated_at) \
-             VALUES (?, ?, NULL, ?, 1, 'UNKNOWN', '{}', ?, ?, ?)",
+              refresh_interval_ms, refresh_ttl_ms, created_at, updated_at) \
+             VALUES (?, ?, NULL, ?, 1, 'UNKNOWN', '{}', ?, ?, ?, ?)",
         )
         .bind(source_id)
         .bind(source_type.as_db_str())
         .bind(display_name)
-        .bind(refresh_ttl_ms)
+        .bind(policy.refresh_interval_ms)
+        .bind(policy.ttl_ms)
         .bind(now)
         .bind(now)
         .execute(self.pool)
@@ -245,7 +249,7 @@ impl<'a> SourceRepository<'a> {
         let rows = sqlx::query(
             "SELECT id, source_type, provider_key, display_name, enabled, health, \
                     health_reason_code, health_reason_message, health_checked_at, \
-                    config_json, refresh_ttl_ms \
+                    config_json, refresh_interval_ms, refresh_ttl_ms \
              FROM sources \
              ORDER BY CASE source_type \
                         WHEN 'PROJECT_SCANNER' THEN 0 \
@@ -264,7 +268,7 @@ impl<'a> SourceRepository<'a> {
         let row = sqlx::query(
             "SELECT id, source_type, provider_key, display_name, enabled, health, \
                     health_reason_code, health_reason_message, health_checked_at, \
-                    config_json, refresh_ttl_ms \
+                    config_json, refresh_interval_ms, refresh_ttl_ms \
              FROM sources WHERE id = ?",
         )
         .bind(source_id)
@@ -280,7 +284,7 @@ impl<'a> SourceRepository<'a> {
         let row = sqlx::query(
             "SELECT id, source_type, provider_key, display_name, enabled, health, \
                     health_reason_code, health_reason_message, health_checked_at, \
-                    config_json, refresh_ttl_ms \
+                    config_json, refresh_interval_ms, refresh_ttl_ms \
              FROM sources \
              WHERE source_type = 'AGENT' AND provider_key = ?",
         )

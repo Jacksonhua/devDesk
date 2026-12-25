@@ -11,8 +11,11 @@ import { useLocation } from 'react-router-dom';
 import type { DesktopApi, Source } from './api';
 import { StatePanel } from './ui';
 
-/** Background refresh cadence for data that also has a manual refresh action. */
-export const AUTO_REFRESH_INTERVAL_MS = 10 * 60 * 1000;
+/**
+ * Scheduler tick. It matches the shortest persisted per-Source cadence; the
+ * Source's own `refreshIntervalMs` decides when that Source is actually due.
+ */
+export const AUTO_REFRESH_INTERVAL_MS = 5 * 60 * 1000;
 
 export type AutoRefreshScope =
   | 'all'
@@ -58,13 +61,23 @@ function isGithubSource(source: Source): boolean {
 }
 
 /**
- * Freshness is the existing Source declaration for "this data is still within its TTL".
- * Entering a page does not need to rescan a FRESH source whose latest sync succeeded.
- * STALE / UNVERIFIED data, and a recent failed or partial sync, still get the automatic retry.
+ * Automatic refresh is scheduled from the separately declared refresh cadence,
+ * never from TTL. A recent failed or partial sync still gets an automatic
+ * retry; otherwise the Source becomes due when its oldest current confirmation
+ * has reached its own `refreshIntervalMs` (or when it has no confirmation).
  */
-function sourceNeedsAutoRefresh(source: Source): boolean {
-  if (source.freshness !== 'FRESH') return true;
-  return source.latestSync !== null && source.latestSync.result !== 'SUCCEEDED';
+export function sourceNeedsAutoRefresh(source: Source, now = Date.now()): boolean {
+  if (source.latestSync !== null && source.latestSync.result !== 'SUCCEEDED') return true;
+  const intervalMs =
+    source.refreshIntervalMs > 0 ? source.refreshIntervalMs : AUTO_REFRESH_INTERVAL_MS;
+  const confirmedAt = source.scopes
+    .map((scope) => scope.lastConfirmedAt)
+    .filter((value): value is number => value !== null);
+  if (confirmedAt.length === 0 && source.lastSuccessAt !== null) {
+    confirmedAt.push(source.lastSuccessAt);
+  }
+  if (confirmedAt.length === 0) return true;
+  return confirmedAt.some((value) => now - value >= intervalMs);
 }
 
 async function tryRefreshSource(api: DesktopApi, source: Source): Promise<void> {
@@ -97,9 +110,10 @@ async function syncGithubForScope(
   api: DesktopApi,
   sources: Source[],
   scope: AutoRefreshScope,
+  now: number,
 ): Promise<void> {
   const github = sources.find(isGithubSource);
-  if (github === undefined || !github.enabled || !sourceNeedsAutoRefresh(github)) return;
+  if (github === undefined || !github.enabled || !sourceNeedsAutoRefresh(github, now)) return;
   if (!(await githubConnected(api))) return;
   if (scope === 'github-pull-requests' || scope === 'all') {
     await trySync(api, () => api.syncGithubPullRequests());
@@ -135,14 +149,17 @@ export async function refreshDataForScope(
   } catch {
     return;
   }
+  const now = Date.now();
 
   if (scope === 'github-repos' || scope === 'github-pull-requests' || scope === 'github-issues') {
-    await syncGithubForScope(api, sources, scope);
+    await syncGithubForScope(api, sources, scope, now);
     return;
   }
 
   const refreshable = sources.filter((source) => {
-    if (!source.enabled || isGithubSource(source) || !sourceNeedsAutoRefresh(source)) return false;
+    if (!source.enabled || isGithubSource(source) || !sourceNeedsAutoRefresh(source, now)) {
+      return false;
+    }
     if (scope === 'agents' && source.sourceType !== 'AGENT') return false;
     if (source.sourceType === 'PROJECT_SCANNER' && source.lastSuccessAt === null) return false;
     return true;
@@ -177,7 +194,7 @@ export async function refreshDataForScope(
         await tryRefreshSource(api, source);
       }
     })(),
-    syncGithubForScope(api, sources, 'all'),
+    syncGithubForScope(api, sources, 'all', now),
   ]);
 }
 
