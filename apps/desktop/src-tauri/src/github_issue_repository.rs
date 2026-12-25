@@ -34,6 +34,12 @@ pub struct GitHubIssueRecord {
     pub source_created_at: Option<i64>,
     pub source_updated_at: Option<i64>,
     pub closed_at: Option<i64>,
+    pub labels: Option<Vec<String>>,
+    pub assignees: Option<Vec<String>>,
+    pub milestone_title: Option<String>,
+    pub comments_count: Option<i64>,
+    pub body: Option<String>,
+    pub details_synced_at: Option<i64>,
     pub first_seen_at: i64,
     pub last_synced_at: i64,
     pub last_confirmed_at: i64,
@@ -53,6 +59,8 @@ pub struct GitHubIssuePageState {
 
 const RECORD_COLUMNS: &str = "i.repository_id, i.issue_id, i.number, i.title, i.state, \
      i.html_url, i.author_login, i.source_created_at, i.source_updated_at, i.closed_at, \
+     i.labels_json, i.assignees_json, i.milestone_title, i.comments_count, i.body, \
+     i.details_synced_at, \
      i.first_seen_at, i.last_synced_at, i.last_confirmed_at, i.last_confirmed_sync_id, \
      i.missing_at";
 
@@ -71,6 +79,16 @@ fn state_from_db(value: &str) -> Result<GitHubIssueState, sqlx::Error> {
 
 fn record_from_row(row: &sqlx::sqlite::SqliteRow) -> Result<GitHubIssueRecord, sqlx::Error> {
     let state_text: String = row.try_get("state")?;
+    let labels_json: Option<String> = row.try_get("labels_json")?;
+    let labels = labels_json
+        .map(|text| serde_json::from_str::<Vec<String>>(&text))
+        .transpose()
+        .map_err(|_| inconsistent("issue labels JSON"))?;
+    let assignees_json: Option<String> = row.try_get("assignees_json")?;
+    let assignees = assignees_json
+        .map(|text| serde_json::from_str::<Vec<String>>(&text))
+        .transpose()
+        .map_err(|_| inconsistent("issue assignees JSON"))?;
     Ok(GitHubIssueRecord {
         repository_id: row.try_get("repository_id")?,
         issue_id: row.try_get("issue_id")?,
@@ -82,6 +100,12 @@ fn record_from_row(row: &sqlx::sqlite::SqliteRow) -> Result<GitHubIssueRecord, s
         source_created_at: row.try_get("source_created_at")?,
         source_updated_at: row.try_get("source_updated_at")?,
         closed_at: row.try_get("closed_at")?,
+        labels,
+        assignees,
+        milestone_title: row.try_get("milestone_title")?,
+        comments_count: row.try_get("comments_count")?,
+        body: row.try_get("body")?,
+        details_synced_at: row.try_get("details_synced_at")?,
         first_seen_at: row.try_get("first_seen_at")?,
         last_synced_at: row.try_get("last_synced_at")?,
         last_confirmed_at: row.try_get("last_confirmed_at")?,
@@ -203,13 +227,27 @@ impl<'a> GitHubIssueStore<'a> {
         now: i64,
     ) -> Result<(), sqlx::Error> {
         for item in items {
+            let labels_json = item
+                .labels
+                .as_ref()
+                .map(serde_json::to_string)
+                .transpose()
+                .map_err(|_| inconsistent("serialize issue labels"))?;
+            let assignees_json = item
+                .assignees
+                .as_ref()
+                .map(serde_json::to_string)
+                .transpose()
+                .map_err(|_| inconsistent("serialize issue assignees"))?;
             sqlx::query(
                 "INSERT INTO github_issues \
                  (repository_id, issue_id, number, title, state, html_url, author_login, \
                   source_created_at, source_updated_at, closed_at, \
+                  labels_json, assignees_json, milestone_title, comments_count, body, \
+                  details_synced_at, \
                   first_seen_at, last_synced_at, last_confirmed_at, last_confirmed_sync_id, \
                   missing_at) \
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL) \
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL) \
                  ON CONFLICT(repository_id, issue_id) DO UPDATE SET \
                      number = excluded.number, \
                      title = excluded.title, \
@@ -219,6 +257,12 @@ impl<'a> GitHubIssueStore<'a> {
                      source_created_at = excluded.source_created_at, \
                      source_updated_at = excluded.source_updated_at, \
                      closed_at = excluded.closed_at, \
+                     labels_json = excluded.labels_json, \
+                     assignees_json = excluded.assignees_json, \
+                     milestone_title = excluded.milestone_title, \
+                     comments_count = excluded.comments_count, \
+                     body = excluded.body, \
+                     details_synced_at = excluded.details_synced_at, \
                      last_synced_at = excluded.last_synced_at, \
                      last_confirmed_at = excluded.last_confirmed_at, \
                      last_confirmed_sync_id = excluded.last_confirmed_sync_id, \
@@ -234,6 +278,12 @@ impl<'a> GitHubIssueStore<'a> {
             .bind(item.source_created_at)
             .bind(item.source_updated_at)
             .bind(item.closed_at)
+            .bind(labels_json)
+            .bind(assignees_json)
+            .bind(&item.milestone_title)
+            .bind(item.comments_count)
+            .bind(&item.body)
+            .bind(now)
             .bind(now)
             .bind(now)
             .bind(now)

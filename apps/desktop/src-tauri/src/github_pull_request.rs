@@ -86,6 +86,15 @@ pub struct GitHubPullRequestView {
     pub source_updated_at: Option<i64>,
     pub merged_at: Option<i64>,
     pub closed_at: Option<i64>,
+    /// Nullable rich fields from the existing GitHub Pull Request list response.
+    /// `None` means the snapshot predates field expansion (or GitHub omitted it);
+    /// dashboards must not render unknown review/CI/mergeable as failures.
+    pub body: Option<String>,
+    pub source_branch: Option<String>,
+    pub target_branch: Option<String>,
+    pub mergeable: Option<bool>,
+    pub comments_count: Option<i64>,
+    pub details_synced_at: Option<i64>,
     pub first_seen_at: i64,
     pub last_synced_at: i64,
     pub last_confirmed_at: i64,
@@ -162,6 +171,12 @@ fn build_pull_request_view(
         source_updated_at: record.source_updated_at,
         merged_at: record.merged_at,
         closed_at: record.closed_at,
+        body: record.body.clone(),
+        source_branch: record.source_branch.clone(),
+        target_branch: record.target_branch.clone(),
+        mergeable: record.mergeable,
+        comments_count: record.comments_count,
+        details_synced_at: record.details_synced_at,
         first_seen_at: record.first_seen_at,
         last_synced_at: record.last_synced_at,
         last_confirmed_at: record.last_confirmed_at,

@@ -741,6 +741,18 @@ export interface GitHubPullRequest {
   sourceUpdatedAt: number | null;
   mergedAt: number | null;
   closedAt: number | null;
+  /** PR description from the existing list response; null when not supplied. */
+  body: string | null;
+  /** Source branch (`head.ref`) from the existing list response. */
+  sourceBranch: string | null;
+  /** Target branch (`base.ref`) from the existing list response. */
+  targetBranch: string | null;
+  /** NULL means GitHub did not supply mergeability (never render as failure). */
+  mergeable: boolean | null;
+  /** Issue-style comment count when the response supplied it. */
+  commentsCount: number | null;
+  /** First time richer detail fields were persisted; null = old snapshot. */
+  detailsSyncedAt: number | null;
   firstSeenAt: number;
   lastSyncedAt: number;
   lastConfirmedAt: number;
@@ -792,6 +804,17 @@ export interface GitHubIssue {
   /** Source metadata (GitHub updated_at) only; never an event time. */
   sourceUpdatedAt: number | null;
   closedAt: number | null;
+  /** Labels; null means the field was not fetched for this snapshot (not "none"). */
+  labels: string[] | null;
+  /** Assignee logins; null means unknown, [] means GitHub returned none. */
+  assignees: string[] | null;
+  milestoneTitle: string | null;
+  /** Real zero when supplied; null when unknown. */
+  commentsCount: number | null;
+  /** Issue body (Markdown text kept verbatim; never injected as HTML). */
+  body: string | null;
+  /** First time richer detail fields were persisted; null = old snapshot. */
+  detailsSyncedAt: number | null;
   firstSeenAt: number;
   lastSyncedAt: number;
   lastConfirmedAt: number;

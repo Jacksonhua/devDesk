@@ -1,4 +1,4 @@
-//! 0004 — ProjectPath identity, shared roots, availability, archive/restore and
+﻿//! 0004 — ProjectPath identity, shared roots, availability, archive/restore and
 //! association removal. Every test uses synthetic temporary directories and real local Git
 //! repositories; no user directory is ever touched.
 
@@ -1414,15 +1414,15 @@ async fn version_2_database_upgrades_to_lifecycle_schema_and_preserves_projects_
         .expect("a version-2 database upgrades in place");
     let health = inspect_health(&upgraded).await.unwrap();
     assert_eq!(health.state, devdesk_lib::domain::HealthState::Ready);
-    assert_eq!(health.migration_version, 21);
-    assert_eq!(health.migrations.len(), 21);
+    assert_eq!(health.migration_version, 22);
+    assert_eq!(health.migrations.len(), 22);
     assert_eq!(
         health
             .migrations
             .iter()
             .map(|migration| migration.version)
             .collect::<Vec<_>>(),
-        vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]
+        vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22]
     );
     assert!(health.migrations.iter().all(|migration| migration.success));
 
@@ -1503,8 +1503,8 @@ async fn version_2_database_upgrades_to_lifecycle_schema_and_preserves_projects_
     upgraded.close().await;
     let reopened = initialize_database(app_data.path()).await.unwrap();
     let health = inspect_health(&reopened).await.unwrap();
-    assert_eq!(health.migration_version, 21);
-    assert_eq!(health.migrations.len(), 21);
+    assert_eq!(health.migration_version, 22);
+    assert_eq!(health.migrations.len(), 22);
     assert_eq!(list_persistence_checks(&reopened).await.unwrap().len(), 1);
     assert_eq!(table_count(&reopened, "projects").await, 1);
 }

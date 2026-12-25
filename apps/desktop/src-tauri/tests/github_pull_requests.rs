@@ -225,6 +225,11 @@ fn pr(
         source_updated_at: Some(1_700_100_000_000),
         merged_at: (state == GitHubPullRequestState::Merged).then_some(1_700_200_000_000),
         closed_at: (state != GitHubPullRequestState::Open).then_some(1_700_200_000_000),
+        body: Some("PR body from GitHub".to_string()),
+        source_branch: Some("feature/pr-view".to_string()),
+        target_branch: Some("main".to_string()),
+        mergeable: Some(true),
+        comments_count: Some(2),
     }
 }
 
@@ -246,6 +251,11 @@ fn minimal_pr(
         source_updated_at: None,
         merged_at: None,
         closed_at: None,
+        body: None,
+        source_branch: None,
+        target_branch: None,
+        mergeable: None,
+        comments_count: None,
     }
 }
 
@@ -3488,15 +3498,15 @@ async fn migration_0010_adds_github_pull_request_tables_and_current_schema_versi
     let app_data = tempdir().unwrap();
     let database = initialize_database(app_data.path()).await.unwrap();
     let health = inspect_health(&database).await.unwrap();
-    assert_eq!(health.migration_version, 21);
-    assert_eq!(health.migrations.len(), 21);
+    assert_eq!(health.migration_version, 22);
+    assert_eq!(health.migrations.len(), 22);
     assert_eq!(
         health
             .migrations
             .iter()
             .map(|migration| migration.version)
             .collect::<Vec<_>>(),
-        vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]
+        vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22]
     );
     assert!(health.migrations.iter().all(|migration| migration.success));
     assert_eq!(health.migrations[9].version, 10);
@@ -3561,6 +3571,12 @@ async fn migration_0010_adds_github_pull_request_tables_and_current_schema_versi
             "last_confirmed_at",
             "last_confirmed_sync_id",
             "missing_at",
+            "body",
+            "source_branch",
+            "target_branch",
+            "mergeable",
+            "comments_count",
+            "details_synced_at",
         ]
     );
     assert_eq!(
@@ -3575,6 +3591,23 @@ async fn migration_0010_adds_github_pull_request_tables_and_current_schema_versi
         pr_columns[2..].iter().all(|column| column.3 == 0),
         "number is not a PK"
     );
+    for nullable in [
+        "body",
+        "source_branch",
+        "target_branch",
+        "mergeable",
+        "comments_count",
+        "details_synced_at",
+    ] {
+        let column = pr_columns
+            .iter()
+            .find(|column| column.0 == nullable)
+            .unwrap();
+        assert_eq!(
+            column.2, 0,
+            "{nullable} must be nullable for honest unknowns"
+        );
+    }
 
     let page_columns: Vec<String> = sqlx::query_scalar(
         "SELECT name FROM pragma_table_info('github_pull_request_pages') ORDER BY cid",
@@ -3605,6 +3638,8 @@ async fn migration_0010_adds_github_pull_request_tables_and_current_schema_versi
         "UNIQUE (repository_id, number)",
         "CHECK (number > 0)",
         "CHECK (state IN ('OPEN','CLOSED','MERGED'))",
+        "CHECK (mergeable IS NULL OR mergeable IN (0, 1))",
+        "CHECK (comments_count IS NULL OR comments_count >= 0)",
         "REFERENCES github_repos(repository_id) ON DELETE RESTRICT",
         "last_confirmed_sync_id",
         "missing_at",
@@ -4333,4 +4368,47 @@ async fn pr_activity_insert_and_baseline_failures_roll_back_everything_then_retr
         1,
         "retry yields no duplicate event"
     );
+}
+
+#[tokio::test]
+async fn pull_request_detail_fields_round_trip_from_sync_to_list_and_single_views() {
+    let h = Harness::connected().await;
+    h.add_repo("1001", "acme", "alpha", T0 + 1_000).await;
+    let now = T0 + 10_000;
+    h.api.queue(
+        "acme",
+        "alpha",
+        ok_page(
+            vec![pr("111", 7, "Rich PR", GitHubPullRequestState::Open)],
+            Some("etag-rich"),
+            false,
+        ),
+    );
+    h.sync(now, &default_policy()).await.unwrap();
+
+    let view = list_github_pull_requests(&h.database, now + 1)
+        .await
+        .unwrap();
+    let row = view.pull_requests.first().expect("synced PR is listed");
+    assert_eq!(row.source_branch.as_deref(), Some("feature/pr-view"));
+    assert_eq!(row.target_branch.as_deref(), Some("main"));
+    assert_eq!(row.body.as_deref(), Some("PR body from GitHub"));
+    assert_eq!(row.mergeable, Some(true));
+    assert_eq!(row.comments_count, Some(2));
+    assert_eq!(row.details_synced_at, Some(now));
+
+    let record = h.record("1001", "111").await;
+    assert_eq!(record.source_branch, row.source_branch);
+    assert_eq!(record.target_branch, row.target_branch);
+    assert_eq!(record.body, row.body);
+    assert_eq!(record.mergeable, row.mergeable);
+    assert_eq!(record.comments_count, row.comments_count);
+
+    let single = get_github_pull_request(&h.database, "1001", "111", now + 1)
+        .await
+        .unwrap();
+    assert_eq!(single.source_branch, row.source_branch);
+    assert_eq!(single.target_branch, row.target_branch);
+    assert_eq!(single.mergeable, Some(true));
+    assert_eq!(single.comments_count, Some(2));
 }

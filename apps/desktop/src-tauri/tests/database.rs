@@ -1,4 +1,4 @@
-use std::fs;
+﻿use std::fs;
 use std::path::Path;
 
 use devdesk_lib::application::{create_persistence_check, inspect_health, list_persistence_checks};
@@ -28,8 +28,8 @@ async fn fresh_app_data_creates_migrated_wal_database_with_enabled_foreign_keys(
     assert_eq!(health.journal_mode.to_lowercase(), "wal");
     assert!(health.foreign_keys);
     assert!(!health.sqlite_version.is_empty());
-    assert_eq!(health.migration_version, 21);
-    assert_eq!(health.migrations.len(), 21);
+    assert_eq!(health.migration_version, 22);
+    assert_eq!(health.migrations.len(), 22);
     assert_eq!(health.migrations[0].version, 1);
     assert!(health.migrations[0].success);
     assert_eq!(health.migrations[1].version, 2);
@@ -79,15 +79,15 @@ async fn saved_probe_survives_closing_and_reopening_database() {
     assert_eq!(checks[0].note, "survives restart");
     assert_eq!(checks[0].created_at, 1_797_610_000_000);
     let health = inspect_health(&reopened).await.unwrap();
-    assert_eq!(health.migration_version, 21);
-    assert_eq!(health.migrations.len(), 21);
+    assert_eq!(health.migration_version, 22);
+    assert_eq!(health.migrations.len(), 22);
     assert_eq!(
         health
             .migrations
             .iter()
             .map(|migration| migration.version)
             .collect::<Vec<_>>(),
-        vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]
+        vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22]
     );
 }
 
@@ -118,7 +118,7 @@ async fn health_report_serializes_stable_camel_case_contract() {
     assert!(value.get("databasePath").is_some());
     assert_eq!(value["journalMode"], "wal");
     assert_eq!(value["foreignKeys"], true);
-    assert_eq!(value["migrationVersion"], 21);
+    assert_eq!(value["migrationVersion"], 22);
     assert!(value["migrations"].is_array());
     assert!(value.get("checkedAt").is_some());
 }

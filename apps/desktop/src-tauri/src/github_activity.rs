@@ -647,6 +647,11 @@ mod tests {
             source_updated_at: Some(9_999_999),
             merged_at,
             closed_at,
+            body: None,
+            source_branch: None,
+            target_branch: None,
+            mergeable: None,
+            comments_count: None,
         }
     }
 
@@ -668,6 +673,12 @@ mod tests {
             source_updated_at: Some(1_600_000),
             merged_at: None,
             closed_at: None,
+            body: None,
+            source_branch: None,
+            target_branch: None,
+            mergeable: None,
+            comments_count: None,
+            details_synced_at: None,
             first_seen_at: 1_500_000,
             last_synced_at: 1_500_000,
             last_confirmed_at: 1_500_000,
@@ -691,6 +702,11 @@ mod tests {
             source_created_at: Some(1_500_000),
             source_updated_at: Some(9_999_999),
             closed_at,
+            labels: None,
+            assignees: None,
+            milestone_title: None,
+            comments_count: None,
+            body: None,
         }
     }
 
@@ -706,6 +722,12 @@ mod tests {
             source_created_at: Some(1_500_000),
             source_updated_at: Some(1_600_000),
             closed_at: None,
+            labels: None,
+            assignees: None,
+            milestone_title: None,
+            comments_count: None,
+            body: None,
+            details_synced_at: None,
             first_seen_at: 1_500_000,
             last_synced_at: 1_500_000,
             last_confirmed_at: 1_500_000,

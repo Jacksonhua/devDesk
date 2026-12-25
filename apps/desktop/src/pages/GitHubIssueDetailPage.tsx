@@ -8,14 +8,11 @@ import {
   type GitHubIssue,
   type Source,
 } from '../api';
-import { Button, PageHeader, StatePanel, StatusBadge } from '../ui';
+import { Button, StatePanel, StatusBadge } from '../ui';
 import {
   SOURCE_FRESHNESS_LABEL,
-  SOURCE_HEALTH_LABEL,
   findGithubSource,
-  formatSourceTtl,
   sourceFreshnessTone,
-  sourceHealthTone,
 } from './sourceFormat';
 import { isoDateTime, localTimestamp } from './projectFormat';
 import { GITHUB_ISSUE_STATE_LABEL, githubIssueStateTone } from './githubIssueFormat';
@@ -37,83 +34,67 @@ function Fact({
   name,
   label,
   children,
-  wide = false,
 }: {
   name: string;
   label: ReactNode;
   children: ReactNode;
-  wide?: boolean;
 }) {
   return (
-    <div data-field={name} className={wide ? 'github-detail-wide' : undefined}>
+    <div data-field={name} className="github-aside-fact">
       <dt>{label}</dt>
       <dd>{children}</dd>
     </div>
   );
 }
 
-function GitHubSourceHealthBlock({ source }: { source: Source }) {
-  return (
-    <div className="github-detail-source-health" data-health={source.health.status}>
-      <h3>GitHub 来源健康</h3>
-      {!source.enabled && (
-        <p className="github-detail-note">
-          GitHub 来源已停用；请在 Settings 的 GitHub 连接区域重新启用后再同步。
-        </p>
-      )}
-      <div className="source-fact-value">
-        <StatusBadge tone={sourceHealthTone(source.health.status)}>
-          {source.health.status}
-        </StatusBadge>
-        <span className="source-status-label">
-          {SOURCE_HEALTH_LABEL[source.health.status]}
-        </span>
+function IssueBody({ issue }: { issue: GitHubIssue }) {
+  if (issue.body !== null && issue.body.trim() !== '') {
+    return (
+      <div className="github-markdown-body" data-field="body">
+        {issue.body}
       </div>
-      {source.health.reason && (
-        <p className="source-reason">
-          {source.health.reason.message}
-          <span className="source-reason-code">{source.health.reason.code}</span>
-        </p>
-      )}
-      <p className="source-time">
-        {source.health.checkedAt !== null ? (
-          <>
-            健康检查于{' '}
-            <time dateTime={isoDateTime(source.health.checkedAt)}>
-              {localTimestamp(source.health.checkedAt)}
-            </time>
-          </>
-        ) : (
-          '尚未检查'
-        )}
+    );
+  }
+  if (issue.detailsSyncedAt === null) {
+    return (
+      <p className="github-empty-copy" data-field="body">
+        正文尚未同步。当前快照只包含最小字段，下次同步后会回填 Issue 正文。
       </p>
+    );
+  }
+  return <p className="github-empty-copy" data-field="body">暂无描述。</p>;
+}
 
-      <div className="github-detail-source-freshness">
-        <span className="metric-label">来源数据鲜度 · SOURCE FRESHNESS</span>
-        <div className="source-fact-value">
-          <StatusBadge tone={sourceFreshnessTone(source.freshness)}>
-            {source.freshness}
-          </StatusBadge>
-          <span className="source-status-label">
-            {SOURCE_FRESHNESS_LABEL[source.freshness]}
-          </span>
-        </div>
-        <p className="source-time">
-          {source.lastSuccessAt !== null ? (
-            <>
-              最后成功确认{' '}
-              <time dateTime={isoDateTime(source.lastSuccessAt)}>
-                {localTimestamp(source.lastSuccessAt)}
-              </time>
-            </>
-          ) : (
-            '尚无成功确认'
-          )}
-        </p>
-        <p className="source-time">内部 TTL：{formatSourceTtl(source.ttlMs)}（只读）</p>
-      </div>
-    </div>
+function IssueComments({ issue }: { issue: GitHubIssue }) {
+  if (issue.commentsCount === null) {
+    return <p className="github-empty-copy">评论数量与讨论时间线尚未同步。</p>;
+  }
+  if (issue.commentsCount === 0) {
+    return <p className="github-empty-copy">暂无评论。</p>;
+  }
+  return (
+    <p className="github-empty-copy">
+      GitHub 报告 {issue.commentsCount} 条评论；评论内容与讨论时间线尚未同步。
+    </p>
   );
+}
+
+function LabelsValue({ issue }: { issue: GitHubIssue }) {
+  if (issue.labels === null) return <span className="github-unknown-inline">未获取</span>;
+  if (issue.labels.length === 0) return <span className="github-muted-inline">无标签</span>;
+  return (
+    <span className="github-label-list">
+      {issue.labels.map((label) => (
+        <span className="github-label-chip" key={label}>{label}</span>
+      ))}
+    </span>
+  );
+}
+
+function AssigneesValue({ issue }: { issue: GitHubIssue }) {
+  if (issue.assignees === null) return <span className="github-unknown-inline">未获取</span>;
+  if (issue.assignees.length === 0) return <span className="github-muted-inline">未分配</span>;
+  return <span>{issue.assignees.map((login) => `@${login}`).join('、')}</span>;
 }
 
 export function GitHubIssueDetailPage({ api = tauriApi }: GitHubIssueDetailPageProps) {
@@ -206,17 +187,17 @@ export function GitHubIssueDetailPage({ api = tauriApi }: GitHubIssueDetailPageP
         <StatePanel
           kind="loading"
           title="正在读取 Issue 详情…"
-          description="通过 Tauri IPC 读取本地已同步的 Issue 快照与同步诊断；不会访问 GitHub。"
+          description="通过 Tauri IPC 读取本地已同步的 Issue 快照；不会访问 GitHub。"
         />
       )}
 
       {showLoadError && (
         <>
-          <PageHeader
-            eyebrow="CONNECTIONS / GITHUB / ISSUE"
-            title="Issue 详情"
-            description="无法读取这个已同步的 Issue。"
-          />
+          <div className="github-entity-header">
+            <p className="github-entity-crumbs">GitHub Issue</p>
+            <h1>Issue 详情</h1>
+            <p className="github-entity-sub">无法读取这个已同步的 Issue。</p>
+          </div>
           <StatePanel
             kind="error"
             title="无法读取 Issue 详情"
@@ -231,185 +212,161 @@ export function GitHubIssueDetailPage({ api = tauriApi }: GitHubIssueDetailPageP
 
       {showIssue && issue && (
         <>
-          <PageHeader
-            eyebrow="CONNECTIONS / GITHUB / ISSUE"
-            title={issue.title}
-            description="以（仓库外部 ID，Issue 外部 ID）为稳定身份的本地只读 Issue 快照；number 只在所属仓库内唯一，来源时间仅作元数据展示。"
-            actions={(
-              <>
-                <Link className="ui-link-button" to={`/github/${issue.repositoryId}`}>
-                  查看所属 GitHub 仓库
-                </Link>
+          <header className="github-entity-header">
+            <p className="github-entity-crumbs">
+              <Link to={`/github/${issue.repositoryId}`}>{issue.repositoryFullName}</Link>
+              <span aria-hidden="true">·</span>
+              <span>Issue</span>
+            </p>
+            <div className="github-entity-title-row">
+              <span className="github-entity-number">#{issue.number}</span>
+              <h1 data-field="title">{issue.title}</h1>
+              <span data-field="state">
+                <StatusBadge tone={githubIssueStateTone(issue.state)}>
+                  {GITHUB_ISSUE_STATE_LABEL[issue.state]}
+                </StatusBadge>
+              </span>
+              {issue.missingAt !== null && (
+                <span className="github-inline-flag is-kept">当前 GitHub 列表未返回 · 历史保留</span>
+              )}
+            </div>
+            <p className="github-entity-sub">
+              创建于 {issue.sourceCreatedAt !== null ? (
+                <time dateTime={isoDateTime(issue.sourceCreatedAt)}>
+                  {localTimestamp(issue.sourceCreatedAt)}
+                </time>
+              ) : '未提供'}
+              {' · '}更新于 {issue.sourceUpdatedAt !== null ? (
+                <time dateTime={isoDateTime(issue.sourceUpdatedAt)}>
+                  {localTimestamp(issue.sourceUpdatedAt)}
+                </time>
+              ) : '未提供'}
+            </p>
+          </header>
+
+          {sourceError && (
+            <p className="form-message is-error" role="alert">
+              无法读取 GitHub 来源状态：{sourceError}
+            </p>
+          )}
+
+          <div className="github-detail-layout">
+            <main className="github-detail-main">
+              <section className="github-content-card" aria-labelledby="github-issue-body-title">
+                <h2 id="github-issue-body-title">描述</h2>
+                <IssueBody issue={issue} />
+              </section>
+
+              <section className="github-content-card" aria-labelledby="github-issue-comments-title">
+                <h2 id="github-issue-comments-title">评论与讨论</h2>
+                <IssueComments issue={issue} />
+              </section>
+
+              <details className="github-detail-tech">
+                <summary>技术标识与快照诊断</summary>
+                <dl className="github-tech-facts">
+                  <Fact name="repositoryId" label="仓库外部 ID">
+                    <code>{issue.repositoryId}</code>
+                  </Fact>
+                  <Fact name="issueId" label="Issue 外部 ID">
+                    <code>{issue.issueId}</code>
+                  </Fact>
+                  <Fact name="firstSeenAt" label="首次发现">
+                    <TimeValue value={issue.firstSeenAt} empty="尚未记录" />
+                  </Fact>
+                  <Fact name="lastConfirmedAt" label="最近成功确认">
+                    <TimeValue value={issue.lastConfirmedAt} empty="尚未记录" />
+                  </Fact>
+                  <Fact name="refreshedInLatest" label="最近一次同步覆盖">
+                    {issue.refreshedInLatest ? '已确认' : '未覆盖'}
+                  </Fact>
+                  <Fact name="missingAt" label="当前列表缺失标记">
+                    {issue.missingAt === null ? '未标记缺失' : (
+                      <>
+                        <TimeValue value={issue.missingAt} />
+                        <span className="github-detail-note">
+                          当前 GitHub 列表未返回该 Issue · 历史快照保留
+                        </span>
+                      </>
+                    )}
+                    <span className="github-detail-note">
+                      只有完整成功枚举未返回它时才会标记；未覆盖不能说明仍存在或 GitHub 当前返回了它。
+                    </span>
+                  </Fact>
+                </dl>
+              </details>
+            </main>
+
+            <aside className="github-detail-aside" aria-label="Issue 元信息">
+              <section className="github-aside-card">
+                <h2>元信息</h2>
+                <dl className="github-aside-facts">
+                  <Fact name="repositoryFullName" label="仓库">
+                    <Link to={`/github/${issue.repositoryId}`}>{issue.repositoryFullName}</Link>
+                  </Fact>
+                  <Fact name="authorLogin" label="作者">
+                    {issue.authorLogin !== null ? `@${issue.authorLogin}` : '未提供'}
+                  </Fact>
+                  <Fact name="labels" label="Labels">
+                    <LabelsValue issue={issue} />
+                  </Fact>
+                  <Fact name="assignees" label="Assignee">
+                    <AssigneesValue issue={issue} />
+                  </Fact>
+                  <Fact name="milestoneTitle" label="Milestone">
+                    {issue.milestoneTitle !== null
+                      ? issue.milestoneTitle
+                      : issue.detailsSyncedAt === null
+                        ? <span className="github-unknown-inline">未获取</span>
+                        : <span className="github-muted-inline">未设置</span>}
+                  </Fact>
+                  <Fact name="commentsCount" label="评论">
+                    {issue.commentsCount === null
+                      ? <span className="github-unknown-inline">未获取</span>
+                      : `${issue.commentsCount} 条`}
+                  </Fact>
+                  <Fact name="sourceCreatedAt" label="创建时间">
+                    <TimeValue value={issue.sourceCreatedAt} />
+                  </Fact>
+                  <Fact name="sourceUpdatedAt" label="更新时间">
+                    <TimeValue value={issue.sourceUpdatedAt} />
+                  </Fact>
+                  {issue.closedAt !== null && (
+                    <Fact name="closedAt" label="关闭时间">
+                      <TimeValue value={issue.closedAt} />
+                    </Fact>
+                  )}
+                </dl>
                 <a
-                  className="ui-link-button"
+                  className="github-ext-link-button"
+                  data-field="htmlUrl"
                   href={issue.htmlUrl}
                   target="_blank"
                   rel="noreferrer noopener"
                 >
-                  在 GitHub 查看 Issue
+                  在 GitHub 查看 Issue ↗
                 </a>
-              </>
-            )}
-          />
-
-          <div className="github-detail-badges">
-            <StatusBadge tone={githubIssueStateTone(issue.state)}>{issue.state}</StatusBadge>
-            <span className="source-status-label">{GITHUB_ISSUE_STATE_LABEL[issue.state]}</span>
-            <StatusBadge tone={sourceFreshnessTone(issue.freshness)}>
-              {issue.freshness}
-            </StatusBadge>
-            <span className="source-status-label">{SOURCE_FRESHNESS_LABEL[issue.freshness]}</span>
+                <p className="github-snapshot-note">
+                  数据来源：本地只读快照 · 快照更新于{' '}
+                  <span data-field="lastSyncedAt">
+                    <time dateTime={isoDateTime(issue.lastSyncedAt)}>
+                      {localTimestamp(issue.lastSyncedAt)}
+                    </time>
+                  </span>
+                  <br />
+                  鲜度：
+                  <span data-field="freshness" data-freshness={issue.freshness}>
+                    <StatusBadge tone={sourceFreshnessTone(issue.freshness)}>
+                      {SOURCE_FRESHNESS_LABEL[issue.freshness]}
+                    </StatusBadge>
+                  </span>
+                  {source === null && !sourceError && (
+                    <span className="github-muted-inline"> 来源状态未读取</span>
+                  )}
+                </p>
+              </section>
+            </aside>
           </div>
-
-          <section className="github-detail-card" aria-labelledby="github-issue-identity-title">
-            <p className="eyebrow">IDENTITY</p>
-            <h2 id="github-issue-identity-title">稳定身份与基本信息</h2>
-            <p className="panel-copy">
-              repositoryId 与 issueId 共同构成稳定身份；number 只在仓库内唯一，不是跨仓库身份。本页只展示已保存的真实字段，缺失值保持“未提供”。
-            </p>
-            <dl className="github-detail-facts">
-              <Fact name="repositoryFullName" label="所属仓库 · repositoryFullName">
-                <Link to={`/github/${issue.repositoryId}`}>{issue.repositoryFullName}</Link>
-                <span className="github-detail-note">
-                  当前仓库名称；仓库改名或转移后仍使用同一个 repositoryId。
-                </span>
-              </Fact>
-              <Fact name="repositoryId" label="GitHub Repository ID（仓库稳定身份）">
-                <code>{issue.repositoryId}</code>
-                <span className="github-detail-note">
-                  GitHub 外部 Repository ID，是所属仓库的稳定身份。
-                </span>
-              </Fact>
-              <Fact name="issueId" label="GitHub Issue ID（Issue 稳定身份）">
-                <code>{issue.issueId}</code>
-                <span className="github-detail-note">
-                  与 repositoryId 共同构成 Issue 的稳定身份，不是仓库内编号。
-                </span>
-              </Fact>
-              <Fact name="number" label="number（仓库内编号）">
-                <span>#{issue.number}</span>
-                <span className="github-detail-note">
-                  number 仅在所属仓库内唯一，不是跨仓库身份，也不用于取数。
-                </span>
-              </Fact>
-              <Fact name="title" label="标题 · title" wide>
-                {issue.title}
-              </Fact>
-              <Fact name="state" label="状态 · state">
-                <StatusBadge tone={githubIssueStateTone(issue.state)}>{issue.state}</StatusBadge>
-                <span className="source-status-label">{GITHUB_ISSUE_STATE_LABEL[issue.state]}</span>
-              </Fact>
-              <Fact name="htmlUrl" label="htmlUrl">
-                <a href={issue.htmlUrl} target="_blank" rel="noreferrer noopener">
-                  {issue.htmlUrl}
-                </a>
-              </Fact>
-              <Fact name="authorLogin" label="作者登录名 · authorLogin">
-                {issue.authorLogin ?? '未提供'}
-              </Fact>
-            </dl>
-          </section>
-
-          <section className="github-detail-card" aria-labelledby="github-issue-source-meta-title">
-            <p className="eyebrow">SOURCE METADATA</p>
-            <h2 id="github-issue-source-meta-title">来源元数据</h2>
-            <p className="panel-copy">
-              来自 GitHub 的时间只作来源元数据展示。sourceUpdatedAt（GitHub updated_at）是来源更新时间（元数据，不是事件时间），不会当作事件发生时间；未提供时保持“未提供”。
-            </p>
-            <dl className="github-detail-facts">
-              <Fact name="sourceCreatedAt" label="sourceCreatedAt（GitHub created_at，来源元数据）">
-                <TimeValue value={issue.sourceCreatedAt} />
-              </Fact>
-              <Fact
-                name="sourceUpdatedAt"
-                label="sourceUpdatedAt · 来源更新时间（元数据，不是事件时间）"
-              >
-                <TimeValue value={issue.sourceUpdatedAt} />
-              </Fact>
-              <Fact name="closedAt" label="closedAt（GitHub closed_at）">
-                <TimeValue value={issue.closedAt} />
-              </Fact>
-            </dl>
-          </section>
-
-          <section className="github-detail-card" aria-labelledby="github-issue-sync-title">
-            <p className="eyebrow">LOCAL SYNC DIAGNOSTICS</p>
-            <h2 id="github-issue-sync-title">本地同步诊断</h2>
-            <p className="panel-copy">
-              本地确认时间、数据鲜度与最近一次 Issue 同步覆盖分别记录；同步失败不会伪造 Source Health，也不会把 TTL 内的数据立即标为过期。
-            </p>
-            <dl className="github-detail-facts">
-              <Fact name="firstSeenAt" label="firstSeenAt（首次发现）">
-                <TimeValue value={issue.firstSeenAt} empty="尚未记录" />
-              </Fact>
-              <Fact name="lastSyncedAt" label="lastSyncedAt（最近快照写入）">
-                <TimeValue value={issue.lastSyncedAt} empty="尚未记录" />
-              </Fact>
-              <Fact name="lastConfirmedAt" label="lastConfirmedAt（最近成功确认）">
-                <TimeValue value={issue.lastConfirmedAt} empty="尚未记录" />
-              </Fact>
-              <Fact name="freshness" label="数据鲜度 · FRESHNESS">
-                <StatusBadge tone={sourceFreshnessTone(issue.freshness)}>
-                  {issue.freshness}
-                </StatusBadge>
-                <span className="source-status-label">
-                  {SOURCE_FRESHNESS_LABEL[issue.freshness]}
-                </span>
-              </Fact>
-              <Fact name="refreshedInLatest" label="最近一次 Issue 同步覆盖 · refreshedInLatest">
-                {issue.refreshedInLatest ? (
-                  <>
-                    <span>已确认</span>
-                    <span className="github-detail-note">
-                      最近一次 Issue 同步覆盖了这个 Issue。
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    <span>未覆盖</span>
-                    <span className="github-detail-note">
-                      最近一次 Issue 同步未确认这个 Issue；保留旧的确认时间与快照。
-                    </span>
-                  </>
-                )}
-              </Fact>
-              <Fact name="missingAt" label="missingAt（当前列表缺失标记）">
-                {issue.missingAt === null ? (
-                  <>
-                    <span>未标记缺失</span>
-                    <span className="github-detail-note">
-                      只有完整成功枚举未返回它时才会标记；未覆盖不能说明仍存在，也不能说明 GitHub 当前返回了它。
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    <TimeValue value={issue.missingAt} />
-                    <span className="github-detail-note">
-                      当前 GitHub 列表未返回该 Issue · 历史快照保留
-                    </span>
-                  </>
-                )}
-              </Fact>
-            </dl>
-
-            {source && <GitHubSourceHealthBlock source={source} />}
-
-            {sourceError && (
-              <p className="form-message is-error" role="alert">
-                无法读取 GitHub 来源状态：{sourceError}
-              </p>
-            )}
-
-            {!source && !sourceError && !loading && (
-              <p className="github-source-missing" role="status">
-                GitHub 来源尚未初始化或尚未连接。本页不会显示虚构的健康状态或数据鲜度。
-              </p>
-            )}
-
-            <p className="github-detail-note-text">
-              此页面只读展示已同步的本地快照与诊断，不提供评论、修改、关闭、标签、评审或任何 GitHub 写入入口。
-            </p>
-          </section>
         </>
       )}
     </div>

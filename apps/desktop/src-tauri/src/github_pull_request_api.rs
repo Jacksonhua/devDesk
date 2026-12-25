@@ -63,6 +63,18 @@ pub struct GitHubPullRequestSnapshot {
     pub source_updated_at: Option<i64>,
     pub merged_at: Option<i64>,
     pub closed_at: Option<i64>,
+    /// PR body (Markdown text kept verbatim; never rendered as raw HTML).
+    pub body: Option<String>,
+    /// Source branch (`head.ref`); `None` when the response omitted it.
+    pub source_branch: Option<String>,
+    /// Target branch (`base.ref`); `None` when the response omitted it.
+    pub target_branch: Option<String>,
+    /// GitHub's mergeability when the list response actually supplies it.
+    /// List responses frequently return null (computed lazily per-PR); null is
+    /// kept as unknown and never presented as "not mergeable".
+    pub mergeable: Option<bool>,
+    /// Count of issue-style comments on the PR when supplied by the response.
+    pub comments_count: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -264,6 +276,12 @@ struct RawUser {
 }
 
 #[derive(Deserialize)]
+struct RawRef {
+    #[serde(rename = "ref", default)]
+    name: Option<String>,
+}
+
+#[derive(Deserialize)]
 struct RawPullRequest {
     id: i64,
     number: i64,
@@ -282,6 +300,16 @@ struct RawPullRequest {
     closed_at: Option<String>,
     #[serde(default)]
     merged_at: Option<String>,
+    #[serde(default)]
+    body: Option<String>,
+    #[serde(default)]
+    head: Option<RawRef>,
+    #[serde(default)]
+    base: Option<RawRef>,
+    #[serde(default)]
+    mergeable: Option<bool>,
+    #[serde(default)]
+    comments: Option<i64>,
 }
 
 impl RawPullRequest {
@@ -316,6 +344,15 @@ impl RawPullRequest {
             .and_then(|user| user.login)
             .map(|login| login.trim().to_string())
             .filter(|login| !login.is_empty());
+        if self.comments.is_some_and(|count| count < 0) {
+            return Err(protocol_error());
+        }
+        let branch = |value: Option<RawRef>| {
+            value
+                .and_then(|reference| reference.name)
+                .map(|name| name.trim().to_string())
+                .filter(|name| !name.is_empty())
+        };
         Ok(GitHubPullRequestSnapshot {
             pull_request_id: self.id.to_string(),
             number: self.number,
@@ -328,13 +365,18 @@ impl RawPullRequest {
             source_updated_at,
             merged_at,
             closed_at,
+            body: self.body,
+            source_branch: branch(self.head),
+            target_branch: branch(self.base),
+            mergeable: self.mergeable,
+            comments_count: self.comments,
         })
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::link_has_next;
+    use super::{link_has_next, RawPullRequest};
 
     #[test]
     fn link_header_next_detection_is_case_and_quote_tolerant() {
@@ -346,5 +388,54 @@ mod tests {
             "<https://api.github.com/x?page=1>; rel=\"prev\", <https://api.github.com/x?page=1>; rel=\"first\""
         ));
         assert!(!link_has_next(""));
+    }
+
+    #[test]
+    fn raw_pull_request_parses_branches_body_mergeable_and_comment_count() {
+        let value = serde_json::json!({
+            "id": 21,
+            "number": 7,
+            "title": "Rich PR",
+            "state": "open",
+            "html_url": "https://github.com/acme/alpha/pull/7",
+            "user": { "login": "octocat" },
+            "head": { "ref": " feature/pr-view " },
+            "base": { "ref": "main" },
+            "body": "PR body from GitHub",
+            "mergeable": false,
+            "comments": 2
+        });
+        let snapshot = serde_json::from_value::<RawPullRequest>(value)
+            .unwrap()
+            .into_snapshot()
+            .unwrap();
+        assert_eq!(snapshot.source_branch.as_deref(), Some("feature/pr-view"));
+        assert_eq!(snapshot.target_branch.as_deref(), Some("main"));
+        assert_eq!(snapshot.body.as_deref(), Some("PR body from GitHub"));
+        assert_eq!(snapshot.mergeable, Some(false));
+        assert_eq!(snapshot.comments_count, Some(2));
+    }
+
+    #[test]
+    fn raw_pull_request_keeps_null_mergeable_unknown_not_false() {
+        let value = serde_json::json!({
+            "id": 22,
+            "number": 8,
+            "title": "PR with lazy mergeability",
+            "state": "closed",
+            "html_url": "https://github.com/acme/alpha/pull/8",
+            "head": { "ref": "" },
+            "base": null,
+            "mergeable": null
+        });
+        let snapshot = serde_json::from_value::<RawPullRequest>(value)
+            .unwrap()
+            .into_snapshot()
+            .unwrap();
+        assert_eq!(snapshot.source_branch, None);
+        assert_eq!(snapshot.target_branch, None);
+        assert_eq!(snapshot.mergeable, None);
+        assert_eq!(snapshot.comments_count, None);
+        assert_eq!(snapshot.body, None);
     }
 }
