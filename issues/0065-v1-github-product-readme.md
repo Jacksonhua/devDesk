@@ -4,8 +4,9 @@ title: "V1 1.0 的 GitHub 产品首页 README"
 milestone: M4
 type: AFK
 label: ready-for-agent
-status: open
+status: in_progress
 blocked_by: []
+started_at: 2026-12-25T15:33:10.412Z
 ---
 
 # 0065 — V1 1.0 的 GitHub 产品首页 README
