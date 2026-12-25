@@ -26,6 +26,52 @@ export interface PersistenceCheck {
   createdAt: number;
 }
 
+/** Local-only database storage facts for Settings. Sizes are diagnostics, not health failures. */
+export interface BackupOverview {
+  backupDirectory: string;
+  databaseBytes: number;
+  walBytes: number;
+  backupCount: number;
+  backupBytes: number;
+  anomalies: string[];
+  currentSchemaVersion: number;
+  latestSupportedSchemaVersion: number;
+}
+
+/**
+ * Result of a completed, integrity-checked SQLite backup (or validation of an existing one).
+ * `integrityCheck: "ok"` is returned by the backend only after SQLite accepted the file as a
+ * DevDesk database with a known migration history.
+ */
+export interface BackupInfo {
+  path: string;
+  fileName: string;
+  sizeBytes: number;
+  checkedAt: number;
+  integrityCheck: string;
+  schemaVersion: number;
+  latestSupportedSchemaVersion: number;
+  requiresMigration: boolean;
+  sha256: string;
+}
+
+/** Result of replacing the current database with a validated backup. */
+export interface RestoreResult {
+  backup: BackupInfo;
+  migrationVersion: number;
+  checkedAt: number;
+}
+
+/** Explicit manual backup/restore surface. It never uploads data or deletes old backups. */
+export interface BackupApi {
+  getOverview(): Promise<BackupOverview>;
+  pickDirectory(): Promise<string | null>;
+  pickBackupFile(): Promise<string | null>;
+  createBackup(destinationDir: string): Promise<BackupInfo>;
+  validateBackup(backupPath: string): Promise<BackupInfo>;
+  restoreBackup(backupPath: string): Promise<RestoreResult>;
+}
+
 /** A real database open/migration failure produced by the Rust startup layer. */
 export interface StartupFailure {
   /** Stable reason code used for support: e.g. migration-failed, corrupt-database, permission-denied. */
@@ -952,6 +998,11 @@ export interface DesktopApi {
   /** Re-runs the real database initialization and returns the new status. */
   retryStartup(): Promise<StartupStatus>;
   getHealth(): Promise<HealthReport>;
+  /**
+   * Optional domain-specific injection for Settings tests. The production Tauri API always
+   * supplies it; older test factories may omit it.
+   */
+  backup?: BackupApi;
   listPersistenceChecks(): Promise<PersistenceCheck[]>;
   createPersistenceCheck(note: string): Promise<PersistenceCheck>;
   /** Confirmed Projects only; candidates live only in the scan result. */
@@ -1153,6 +1204,31 @@ export const tauriApi: DesktopApi = {
   getStartupStatus: () => invoke<StartupStatus>('get_startup_status'),
   retryStartup: () => invoke<StartupStatus>('retry_startup'),
   getHealth: () => invoke<HealthReport>('get_database_health'),
+  backup: {
+    getOverview: () => invoke<BackupOverview>('get_backup_overview'),
+    pickDirectory: async () => {
+      const selected = await openDialog({
+        directory: true,
+        multiple: false,
+        title: '选择备份目录',
+      });
+      return selected ?? null;
+    },
+    pickBackupFile: async () => {
+      const selected = await openDialog({
+        directory: false,
+        multiple: false,
+        title: '选择 DevDesk 备份文件',
+      });
+      return selected ?? null;
+    },
+    createBackup: (destinationDir: string) =>
+      invoke<BackupInfo>('create_database_backup', { destinationDir }),
+    validateBackup: (backupPath: string) =>
+      invoke<BackupInfo>('validate_database_backup', { backupPath }),
+    restoreBackup: (backupPath: string) =>
+      invoke<RestoreResult>('restore_database_backup', { backupPath }),
+  },
   listPersistenceChecks: () => invoke<PersistenceCheck[]>('list_persistence_checks'),
   createPersistenceCheck: (note: string) => invoke<PersistenceCheck>('create_persistence_check', { note }),
   listProjects: () => invoke<Project[]>('list_projects'),

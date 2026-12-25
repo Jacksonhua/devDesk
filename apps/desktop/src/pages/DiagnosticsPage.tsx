@@ -10,6 +10,7 @@ import {
 } from '../api';
 import { Button, StatePanel, StatusBadge } from '../ui';
 import { ThemeToggleButton } from '../ThemeToggleButton';
+import { DatabaseBackupPanel } from './DatabaseBackupPanel';
 import { GitHubConnectionPanel } from './GitHubConnectionPanel';
 import { SourcesPanel } from './SourcesPanel';
 
@@ -42,8 +43,8 @@ export default function DiagnosticsPage({ api = tauriApi }: DiagnosticsPageProps
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  async function refresh() {
-    setLoading(true);
+  async function refresh(showLoading = true) {
+    if (showLoading) setLoading(true);
     setLoadError(null);
     try {
       const [report, savedChecks] = await Promise.all([
@@ -56,7 +57,7 @@ export default function DiagnosticsPage({ api = tauriApi }: DiagnosticsPageProps
       setHealth(null);
       setLoadError(errorMessage(error));
     } finally {
-      setLoading(false);
+      if (showLoading) setLoading(false);
     }
   }
 
@@ -178,6 +179,13 @@ export default function DiagnosticsPage({ api = tauriApi }: DiagnosticsPageProps
                 <strong>v{health.migrationVersion}</strong>
               </article>
             </section>
+
+            {api.backup && (
+              <DatabaseBackupPanel
+                api={api.backup}
+                onRestored={() => refresh(false)}
+              />
+            )}
 
             <div className="lower-grid">
               <section className="panel migrations" aria-labelledby="migrations-title">

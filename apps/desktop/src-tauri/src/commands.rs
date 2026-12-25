@@ -1,7 +1,10 @@
+use std::path::Path;
+
 use crate::activity;
 use crate::agent_projects;
 use crate::agents::{self, AgentProviderView};
 use crate::application;
+use crate::backup::{self, BackupError, BackupInfo, BackupOverview, RestoreResult};
 use crate::credential_store::OsCredentialStore;
 use crate::domain::{
     ActivityEvent, HealthReport, PersistenceCheck, Project, ProjectError, RemoteLocatorKind,
@@ -48,6 +51,32 @@ pub fn get_startup_status(state: tauri::State<'_, AppState>) -> StartupStatus {
 #[tauri::command]
 pub async fn retry_startup(state: tauri::State<'_, AppState>) -> Result<StartupStatus, String> {
     Ok(state.retry_startup().await)
+}
+
+#[tauri::command]
+pub fn get_backup_overview(state: tauri::State<'_, AppState>) -> BackupOverview {
+    state.backup_overview()
+}
+
+#[tauri::command]
+pub async fn create_database_backup(
+    destination_dir: String,
+    state: tauri::State<'_, AppState>,
+) -> Result<BackupInfo, BackupError> {
+    state.create_backup(Path::new(&destination_dir)).await
+}
+
+#[tauri::command]
+pub async fn validate_database_backup(backup_path: String) -> Result<BackupInfo, BackupError> {
+    backup::validate_backup(Path::new(&backup_path)).await
+}
+
+#[tauri::command]
+pub async fn restore_database_backup(
+    backup_path: String,
+    state: tauri::State<'_, AppState>,
+) -> Result<RestoreResult, BackupError> {
+    state.restore_backup(Path::new(&backup_path)).await
 }
 
 #[tauri::command]
