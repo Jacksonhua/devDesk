@@ -4,8 +4,9 @@ title: "GitHub Issues / Pull Requests 列表与详情页面重构（含字段扩
 milestone: M3
 type: AFK
 label: ready-for-agent
-status: open
+status: in_progress
 blocked_by: []
+started_at: 2026-12-25T13:37:38.499Z
 ---
 
 # 0063 — GitHub Issues / Pull Requests 列表与详情页面重构（含字段扩展）
