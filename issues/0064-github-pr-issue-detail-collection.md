@@ -24,7 +24,7 @@ started_at: 2026-12-25T14:17:31.024Z
 - [x] PR 详情页展示 Review 状态与审查记录、评论正文、Review 评论讨论、Commits、Files Changed（文件名/增删统计，不显示 patch 源码）与真实 Mergeable。
 - [x] PR 列表显示基于真实 Review/CI/Mergeable 数据的摘要；无权限/未同步/真实无数据/失败可以区分，未知绝不显示为成功或失败。
 - [x] 权限文档更新：说明新增 Checks: Read 与 Commit statuses: Read 的必要性、需 GitHub App 所有者重新批准；同步 UI 在权限不足时给出明确可行动原因。
-- [ ] 测试覆盖各新客户端解析、存储往返、部分失败/权限不足保持历史、UI 渲染空态/未知/权限态与只读无写操作；不影响既有 GitHub 功能。
+- [x] 测试覆盖各新客户端解析、存储往返、部分失败/权限不足保持历史、UI 渲染空态/未知/权限态与只读无写操作；不影响既有 GitHub 功能。
 - [ ] cargo fmt --check、cargo clippy --all-targets -- -D warnings、cargo test --all-targets、pnpm --dir apps/desktop build 与前端全量测试通过。
 
 ## Blocked by
