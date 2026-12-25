@@ -26,7 +26,7 @@ started_at: 2026-12-25T15:51:24.296Z
 - [x] 15 分钟窗口只用于页面进入：10 分钟定时器、visibilitychange 回到窗口与手动刷新仍按原 Source refreshIntervalMs／无条件规则工作，行为不回退；TTL、refreshIntervalMs、Source 默认值与后端契约不变。
 - [x] Project 详情进入页：所有 ProjectPath 的 lastVerifiedAt 都在 15 分钟以内时跳过自动 refreshProject；任一缺失或过旧时仍自动观察一次；手动「刷新观察」及失败重试不变；既有自动观察加载、竞态保护与错误展示不回退。
 - [x] 新增聚焦前端回归测试覆盖 15 分钟边界、scope 过滤、最近同步失败不顺延复用、冷启动门控立即放行与仍需等待、定时器仍按周期刷新、Project 详情跳过与过期仍刷新；直接受影响的既有 autoRefresh／startupRefresh／Projects 等测试通过。
-- [ ] 文档记录页面进入复用窗口的判定、边界与不适用范围；`pnpm --dir apps/desktop build`、前端全量测试与 `cargo fmt --all -- --check`（如无 Rust 改动可注明）通过，并如实列出验证结果。
+- [x] 文档记录页面进入复用窗口的判定、边界与不适用范围；`pnpm --dir apps/desktop build`、前端全量测试与 `cargo fmt --all -- --check`（如无 Rust 改动可注明）通过，并如实列出验证结果。
 
 ## Blocked by
 
