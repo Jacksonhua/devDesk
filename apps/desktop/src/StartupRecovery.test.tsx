@@ -135,7 +135,7 @@ describe('startup recovery screen', () => {
     expect(diagnostic.textContent).toContain(failure.reason);
     expect(screen.getByText(/DevDesk 不会自动删除数据库/)).toBeTruthy();
 
-    expect(screen.queryByText('基础链路就绪')).toBeNull();
+    expect(screen.queryByText('本地就绪')).toBeNull();
     expect(screen.queryByText('READY')).toBeNull();
     expect(screen.queryByRole('navigation', { name: '主导航' })).toBeNull();
     expect(api.getHealth).not.toHaveBeenCalled();
@@ -185,11 +185,12 @@ describe('startup recovery screen', () => {
     expect(
       await screen.findByRole('heading', { level: 1, name: 'DevDesk 无法打开本地数据库。' }),
     ).toBeTruthy();
-    expect(screen.queryByText('基础链路就绪')).toBeNull();
+    expect(screen.queryByText('本地就绪')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: '重试初始化' }));
 
-    expect(await screen.findByText('基础链路就绪')).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Settings' })).toBeTruthy();
+    expect(await screen.findByText('本地就绪')).toBeTruthy();
     expect(retryStartup).toHaveBeenCalledOnce();
     expect(api.getHealth).toHaveBeenCalledOnce();
     expect(screen.getByRole('navigation', { name: '主导航' })).toBeTruthy();
@@ -221,7 +222,7 @@ describe('startup recovery screen', () => {
     expect(screen.getByTestId('startup-diagnostic').textContent).toContain(
       'reason: Access is denied. (os error 5)',
     );
-    expect(screen.queryByText('基础链路就绪')).toBeNull();
+    expect(screen.queryByText('本地就绪')).toBeNull();
     expect(screen.queryByText('READY')).toBeNull();
     expect(api.getHealth).not.toHaveBeenCalled();
     expect(retryStartup).toHaveBeenCalledOnce();
@@ -239,7 +240,7 @@ describe('startup recovery screen', () => {
     expect(
       screen.getByRole('heading', { level: 1, name: 'DevDesk 无法打开本地数据库。' }),
     ).toBeTruthy();
-    expect(screen.queryByText('基础链路就绪')).toBeNull();
+    expect(screen.queryByText('本地就绪')).toBeNull();
     expect(api.getHealth).not.toHaveBeenCalled();
   });
 
@@ -251,9 +252,10 @@ describe('startup recovery screen', () => {
     window.location.hash = '#/settings';
     render(<App api={api} />);
 
+    fireEvent.click(await screen.findByRole('button', { name: '展开诊断' }));
     expect(await screen.findByText('无法读取本地状态')).toBeTruthy();
     expect(await screen.findByText('无法连接到桌面 IPC')).toBeTruthy();
-    expect(screen.queryByText('基础链路就绪')).toBeNull();
+    expect(screen.queryByText('本地就绪')).toBeNull();
     expect(screen.queryByText('DevDesk 无法打开本地数据库。')).toBeNull();
   });
 });

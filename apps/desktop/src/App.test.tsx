@@ -99,7 +99,7 @@ function makeApi(overrides: Partial<DesktopApi> = {}): DesktopApi {
   };
 }
 
-describe('DevDesk foundation health page', () => {
+describe('Settings overview page', () => {
   function renderSettings(api: DesktopApi) {
     window.location.hash = '#/settings';
     return render(<App api={api} />);
