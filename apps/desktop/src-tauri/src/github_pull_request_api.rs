@@ -63,6 +63,18 @@ pub struct GitHubPullRequestSnapshot {
     pub source_updated_at: Option<i64>,
     pub merged_at: Option<i64>,
     pub closed_at: Option<i64>,
+    /// PR body (Markdown text kept verbatim; never rendered as raw HTML).
+    pub body: Option<String>,
+    /// Source branch (`head.ref`); `None` when the response omitted it.
+    pub source_branch: Option<String>,
+    /// Target branch (`base.ref`); `None` when the response omitted it.
+    pub target_branch: Option<String>,
+    /// GitHub's mergeability when the list response actually supplies it.
+    /// List responses frequently return null (computed lazily per-PR); null is
+    /// kept as unknown and never presented as "not mergeable".
+    pub mergeable: Option<bool>,
+    /// Count of issue-style comments on the PR when supplied by the response.
+    pub comments_count: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -264,6 +276,12 @@ struct RawUser {
 }
 
 #[derive(Deserialize)]
+struct RawRef {
+    #[serde(rename = "ref", default)]
+    name: Option<String>,
+}
+
+#[derive(Deserialize)]
 struct RawPullRequest {
     id: i64,
     number: i64,
@@ -282,6 +300,16 @@ struct RawPullRequest {
     closed_at: Option<String>,
     #[serde(default)]
     merged_at: Option<String>,
+    #[serde(default)]
+    body: Option<String>,
+    #[serde(default)]
+    head: Option<RawRef>,
+    #[serde(default)]
+    base: Option<RawRef>,
+    #[serde(default)]
+    mergeable: Option<bool>,
+    #[serde(default)]
+    comments: Option<i64>,
 }
 
 impl RawPullRequest {
@@ -316,6 +344,15 @@ impl RawPullRequest {
             .and_then(|user| user.login)
             .map(|login| login.trim().to_string())
             .filter(|login| !login.is_empty());
+        if self.comments.is_some_and(|count| count < 0) {
+            return Err(protocol_error());
+        }
+        let branch = |value: Option<RawRef>| {
+            value
+                .and_then(|reference| reference.name)
+                .map(|name| name.trim().to_string())
+                .filter(|name| !name.is_empty())
+        };
         Ok(GitHubPullRequestSnapshot {
             pull_request_id: self.id.to_string(),
             number: self.number,
@@ -328,6 +365,11 @@ impl RawPullRequest {
             source_updated_at,
             merged_at,
             closed_at,
+            body: self.body,
+            source_branch: branch(self.head),
+            target_branch: branch(self.base),
+            mergeable: self.mergeable,
+            comments_count: self.comments,
         })
     }
 }

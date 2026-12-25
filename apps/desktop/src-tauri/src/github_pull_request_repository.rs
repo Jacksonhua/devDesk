@@ -33,6 +33,12 @@ pub struct GitHubPullRequestRecord {
     pub source_updated_at: Option<i64>,
     pub merged_at: Option<i64>,
     pub closed_at: Option<i64>,
+    pub body: Option<String>,
+    pub source_branch: Option<String>,
+    pub target_branch: Option<String>,
+    pub mergeable: Option<bool>,
+    pub comments_count: Option<i64>,
+    pub details_synced_at: Option<i64>,
     pub first_seen_at: i64,
     pub last_synced_at: i64,
     pub last_confirmed_at: i64,
@@ -52,7 +58,9 @@ pub struct GitHubPullRequestPageState {
 
 const RECORD_COLUMNS: &str = "p.repository_id, p.pull_request_id, p.number, p.title, p.state, \
      p.html_url, p.author_login, p.draft, p.source_created_at, p.source_updated_at, \
-     p.merged_at, p.closed_at, p.first_seen_at, p.last_synced_at, p.last_confirmed_at, \
+     p.merged_at, p.closed_at, p.body, p.source_branch, p.target_branch, p.mergeable, \
+     p.comments_count, p.details_synced_at, \
+     p.first_seen_at, p.last_synced_at, p.last_confirmed_at, \
      p.last_confirmed_sync_id, p.missing_at";
 
 const PAGE_COLUMNS: &str =
@@ -72,6 +80,7 @@ fn state_from_db(value: &str) -> Result<GitHubPullRequestState, sqlx::Error> {
 fn record_from_row(row: &sqlx::sqlite::SqliteRow) -> Result<GitHubPullRequestRecord, sqlx::Error> {
     let state_text: String = row.try_get("state")?;
     let draft_value: Option<i64> = row.try_get("draft")?;
+    let mergeable_value: Option<i64> = row.try_get("mergeable")?;
     Ok(GitHubPullRequestRecord {
         repository_id: row.try_get("repository_id")?,
         pull_request_id: row.try_get("pull_request_id")?,
@@ -85,6 +94,12 @@ fn record_from_row(row: &sqlx::sqlite::SqliteRow) -> Result<GitHubPullRequestRec
         source_updated_at: row.try_get("source_updated_at")?,
         merged_at: row.try_get("merged_at")?,
         closed_at: row.try_get("closed_at")?,
+        body: row.try_get("body")?,
+        source_branch: row.try_get("source_branch")?,
+        target_branch: row.try_get("target_branch")?,
+        mergeable: mergeable_value.map(|value| value != 0),
+        comments_count: row.try_get("comments_count")?,
+        details_synced_at: row.try_get("details_synced_at")?,
         first_seen_at: row.try_get("first_seen_at")?,
         last_synced_at: row.try_get("last_synced_at")?,
         last_confirmed_at: row.try_get("last_confirmed_at")?,
@@ -212,9 +227,11 @@ impl<'a> GitHubPullRequestStore<'a> {
                 "INSERT INTO github_pull_requests \
                  (repository_id, pull_request_id, number, title, state, html_url, author_login, \
                   draft, source_created_at, source_updated_at, merged_at, closed_at, \
+                  body, source_branch, target_branch, mergeable, comments_count, \
+                  details_synced_at, \
                   first_seen_at, last_synced_at, last_confirmed_at, last_confirmed_sync_id, \
                   missing_at) \
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL) \
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL) \
                  ON CONFLICT(repository_id, pull_request_id) DO UPDATE SET \
                      number = excluded.number, \
                      title = excluded.title, \
@@ -226,6 +243,12 @@ impl<'a> GitHubPullRequestStore<'a> {
                      source_updated_at = excluded.source_updated_at, \
                      merged_at = excluded.merged_at, \
                      closed_at = excluded.closed_at, \
+                     body = excluded.body, \
+                     source_branch = excluded.source_branch, \
+                     target_branch = excluded.target_branch, \
+                     mergeable = excluded.mergeable, \
+                     comments_count = excluded.comments_count, \
+                     details_synced_at = excluded.details_synced_at, \
                      last_synced_at = excluded.last_synced_at, \
                      last_confirmed_at = excluded.last_confirmed_at, \
                      last_confirmed_sync_id = excluded.last_confirmed_sync_id, \
@@ -243,6 +266,15 @@ impl<'a> GitHubPullRequestStore<'a> {
             .bind(item.source_updated_at)
             .bind(item.merged_at)
             .bind(item.closed_at)
+            .bind(&item.body)
+            .bind(&item.source_branch)
+            .bind(&item.target_branch)
+            .bind(
+                item.mergeable
+                    .map(|value| if value { 1_i64 } else { 0_i64 }),
+            )
+            .bind(item.comments_count)
+            .bind(now)
             .bind(now)
             .bind(now)
             .bind(now)

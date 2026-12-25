@@ -1,4 +1,4 @@
-//! 0029 — GitHubIssue read-only sync, stable composite identity, page
+﻿//! 0029 — GitHubIssue read-only sync, stable composite identity, page
 //! cursors/ETag confirmations, coverage/health rules, PR filtering and view
 //! freshness.
 //!
@@ -220,6 +220,11 @@ fn issue(id: &str, number: i64, title: &str, state: GitHubIssueState) -> GitHubI
         source_created_at: Some(1_700_000_000_000),
         source_updated_at: Some(1_700_100_000_000),
         closed_at: (state != GitHubIssueState::Open).then_some(1_700_200_000_000),
+        labels: Some(vec!["bug".to_string(), "auth".to_string()]),
+        assignees: Some(vec!["alice".to_string()]),
+        milestone_title: Some("v1.0".to_string()),
+        comments_count: Some(3),
+        body: Some("Issue body from GitHub".to_string()),
     }
 }
 
@@ -239,6 +244,11 @@ fn minimal_issue(
         source_created_at: None,
         source_updated_at: None,
         closed_at: None,
+        labels: None,
+        assignees: None,
+        milestone_title: None,
+        comments_count: None,
+        body: None,
     }
 }
 
@@ -3757,15 +3767,15 @@ async fn migration_0011_adds_github_issue_tables_and_current_schema_version() {
     let app_data = tempdir().unwrap();
     let database = initialize_database(app_data.path()).await.unwrap();
     let health = inspect_health(&database).await.unwrap();
-    assert_eq!(health.migration_version, 21);
-    assert_eq!(health.migrations.len(), 21);
+    assert_eq!(health.migration_version, 22);
+    assert_eq!(health.migrations.len(), 22);
     assert_eq!(
         health
             .migrations
             .iter()
             .map(|migration| migration.version)
             .collect::<Vec<_>>(),
-        vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]
+        vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22]
     );
     assert!(health.migrations.iter().all(|migration| migration.success));
     assert_eq!(health.migrations[9].version, 10);
@@ -3828,6 +3838,12 @@ async fn migration_0011_adds_github_issue_tables_and_current_schema_version() {
             "last_confirmed_at",
             "last_confirmed_sync_id",
             "missing_at",
+            "body",
+            "labels_json",
+            "assignees_json",
+            "milestone_title",
+            "comments_count",
+            "details_synced_at",
         ]
     );
     assert_eq!(
@@ -3839,6 +3855,17 @@ async fn migration_0011_adds_github_issue_tables_and_current_schema_version() {
         pr_columns[2..].iter().all(|column| column.3 == 0),
         "number is not a PK"
     );
+    for nullable in [
+        "body",
+        "labels_json",
+        "assignees_json",
+        "milestone_title",
+        "comments_count",
+        "details_synced_at",
+    ] {
+        let column = pr_columns.iter().find(|column| column.0 == nullable).unwrap();
+        assert_eq!(column.2, 0, "{nullable} must be nullable for honest unknowns");
+    }
 
     let page_columns: Vec<String> =
         sqlx::query_scalar("SELECT name FROM pragma_table_info('github_issue_pages') ORDER BY cid")
@@ -3868,6 +3895,7 @@ async fn migration_0011_adds_github_issue_tables_and_current_schema_version() {
         "UNIQUE (repository_id, number)",
         "CHECK (number > 0)",
         "CHECK (state IN ('OPEN','CLOSED'))",
+        "CHECK (comments_count IS NULL OR comments_count >= 0)",
         "REFERENCES github_repos(repository_id) ON DELETE RESTRICT",
         "last_confirmed_sync_id",
         "missing_at",

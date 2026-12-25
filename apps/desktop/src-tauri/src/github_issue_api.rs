@@ -69,6 +69,17 @@ pub struct GitHubIssueSnapshot {
     pub source_created_at: Option<i64>,
     pub source_updated_at: Option<i64>,
     pub closed_at: Option<i64>,
+    /// Labels returned by the Issue list response; `None` when the field was
+    /// absent (old snapshot / partial response), never conflated with `[]`.
+    pub labels: Option<Vec<String>>,
+    /// Assignee logins; `None` when the response omitted the field.
+    pub assignees: Option<Vec<String>>,
+    /// Milestone title; `None` when GitHub returned null or omitted it.
+    pub milestone_title: Option<String>,
+    /// GitHub's comment count. `Some(0)` is a real zero, `None` is unknown.
+    pub comments_count: Option<i64>,
+    /// Issue body (Markdown text kept verbatim; never rendered as raw HTML).
+    pub body: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -297,6 +308,28 @@ struct RawIssue {
     updated_at: Option<String>,
     #[serde(default)]
     closed_at: Option<String>,
+    #[serde(default)]
+    labels: Option<Vec<RawLabel>>,
+    #[serde(default)]
+    assignees: Option<Vec<RawUser>>,
+    #[serde(default)]
+    milestone: Option<RawMilestone>,
+    #[serde(default)]
+    comments: Option<i64>,
+    #[serde(default)]
+    body: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct RawLabel {
+    #[serde(default)]
+    name: String,
+}
+
+#[derive(Deserialize)]
+struct RawMilestone {
+    #[serde(default)]
+    title: String,
 }
 
 impl RawIssue {
@@ -324,6 +357,30 @@ impl RawIssue {
             .and_then(|user| user.login)
             .map(|login| login.trim().to_string())
             .filter(|login| !login.is_empty());
+        if self.comments.is_some_and(|count| count < 0) {
+            return Err(protocol_error());
+        }
+        let labels = self.labels.map(|labels| {
+            let mut seen = std::collections::HashSet::new();
+            labels
+                .into_iter()
+                .map(|label| label.name.trim().to_string())
+                .filter(|name| !name.is_empty() && seen.insert(name.clone()))
+                .collect::<Vec<_>>()
+        });
+        let assignees = self.assignees.map(|assignees| {
+            let mut seen = std::collections::HashSet::new();
+            assignees
+                .into_iter()
+                .filter_map(|user| user.login)
+                .map(|login| login.trim().to_string())
+                .filter(|login| !login.is_empty() && seen.insert(login.clone()))
+                .collect::<Vec<_>>()
+        });
+        let milestone_title = self
+            .milestone
+            .map(|milestone| milestone.title.trim().to_string())
+            .filter(|title| !title.is_empty());
         Ok(GitHubIssueSnapshot {
             issue_id: self.id.to_string(),
             number: self.number,
@@ -334,6 +391,11 @@ impl RawIssue {
             source_created_at,
             source_updated_at,
             closed_at,
+            labels,
+            assignees,
+            milestone_title,
+            comments_count: self.comments,
+            body: self.body,
         })
     }
 }

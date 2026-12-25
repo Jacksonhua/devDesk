@@ -1,4 +1,4 @@
-//! 0028 — GitHubPullRequest read-only sync, stable composite identity, page
+﻿//! 0028 — GitHubPullRequest read-only sync, stable composite identity, page
 //! cursors/ETag confirmations, coverage/health rules and view freshness.
 //!
 //! Sync tests use an injected clock, a real temporary SQLite database, an
@@ -225,6 +225,11 @@ fn pr(
         source_updated_at: Some(1_700_100_000_000),
         merged_at: (state == GitHubPullRequestState::Merged).then_some(1_700_200_000_000),
         closed_at: (state != GitHubPullRequestState::Open).then_some(1_700_200_000_000),
+        body: Some("PR body from GitHub".to_string()),
+        source_branch: Some("feature/pr-view".to_string()),
+        target_branch: Some("main".to_string()),
+        mergeable: Some(true),
+        comments_count: Some(2),
     }
 }
 
@@ -246,6 +251,11 @@ fn minimal_pr(
         source_updated_at: None,
         merged_at: None,
         closed_at: None,
+        body: None,
+        source_branch: None,
+        target_branch: None,
+        mergeable: None,
+        comments_count: None,
     }
 }
 
@@ -3488,15 +3498,15 @@ async fn migration_0010_adds_github_pull_request_tables_and_current_schema_versi
     let app_data = tempdir().unwrap();
     let database = initialize_database(app_data.path()).await.unwrap();
     let health = inspect_health(&database).await.unwrap();
-    assert_eq!(health.migration_version, 21);
-    assert_eq!(health.migrations.len(), 21);
+    assert_eq!(health.migration_version, 22);
+    assert_eq!(health.migrations.len(), 22);
     assert_eq!(
         health
             .migrations
             .iter()
             .map(|migration| migration.version)
             .collect::<Vec<_>>(),
-        vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]
+        vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22]
     );
     assert!(health.migrations.iter().all(|migration| migration.success));
     assert_eq!(health.migrations[9].version, 10);
@@ -3561,6 +3571,12 @@ async fn migration_0010_adds_github_pull_request_tables_and_current_schema_versi
             "last_confirmed_at",
             "last_confirmed_sync_id",
             "missing_at",
+            "body",
+            "source_branch",
+            "target_branch",
+            "mergeable",
+            "comments_count",
+            "details_synced_at",
         ]
     );
     assert_eq!(
@@ -3575,6 +3591,17 @@ async fn migration_0010_adds_github_pull_request_tables_and_current_schema_versi
         pr_columns[2..].iter().all(|column| column.3 == 0),
         "number is not a PK"
     );
+    for nullable in [
+        "body",
+        "source_branch",
+        "target_branch",
+        "mergeable",
+        "comments_count",
+        "details_synced_at",
+    ] {
+        let column = pr_columns.iter().find(|column| column.0 == nullable).unwrap();
+        assert_eq!(column.2, 0, "{nullable} must be nullable for honest unknowns");
+    }
 
     let page_columns: Vec<String> = sqlx::query_scalar(
         "SELECT name FROM pragma_table_info('github_pull_request_pages') ORDER BY cid",
@@ -3605,6 +3632,8 @@ async fn migration_0010_adds_github_pull_request_tables_and_current_schema_versi
         "UNIQUE (repository_id, number)",
         "CHECK (number > 0)",
         "CHECK (state IN ('OPEN','CLOSED','MERGED'))",
+        "CHECK (mergeable IS NULL OR mergeable IN (0, 1))",
+        "CHECK (comments_count IS NULL OR comments_count >= 0)",
         "REFERENCES github_repos(repository_id) ON DELETE RESTRICT",
         "last_confirmed_sync_id",
         "missing_at",

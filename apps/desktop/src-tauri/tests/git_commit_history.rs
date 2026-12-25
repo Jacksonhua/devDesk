@@ -1,4 +1,4 @@
-use std::borrow::Cow;
+﻿use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::Write as _;
@@ -1462,15 +1462,15 @@ async fn schema_adds_only_two_history_tables_with_oid_checks_and_restrict_foreig
     let health = devdesk_lib::application::inspect_health(&database)
         .await
         .unwrap();
-    assert_eq!(health.migration_version, 21);
-    assert_eq!(health.migrations.len(), 21);
+    assert_eq!(health.migration_version, 22);
+    assert_eq!(health.migrations.len(), 22);
     assert_eq!(
         health
             .migrations
             .iter()
             .map(|migration| migration.version)
             .collect::<Vec<_>>(),
-        vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]
+        vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22]
     );
     assert!(health.migrations.iter().all(|migration| migration.success));
 
@@ -1801,15 +1801,15 @@ async fn version_10_database_upgrades_to_13_and_preserves_legacy_activity_source
         .await
         .unwrap();
     assert_eq!(health.state, HealthState::Ready);
-    assert_eq!(health.migration_version, 21);
-    assert_eq!(health.migrations.len(), 21);
+    assert_eq!(health.migration_version, 22);
+    assert_eq!(health.migrations.len(), 22);
     assert_eq!(
         health
             .migrations
             .iter()
             .map(|migration| migration.version)
             .collect::<Vec<_>>(),
-        vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]
+        vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22]
     );
     assert!(health.migrations.iter().all(|migration| migration.success));
     for (table, expected) in [
@@ -1867,8 +1867,8 @@ async fn version_10_database_upgrades_to_13_and_preserves_legacy_activity_source
     let reopened_health = devdesk_lib::application::inspect_health(&reopened)
         .await
         .unwrap();
-    assert_eq!(reopened_health.migration_version, 21);
-    assert_eq!(reopened_health.migrations.len(), 21);
+    assert_eq!(reopened_health.migration_version, 22);
+    assert_eq!(reopened_health.migrations.len(), 22);
     assert_eq!(table_count(&reopened, "activity_events").await, 1);
     assert_eq!(
         table_count(&reopened, "project_path_git_commit_cursors").await,

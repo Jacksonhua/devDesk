@@ -1,4 +1,4 @@
-use std::fs;
+﻿use std::fs;
 use std::path::Path;
 
 use devdesk_lib::application::inspect_health;
@@ -77,7 +77,7 @@ async fn fresh_startup_is_ready_and_writes_structured_logs_with_placeholders() {
     assert!(matches!(outcome.status, StartupStatus::Ready));
     let health = inspect_health(&database).await.unwrap();
     assert_eq!(health.state, HealthState::Ready);
-    assert_eq!(health.migration_version, 21);
+    assert_eq!(health.migration_version, 22);
 
     let raw = raw_log(log_dir.path());
     let records = log_records(log_dir.path());

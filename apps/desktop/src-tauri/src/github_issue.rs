@@ -80,6 +80,15 @@ pub struct GitHubIssueView {
     pub source_created_at: Option<i64>,
     pub source_updated_at: Option<i64>,
     pub closed_at: Option<i64>,
+    /// Nullable rich fields from the existing GitHub Issue list response.
+    /// `None` means the snapshot predates field expansion (or GitHub omitted
+    /// it) and must stay unknown in the UI, never an empty list or zero.
+    pub labels: Option<Vec<String>>,
+    pub assignees: Option<Vec<String>>,
+    pub milestone_title: Option<String>,
+    pub comments_count: Option<i64>,
+    pub body: Option<String>,
+    pub details_synced_at: Option<i64>,
     pub first_seen_at: i64,
     pub last_synced_at: i64,
     pub last_confirmed_at: i64,
@@ -154,6 +163,12 @@ fn build_issue_view(
         source_created_at: record.source_created_at,
         source_updated_at: record.source_updated_at,
         closed_at: record.closed_at,
+        labels: record.labels.clone(),
+        assignees: record.assignees.clone(),
+        milestone_title: record.milestone_title.clone(),
+        comments_count: record.comments_count,
+        body: record.body.clone(),
+        details_synced_at: record.details_synced_at,
         first_seen_at: record.first_seen_at,
         last_synced_at: record.last_synced_at,
         last_confirmed_at: record.last_confirmed_at,
