@@ -13,6 +13,7 @@ import type {
   Source,
   SourceHealthStatus,
 } from './api';
+import agentsPageCss from './pages/agentsPage.css?raw';
 import AgentsPage from './pages/AgentsPage';
 
 const T = 1_798_000_000_000;
@@ -770,6 +771,7 @@ describe('AgentsPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Codex 诊断与来源详情' }));
     expect(screen.getByText('来源健康')).toBeTruthy();
     expect(screen.getByText('数据鲜度')).toBeTruthy();
+    expect(document.querySelectorAll('.agents-diagnostics-status')).toHaveLength(3);
     fireEvent.click(screen.getByRole('button', { name: 'Codex 诊断与来源详情' }));
     expect(screen.queryByText('来源健康')).toBeNull();
 
@@ -779,6 +781,19 @@ describe('AgentsPage', () => {
     await waitFor(() => expect(setSourceEnabled).toHaveBeenCalledWith('agent_codex', false));
     await waitFor(() => expect((screen.getByLabelText('启用 Codex') as HTMLInputElement).checked).toBe(false));
     expect(screen.getByText('已停用')).toBeTruthy();
+  });
+
+  it('lets diagnostics columns size by the provider card and keeps only the status labels unbroken', () => {
+    const css = agentsPageCss.replace(/\s+/g, ' ');
+    expect(css).toMatch(
+      /\.agents-diagnostics-grid\s*\{[^}]*grid-template-columns:\s*repeat\(auto-fit,\s*minmax\(min\(100%,\s*210px\),\s*1fr\)\)/,
+    );
+    expect(css).toMatch(/\.agents-diagnostics-status\s*\{[^}]*flex-wrap:\s*wrap/);
+    expect(css).toMatch(
+      /\.agents-diagnostics-status\s*>\s*span:not\(\.ui-badge\)\s*\{[^}]*white-space:\s*nowrap/,
+    );
+    expect(css).not.toMatch(/\.agents-diagnostics-grid dd\s*\{[^}]*white-space:\s*nowrap/);
+    expect(css).toMatch(/\.agents-diagnostics-reason\s*\{[^}]*line-height:\s*1\.5/);
   });
 
   it('opens the Codex app only after an explicit click and shows the real failure', async () => {

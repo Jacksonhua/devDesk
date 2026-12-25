@@ -324,6 +324,12 @@ export default function ActivityPage({ api = tauriApi }: { api?: DesktopApi }) {
                   filtersActive={filtersActive}
                   unknownCount={filteredView.unknown.length}
                   onClearFilters={clearFilters}
+                  singleDayRange={
+                    rangeResult.range.kind === 'today' ||
+                    rangeResult.range.kind === 'yesterday' ||
+                    (rangeResult.range.kind === 'custom' &&
+                      rangeResult.range.fromKey === rangeResult.range.toKey)
+                  }
                 />
               )}
             </>

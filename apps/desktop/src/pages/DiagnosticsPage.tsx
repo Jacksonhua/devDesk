@@ -129,12 +129,8 @@ export default function DiagnosticsPage({ api = tauriApi }: DiagnosticsPageProps
           <>
             <section className="hero" aria-labelledby="page-title">
               <div>
-                <p className="eyebrow"><b>DEV DESK</b> / TRUST THE FOUNDATION</p>
-                <h1 id="page-title">本地优先，<br /><span>从可信的底层开始。</span></h1>
-                <p className="lede">
-                  这是 DevDesk 的最小桌面壳。下面每个数字都来自当前机器的 SQLite，
-                  没有示例数据，也没有隐藏的业务仪表盘。
-                </p>
+                <h1 id="page-title">Settings</h1>
+                <p className="lede">管理连接、数据来源与本地诊断</p>
               </div>
               <div className={`status-card ${ready ? 'is-ready' : 'is-attention'}`} aria-live="polite">
                 <div className="status-card-head">
