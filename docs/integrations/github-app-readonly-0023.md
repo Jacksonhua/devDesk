@@ -31,7 +31,7 @@
 
 ## 2. 最小只读权限与 API 依据
 
-权限设置由所有者在 GitHub App 的 **Permissions & events → Repository permissions** 中确认。仅以下三项为 **Read-only**：
+权限设置由所有者在 GitHub App 的 **Permissions & events → Repository permissions** 中确认。0023 基线的以下三项为 **Read-only**：
 
 | 权限名称 | 级别 | 读取对象／用途 | REST API 依据 |
 |---|---|---|---|
@@ -43,11 +43,25 @@
 
 未授予写权限或多余范围：
 
-- Repository permissions 中仅上述三项为 Read-only；**Contents、Actions、Checks、Commit statuses、Administration、Webhooks** 等其余权限全部 No access。V1 不读取文件内容／diff、远端 Branch 快照、Review 状态、Actions 或 Checks，因此不需要这些权限。
+- 0023 基线阶段 Repository permissions 中仅上述三项为 Read-only；**Contents、Actions、Checks、Commit statuses、Administration、Webhooks** 等其余权限全部 No access。代码从不读取文件 patch 源码，只保存 Reviews、评论、Commits、Files 元数据（文件名/状态/增删统计）和 CI 聚合结果。
 - 不授予 Organization permissions 或 Account permissions。
 - App 只安装在专用测试仓库；user access token 只能访问 App 权限、安装仓库范围和用户本人权限的交集。
 
 **验证状态：** 2026-12-19 本任务核对了官方权限映射并由所有者确认设置；本任务没有签发或使用真实 user access token，也没有调用需要真实 token 的 GitHub API。真实 device flow、refresh、撤销和逐端点最小权限验证属于 0024／0035。若实测发现某项只读 API 需要额外权限，必须先回写说明并让用户确认，不能默默扩大权限。
+
+### 0064 追加的只读权限（需 GitHub App 所有者重新批准）
+
+0064 为 Pull Request / Issue 详情采集评论、Review、Commits、Files 和 CI 状态：
+
+| 权限名称 | 级别 | 读取对象／用途 | REST API 依据 |
+|---|---|---|---|
+| **Checks** | Read-only | PR head commit 的 Check Runs 汇总与明细 | `GET /repos/{owner}/{repo}/commits/{ref}/check-runs` |
+| **Commit statuses** | Read-only | PR head commit 的 commit statuses | `GET /repos/{owner}/{repo}/commits/{ref}/status` |
+
+- Reviews、评论、Commits、Files 分别使用现有 **Pull requests: Read** 与 **Issues: Read** 即可，无需额外权限。
+- 这两项只用于 CI 状态；如果 App 还没有授予，深采集会只把 PR 的 `CHECKS` 区域标记为 `github-ci-permission-denied` 并保留旧检查数据，Review/评论/Commits/Files 与 PR 列表仍正常同步。
+- 所有者需在 GitHub App 设置中把 **Checks** 与 **Commit statuses** 设为 **Read-only**，然后让已安装该 App 的账号/组织重新批准（可能需要重新授权或更新安装）。在此之前界面会显示「CI 需要授权」及真实原因；不得把缺失 CI 数据显示成失败或通过。
+- 本仓库代码不会修改 GitHub App 权限设置；这一步是外部运维动作。
 
 补充观察：公开 App 页 <https://github.com/apps/devdesk-jacksonhua> 在 2026-12-19 可访问，显示 App 名称、所有者与主页。测试仓库为私有，匿名访问返回 404；本任务没有用任何凭据绕过私有可见性，仓库内容与安装设置以上述所有者核对为准。
 

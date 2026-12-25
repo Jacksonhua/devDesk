@@ -20,6 +20,11 @@ use devdesk_lib::github_auth::{
     DeviceFlowRegistry, GitHubAuthService, GitHubAuthTransport, GitHubConnectionState,
     GitHubTransportError, OAuthPayload,
 };
+use devdesk_lib::github_detail_api::{
+    GitHubDetailFetchError, GitHubDetailFetchErrorKind, GitHubDetailPage, GitHubIssueDetailApi,
+};
+use devdesk_lib::github_detail_sync::sync_selected_github_issue_details;
+use devdesk_lib::github_detail_types::GitHubIssueComment;
 use devdesk_lib::github_issue::{
     get_github_issue, issue_page_scope_key, issue_page_scope_label, list_github_issues,
     sync_selected_github_issues, GitHubIssueState, GitHubIssueSyncOutcome, GitHubIssueSyncPolicy,
@@ -3767,15 +3772,15 @@ async fn migration_0011_adds_github_issue_tables_and_current_schema_version() {
     let app_data = tempdir().unwrap();
     let database = initialize_database(app_data.path()).await.unwrap();
     let health = inspect_health(&database).await.unwrap();
-    assert_eq!(health.migration_version, 22);
-    assert_eq!(health.migrations.len(), 22);
+    assert_eq!(health.migration_version, 23);
+    assert_eq!(health.migrations.len(), 23);
     assert_eq!(
         health
             .migrations
             .iter()
             .map(|migration| migration.version)
             .collect::<Vec<_>>(),
-        vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22]
+        vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23]
     );
     assert!(health.migrations.iter().all(|migration| migration.success));
     assert_eq!(health.migrations[9].version, 10);
@@ -3800,6 +3805,7 @@ async fn migration_0011_adds_github_issue_tables_and_current_schema_version() {
             .collect::<Vec<_>>(),
         vec![
             "github_connection",
+            "github_detail_cache",
             "github_issue_pages",
             "github_issues",
             "github_pull_request_baselines",
@@ -4410,4 +4416,113 @@ async fn issue_detail_fields_round_trip_from_sync_to_list_and_single_views() {
     assert_eq!(single.assignees, row.assignees);
     assert_eq!(single.comments_count, Some(3));
     assert_eq!(single.body, row.body);
+}
+
+// ---------------------------------------------------------------------------
+// 0064 — deep Issue comment sync.
+// ---------------------------------------------------------------------------
+
+struct FakeIssueDetailApi {
+    comments: Vec<GitHubIssueComment>,
+    fail: bool,
+}
+
+#[async_trait]
+impl GitHubIssueDetailApi for FakeIssueDetailApi {
+    async fn list_comments(
+        &self,
+        _access_token: &str,
+        _owner: &str,
+        _name: &str,
+        _issue_number: i64,
+        _page: u32,
+    ) -> Result<GitHubDetailPage<GitHubIssueComment>, GitHubDetailFetchError> {
+        if self.fail {
+            return Err(GitHubDetailFetchError::new(
+                GitHubDetailFetchErrorKind::PermissionDenied,
+            ));
+        }
+        Ok(GitHubDetailPage {
+            items: self.comments.clone(),
+            has_next: false,
+        })
+    }
+}
+
+#[tokio::test]
+async fn issue_comment_detail_sync_populates_timeline_and_preserves_it_on_failure() {
+    let h = Harness::connected().await;
+    h.add_repo("1001", "acme", "alpha", T0 + 1_000).await;
+    let now = T0 + 10_000;
+    h.api.queue(
+        "acme",
+        "alpha",
+        ok_page(
+            vec![issue("111", 7, "Rich issue", GitHubIssueState::Open)],
+            Some("etag-rich"),
+            false,
+        ),
+    );
+    h.sync(now, &default_policy()).await.unwrap();
+
+    let comments = vec![GitHubIssueComment {
+        id: "8001".to_string(),
+        author_login: Some("alice".to_string()),
+        body: "First comment".to_string(),
+        created_at: Some(T0 + 5_000),
+        updated_at: None,
+        html_url: Some("https://github.com/acme/alpha/issues/7#issuecomment-8001".to_string()),
+    }];
+    let detail_now = now + 10_000;
+    sync_selected_github_issue_details(
+        &h.database,
+        &h.auth(),
+        &FakeIssueDetailApi {
+            comments: comments.clone(),
+            fail: false,
+        },
+        detail_now,
+    )
+    .await
+    .unwrap();
+
+    let single = get_github_issue(&h.database, "1001", "111", detail_now + 1)
+        .await
+        .unwrap();
+    assert_eq!(single.comments.as_ref().unwrap().len(), 1);
+    assert_eq!(single.comments.as_ref().unwrap()[0].body, "First comment");
+    let status = single
+        .detail_statuses
+        .iter()
+        .find(|status| status.area == "COMMENTS")
+        .unwrap();
+    assert_eq!(status.result, SyncResult::Succeeded);
+
+    // A failed refresh records the real reason but keeps the prior comment
+    // snapshot available to the UI.
+    sync_selected_github_issue_details(
+        &h.database,
+        &h.auth(),
+        &FakeIssueDetailApi {
+            comments: Vec::new(),
+            fail: true,
+        },
+        detail_now + 10_000,
+    )
+    .await
+    .unwrap();
+    let after_failure = get_github_issue(&h.database, "1001", "111", detail_now + 10_001)
+        .await
+        .unwrap();
+    assert_eq!(after_failure.comments.as_ref().unwrap().len(), 1);
+    let failed = after_failure
+        .detail_statuses
+        .iter()
+        .find(|status| status.area == "COMMENTS")
+        .unwrap();
+    assert_eq!(failed.result, SyncResult::Failed);
+    assert_eq!(
+        failed.error.as_ref().unwrap().code,
+        "github-detail-permission-denied"
+    );
 }

@@ -19,6 +19,15 @@ use devdesk_lib::github_auth::{
     DeviceFlowRegistry, GitHubAuthService, GitHubAuthTransport, GitHubConnectionState,
     GitHubTransportError, OAuthPayload,
 };
+use devdesk_lib::github_detail_api::{
+    GitHubDetailFetchError, GitHubDetailFetchErrorKind, GitHubDetailPage,
+    GitHubPullRequestDetailApi, GitHubPullRequestDetailSnapshot,
+};
+use devdesk_lib::github_detail_sync::sync_selected_github_pull_request_details;
+use devdesk_lib::github_detail_types::{
+    GitHubIssueComment, GitHubPullRequestCheck, GitHubPullRequestCommit, GitHubPullRequestFile,
+    GitHubPullRequestReview, GitHubPullRequestReviewComment,
+};
 use devdesk_lib::github_pull_request::{
     get_github_pull_request, list_github_pull_requests, pr_page_scope_key, pr_page_scope_label,
     sync_selected_github_pull_requests, GitHubPullRequestState, GitHubPullRequestSyncOutcome,
@@ -3498,15 +3507,15 @@ async fn migration_0010_adds_github_pull_request_tables_and_current_schema_versi
     let app_data = tempdir().unwrap();
     let database = initialize_database(app_data.path()).await.unwrap();
     let health = inspect_health(&database).await.unwrap();
-    assert_eq!(health.migration_version, 22);
-    assert_eq!(health.migrations.len(), 22);
+    assert_eq!(health.migration_version, 23);
+    assert_eq!(health.migrations.len(), 23);
     assert_eq!(
         health
             .migrations
             .iter()
             .map(|migration| migration.version)
             .collect::<Vec<_>>(),
-        vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22]
+        vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23]
     );
     assert!(health.migrations.iter().all(|migration| migration.success));
     assert_eq!(health.migrations[9].version, 10);
@@ -3531,6 +3540,7 @@ async fn migration_0010_adds_github_pull_request_tables_and_current_schema_versi
             .collect::<Vec<_>>(),
         vec![
             "github_connection",
+            "github_detail_cache",
             "github_issue_pages",
             "github_issues",
             "github_pull_request_baselines",
@@ -4411,4 +4421,331 @@ async fn pull_request_detail_fields_round_trip_from_sync_to_list_and_single_view
     assert_eq!(single.target_branch, row.target_branch);
     assert_eq!(single.mergeable, Some(true));
     assert_eq!(single.comments_count, Some(2));
+}
+
+// ---------------------------------------------------------------------------
+// 0064 — deep detail sync: reviews, discussion, commits, files, CI.
+// ---------------------------------------------------------------------------
+
+#[derive(Clone)]
+struct FakeDetailApi {
+    mergeable: Option<bool>,
+    head_sha: Option<String>,
+    reviews: Vec<GitHubPullRequestReview>,
+    comments: Vec<GitHubIssueComment>,
+    review_comments: Vec<GitHubPullRequestReviewComment>,
+    commits: Vec<GitHubPullRequestCommit>,
+    files: Vec<GitHubPullRequestFile>,
+    check_runs: Vec<GitHubPullRequestCheck>,
+    commit_statuses: Vec<GitHubPullRequestCheck>,
+    deny_checks: bool,
+}
+
+impl FakeDetailApi {
+    fn standard() -> Self {
+        Self {
+            mergeable: Some(true),
+            head_sha: Some("abc123def".to_string()),
+            reviews: vec![GitHubPullRequestReview {
+                id: "5001".to_string(),
+                author_login: Some("alice".to_string()),
+                state: "APPROVED".to_string(),
+                body: Some("Looks good".to_string()),
+                submitted_at: Some(T0 + 5_000),
+                commit_id: Some("abc123def".to_string()),
+                html_url: Some(
+                    "https://github.com/acme/alpha/pull/7#pullrequestreview-5001".to_string(),
+                ),
+            }],
+            comments: vec![GitHubIssueComment {
+                id: "6001".to_string(),
+                author_login: Some("bob".to_string()),
+                body: "Thanks for the fix".to_string(),
+                created_at: Some(T0 + 6_000),
+                updated_at: None,
+                html_url: Some(
+                    "https://github.com/acme/alpha/pull/7#issuecomment-6001".to_string(),
+                ),
+            }],
+            review_comments: vec![GitHubPullRequestReviewComment {
+                id: "7001".to_string(),
+                review_id: Some("5001".to_string()),
+                in_reply_to_id: None,
+                author_login: Some("carol".to_string()),
+                body: "Nit: rename this variable".to_string(),
+                path: Some("src/lib.rs".to_string()),
+                line: Some(10),
+                created_at: Some(T0 + 7_000),
+                updated_at: None,
+                html_url: Some("https://github.com/acme/alpha/pull/7#discussion_r7001".to_string()),
+            }],
+            commits: vec![GitHubPullRequestCommit {
+                sha: "abc123def".to_string(),
+                message: "Fix bug\n\nLonger body".to_string(),
+                author_login: Some("alice".to_string()),
+                author_name: Some("Alice".to_string()),
+                committed_at: Some(T0 + 4_000),
+                html_url: Some("https://github.com/acme/alpha/commit/abc123def".to_string()),
+            }],
+            files: vec![GitHubPullRequestFile {
+                filename: "src/lib.rs".to_string(),
+                previous_filename: None,
+                status: "modified".to_string(),
+                additions: 3,
+                deletions: 1,
+                changes: 4,
+            }],
+            check_runs: vec![GitHubPullRequestCheck {
+                id: "check-run:1".to_string(),
+                kind: "CHECK_RUN".to_string(),
+                name: "build".to_string(),
+                status: Some("completed".to_string()),
+                conclusion: Some("success".to_string()),
+                details_url: Some("https://ci.example/check/1".to_string()),
+                app_name: Some("GitHub Actions".to_string()),
+                started_at: Some(T0 + 1_000),
+                completed_at: Some(T0 + 2_000),
+            }],
+            commit_statuses: vec![GitHubPullRequestCheck {
+                id: "status:ci/lint".to_string(),
+                kind: "COMMIT_STATUS".to_string(),
+                name: "ci/lint".to_string(),
+                status: Some("success".to_string()),
+                conclusion: None,
+                details_url: Some("https://ci.example/lint".to_string()),
+                app_name: None,
+                started_at: Some(T0 + 1_000),
+                completed_at: Some(T0 + 2_000),
+            }],
+            deny_checks: false,
+        }
+    }
+}
+
+#[async_trait]
+impl GitHubPullRequestDetailApi for FakeDetailApi {
+    async fn get_pull_request(
+        &self,
+        _access_token: &str,
+        _owner: &str,
+        _name: &str,
+        _pull_request_number: i64,
+    ) -> Result<GitHubPullRequestDetailSnapshot, GitHubDetailFetchError> {
+        Ok(GitHubPullRequestDetailSnapshot {
+            mergeable: self.mergeable,
+            head_sha: self.head_sha.clone(),
+        })
+    }
+
+    async fn list_reviews(
+        &self,
+        _access_token: &str,
+        _owner: &str,
+        _name: &str,
+        _pull_request_number: i64,
+        _page: u32,
+    ) -> Result<GitHubDetailPage<GitHubPullRequestReview>, GitHubDetailFetchError> {
+        Ok(GitHubDetailPage {
+            items: self.reviews.clone(),
+            has_next: false,
+        })
+    }
+
+    async fn list_conversation_comments(
+        &self,
+        _access_token: &str,
+        _owner: &str,
+        _name: &str,
+        _pull_request_number: i64,
+        _page: u32,
+    ) -> Result<GitHubDetailPage<GitHubIssueComment>, GitHubDetailFetchError> {
+        Ok(GitHubDetailPage {
+            items: self.comments.clone(),
+            has_next: false,
+        })
+    }
+
+    async fn list_review_comments(
+        &self,
+        _access_token: &str,
+        _owner: &str,
+        _name: &str,
+        _pull_request_number: i64,
+        _page: u32,
+    ) -> Result<GitHubDetailPage<GitHubPullRequestReviewComment>, GitHubDetailFetchError> {
+        Ok(GitHubDetailPage {
+            items: self.review_comments.clone(),
+            has_next: false,
+        })
+    }
+
+    async fn list_commits(
+        &self,
+        _access_token: &str,
+        _owner: &str,
+        _name: &str,
+        _pull_request_number: i64,
+        _page: u32,
+    ) -> Result<GitHubDetailPage<GitHubPullRequestCommit>, GitHubDetailFetchError> {
+        Ok(GitHubDetailPage {
+            items: self.commits.clone(),
+            has_next: false,
+        })
+    }
+
+    async fn list_files(
+        &self,
+        _access_token: &str,
+        _owner: &str,
+        _name: &str,
+        _pull_request_number: i64,
+        _page: u32,
+    ) -> Result<GitHubDetailPage<GitHubPullRequestFile>, GitHubDetailFetchError> {
+        Ok(GitHubDetailPage {
+            items: self.files.clone(),
+            has_next: false,
+        })
+    }
+
+    async fn list_check_runs(
+        &self,
+        _access_token: &str,
+        _owner: &str,
+        _name: &str,
+        _head_sha: &str,
+        _page: u32,
+    ) -> Result<GitHubDetailPage<GitHubPullRequestCheck>, GitHubDetailFetchError> {
+        if self.deny_checks {
+            return Err(GitHubDetailFetchError::new(
+                GitHubDetailFetchErrorKind::PermissionDenied,
+            ));
+        }
+        Ok(GitHubDetailPage {
+            items: self.check_runs.clone(),
+            has_next: false,
+        })
+    }
+
+    async fn get_commit_status(
+        &self,
+        _access_token: &str,
+        _owner: &str,
+        _name: &str,
+        _head_sha: &str,
+    ) -> Result<Vec<GitHubPullRequestCheck>, GitHubDetailFetchError> {
+        if self.deny_checks {
+            return Err(GitHubDetailFetchError::new(
+                GitHubDetailFetchErrorKind::PermissionDenied,
+            ));
+        }
+        Ok(self.commit_statuses.clone())
+    }
+}
+
+async fn base_synced_pull_request(h: &Harness) -> i64 {
+    let now = T0 + 10_000;
+    h.add_repo("1001", "acme", "alpha", T0 + 1_000).await;
+    h.api.queue(
+        "acme",
+        "alpha",
+        ok_page(
+            vec![pr("111", 7, "Rich PR", GitHubPullRequestState::Open)],
+            Some("etag-rich"),
+            false,
+        ),
+    );
+    h.sync(now, &default_policy()).await.unwrap();
+    now
+}
+
+#[tokio::test]
+async fn deep_detail_sync_populates_all_pr_areas_and_list_summaries() {
+    let h = Harness::connected().await;
+    let base_now = base_synced_pull_request(&h).await;
+    let detail_now = base_now + 10_000;
+    sync_selected_github_pull_request_details(
+        &h.database,
+        &h.auth(),
+        &FakeDetailApi::standard(),
+        detail_now,
+    )
+    .await
+    .unwrap();
+
+    let view = list_github_pull_requests(&h.database, detail_now + 1)
+        .await
+        .unwrap();
+    let row = view.pull_requests.first().expect("PR list row");
+    assert_eq!(row.reviews, None);
+    assert_eq!(row.comments, None);
+    let summary = row.review_summary.clone().expect("review summary");
+    assert_eq!(summary.approved, 1);
+    let ci = row.ci_summary.clone().expect("CI summary");
+    assert_eq!(ci.state, "SUCCESS");
+    assert_eq!(ci.success, 2);
+    assert_eq!(row.detail_statuses.len(), 7);
+
+    let single = get_github_pull_request(&h.database, "1001", "111", detail_now + 1)
+        .await
+        .unwrap();
+    assert_eq!(single.mergeable, Some(true));
+    assert_eq!(single.reviews.as_ref().unwrap().len(), 1);
+    assert_eq!(single.comments.as_ref().unwrap().len(), 1);
+    assert_eq!(single.review_comments.as_ref().unwrap().len(), 1);
+    assert_eq!(single.commits.as_ref().unwrap().len(), 1);
+    assert_eq!(single.files.as_ref().unwrap().len(), 1);
+    assert_eq!(single.checks.as_ref().unwrap().len(), 2);
+    assert_eq!(
+        single
+            .detail_statuses
+            .iter()
+            .find(|s| s.area == "CHECKS")
+            .unwrap()
+            .result,
+        SyncResult::Succeeded
+    );
+}
+
+#[tokio::test]
+async fn ci_permission_failure_only_marks_checks_and_preserves_previous_checks() {
+    let h = Harness::connected().await;
+    let base_now = base_synced_pull_request(&h).await;
+    sync_selected_github_pull_request_details(
+        &h.database,
+        &h.auth(),
+        &FakeDetailApi::standard(),
+        base_now + 10_000,
+    )
+    .await
+    .unwrap();
+
+    let mut second = FakeDetailApi::standard();
+    second.reviews[0].state = "CHANGES_REQUESTED".to_string();
+    second.reviews[0].body = Some("One more change".to_string());
+    second.deny_checks = true;
+    let later = base_now + 20_000;
+    sync_selected_github_pull_request_details(&h.database, &h.auth(), &second, later)
+        .await
+        .unwrap();
+
+    let single = get_github_pull_request(&h.database, "1001", "111", later + 1)
+        .await
+        .unwrap();
+    let checks_status = single
+        .detail_statuses
+        .iter()
+        .find(|status| status.area == "CHECKS")
+        .unwrap();
+    assert_eq!(checks_status.result, SyncResult::Failed);
+    let error = checks_status.error.as_ref().expect("CI permission error");
+    assert_eq!(error.code, "github-ci-permission-denied");
+    assert!(error.message.contains("Checks: Read"));
+    // Old checks are kept, and the other areas still refreshed.
+    assert_eq!(single.checks.as_ref().unwrap().len(), 2);
+    assert_eq!(single.ci_summary.as_ref().unwrap().state, "SUCCESS");
+    assert_eq!(
+        single.reviews.as_ref().unwrap()[0].state,
+        "CHANGES_REQUESTED"
+    );
+    assert_eq!(single.review_summary.as_ref().unwrap().changes_requested, 1);
 }

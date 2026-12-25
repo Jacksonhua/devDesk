@@ -36,3 +36,4 @@
 | [ADR-0030](0030-explicit-memory-and-knowledge.md) | V2 记忆只保存用户确认的项目知识与会话历史 | Accepted |
 | [ADR-0031](0031-user-triggered-ai-jobs.md) | AI 生成是用户触发、可取消、可恢复的独立作业 | Accepted |
 | [ADR-0032](0032-github-issue-pr-detail-fields.md) | GitHub Issue / PR 详情字段只读扩展（仅现有列表响应字段） | Accepted |
+| [ADR-0033](0033-github-detail-data-and-ci-permission.md) | GitHub Issue / PR 深度详情只读采集（含 CI 所需追加只读权限） | Accepted |

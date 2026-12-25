@@ -13,6 +13,10 @@ use crate::github_auth::{
     cancel_device_flow, GitHubAuthService, GitHubConnectionView, GitHubDeviceFlowPoll,
     GitHubDeviceFlowView, HttpGitHubTransport,
 };
+use crate::github_detail_api::{HttpGitHubIssueDetailApi, HttpGitHubPullRequestDetailApi};
+use crate::github_detail_sync::{
+    sync_selected_github_issue_details, sync_selected_github_pull_request_details,
+};
 use crate::github_issue::{
     self, GitHubIssueSyncOutcome, GitHubIssueSyncPolicy, GitHubIssueView, GitHubIssuesView,
 };
@@ -632,15 +636,23 @@ pub async fn sync_github_pull_requests(
     let store = OsCredentialStore::new();
     let auth_transport = HttpGitHubTransport::new()?;
     let api = HttpGitHubPullRequestApi::new()?;
+    let detail_api = HttpGitHubPullRequestDetailApi::new()?;
     let auth = GitHubAuthService::new(&database, &store, &auth_transport, state.github_flows());
-    github_pull_request::sync_selected_github_pull_requests(
+    let now = application::unix_time_ms();
+    let outcome = github_pull_request::sync_selected_github_pull_requests(
         &database,
         &auth,
         &api,
-        application::unix_time_ms(),
+        now,
         &GitHubPullRequestSyncPolicy::default(),
     )
-    .await
+    .await?;
+    // Deep data is a separate, independently-reported pass: base page snapshots
+    // and their coverage commit first, then detail areas refresh. A missing CI
+    // permission only affects the CHECKS area; it never rolls back the list.
+    sync_selected_github_pull_request_details(&database, &auth, &detail_api, now).await?;
+    let view = github_pull_request::list_github_pull_requests(&database, now).await?;
+    Ok(GitHubPullRequestSyncOutcome { view, ..outcome })
 }
 
 fn github_issue_database_unavailable() -> ProjectError {
@@ -688,15 +700,20 @@ pub async fn sync_github_issues(
     let store = OsCredentialStore::new();
     let auth_transport = HttpGitHubTransport::new()?;
     let api = HttpGitHubIssueApi::new()?;
+    let detail_api = HttpGitHubIssueDetailApi::new()?;
     let auth = GitHubAuthService::new(&database, &store, &auth_transport, state.github_flows());
-    github_issue::sync_selected_github_issues(
+    let now = application::unix_time_ms();
+    let outcome = github_issue::sync_selected_github_issues(
         &database,
         &auth,
         &api,
-        application::unix_time_ms(),
+        now,
         &GitHubIssueSyncPolicy::default(),
     )
-    .await
+    .await?;
+    sync_selected_github_issue_details(&database, &auth, &detail_api, now).await?;
+    let view = github_issue::list_github_issues(&database, now).await?;
+    Ok(GitHubIssueSyncOutcome { view, ..outcome })
 }
 
 #[tauri::command]

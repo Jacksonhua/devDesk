@@ -5,6 +5,7 @@ import {
   errorMessage,
   tauriApi,
   type DesktopApi,
+  type GitHubIssueComment,
   type GitHubPullRequest,
   type Source,
 } from '../api';
@@ -16,6 +17,11 @@ import {
 } from './sourceFormat';
 import { isoDateTime, localTimestamp } from './projectFormat';
 import { GITHUB_PR_STATE_LABEL, githubPrStateTone } from './githubPullRequestFormat';
+import {
+  ciSummaryLabel,
+  detailStatusFor,
+  reviewSummaryLabel,
+} from './githubIssuePrShared';
 
 interface GitHubPullRequestDetailPageProps {
   api?: DesktopApi;
@@ -98,17 +104,307 @@ function MergeableValue({ pr }: { pr: GitHubPullRequest }) {
   return <span className="github-check-value is-attention">不可自动合并</span>;
 }
 
-function PrComments({ pr }: { pr: GitHubPullRequest }) {
-  if (pr.commentsCount === null) {
-    return <p className="github-empty-copy">评论数量与 Review 讨论尚未同步。</p>;
-  }
-  if (pr.commentsCount === 0) {
-    return <p className="github-empty-copy">暂无评论；Review 讨论尚未同步。</p>;
+function ReviewSummaryValue({ pr }: { pr: GitHubPullRequest }) {
+  const status = detailStatusFor(pr.detailStatuses, 'REVIEWS');
+  return (
+    <>
+      <span className={`github-check-value${pr.reviewSummary ? '' : ' is-unknown'}`} title={status?.error?.message}>
+        {reviewSummaryLabel(pr.reviewSummary)}
+      </span>
+      {status?.error && pr.reviewSummary === null && (
+        <span className="github-check-detail-error">{status.error.message}</span>
+      )}
+    </>
+  );
+}
+
+function CiSummaryValue({ pr }: { pr: GitHubPullRequest }) {
+  const status = detailStatusFor(pr.detailStatuses, 'CHECKS');
+  const permissionDenied = status?.error?.code === 'github-ci-permission-denied';
+  return (
+    <>
+      <span
+        className={`github-check-value${
+          pr.ciSummary
+            ? pr.ciSummary.state === 'FAILURE'
+              ? ' is-attention'
+              : pr.ciSummary.state === 'SUCCESS'
+                ? ' is-success'
+                : ''
+            : ' is-unknown'
+        }`}
+        title={status?.error?.message}
+      >
+        {ciSummaryLabel(pr.ciSummary)}
+      </span>
+      {status?.error && pr.ciSummary === null && (
+        <span className="github-check-detail-error">
+          {permissionDenied ? status.error.message : status.error.message}
+        </span>
+      )}
+    </>
+  );
+}
+
+const REVIEW_STATE_LABEL: Record<string, string> = {
+  APPROVED: '已批准',
+  CHANGES_REQUESTED: '请求修改',
+  COMMENTED: '已评论',
+  DISMISSED: '已忽略',
+  PENDING: '待处理',
+};
+
+function reviewStateClass(state: string): string {
+  const normalized = state.toUpperCase();
+  if (normalized === 'APPROVED') return 'is-success';
+  if (normalized === 'CHANGES_REQUESTED') return 'is-attention';
+  return 'is-neutral';
+}
+
+function AreaError({ message }: { message: string }) {
+  return <p className="github-area-error" role="status">{message}</p>;
+}
+
+function IssueStyleComments({
+  comments,
+  status,
+  label,
+}: {
+  comments: GitHubIssueComment[] | null;
+  status?: { result: string; error: { message: string } | null };
+  label: string;
+}) {
+  if (comments === null) {
+    return (
+      <p className="github-empty-copy">
+        {status?.error ? `${label}同步失败：${status.error.message}` : `${label}尚未同步。`}
+      </p>
+    );
   }
   return (
-    <p className="github-empty-copy">
-      GitHub 报告 {pr.commentsCount} 条评论；评论内容与 Review 讨论尚未同步。
-    </p>
+    <>
+      {status?.result === 'FAILED' && status.error && (
+        <AreaError message={`最近一次${label}刷新失败：${status.error.message} 以下为上次成功快照。`} />
+      )}
+      {comments.length === 0 ? (
+        <p className="github-empty-copy">暂无{label}。</p>
+      ) : (
+        <ol className="github-discussion-list">
+          {comments.map((comment) => (
+            <li className="github-discussion-item" key={comment.id}>
+              <div className="github-discussion-head">
+                <strong>{comment.authorLogin !== null ? `@${comment.authorLogin}` : '未知作者'}</strong>
+                {comment.createdAt !== null && (
+                  <time dateTime={isoDateTime(comment.createdAt)}>
+                    {localTimestamp(comment.createdAt)}
+                  </time>
+                )}
+                {comment.htmlUrl !== null && (
+                  <a href={comment.htmlUrl} target="_blank" rel="noreferrer noopener" className="github-discussion-link">
+                    在 GitHub 查看 ↗
+                  </a>
+                )}
+              </div>
+              <div className="github-discussion-body">{comment.body}</div>
+            </li>
+          ))}
+        </ol>
+      )}
+    </>
+  );
+}
+
+function ReviewsSection({ pr }: { pr: GitHubPullRequest }) {
+  const status = detailStatusFor(pr.detailStatuses, 'REVIEWS');
+  const reviews = pr.reviews;
+  if (reviews === null) {
+    return (
+      <p className="github-empty-copy">
+        {status?.error ? `Review 同步失败：${status.error.message}` : 'Review 尚未同步。'}
+      </p>
+    );
+  }
+  return (
+    <>
+      {status?.result === 'FAILED' && status.error && (
+        <AreaError message={`最近一次 Review 刷新失败：${status.error.message} 以下为上次成功快照。`} />
+      )}
+      {reviews.length === 0 ? (
+        <p className="github-empty-copy">暂无 Review。</p>
+      ) : (
+        <ol className="github-discussion-list" aria-label="Pull Request Reviews">
+          {reviews.map((review) => (
+            <li className="github-discussion-item" key={review.id}>
+              <div className="github-discussion-head">
+                <strong>{review.authorLogin !== null ? `@${review.authorLogin}` : '未知作者'}</strong>
+                <span className={`github-review-state ${reviewStateClass(review.state)}`}>
+                  {REVIEW_STATE_LABEL[review.state.toUpperCase()] ?? review.state}
+                </span>
+                {review.submittedAt !== null && (
+                  <time dateTime={isoDateTime(review.submittedAt)}>
+                    {localTimestamp(review.submittedAt)}
+                  </time>
+                )}
+                {review.htmlUrl !== null && (
+                  <a href={review.htmlUrl} target="_blank" rel="noreferrer noopener" className="github-discussion-link">
+                    在 GitHub 查看 ↗
+                  </a>
+                )}
+              </div>
+              {review.body !== null && review.body.trim() !== '' && (
+                <div className="github-discussion-body">{review.body}</div>
+              )}
+            </li>
+          ))}
+        </ol>
+      )}
+    </>
+  );
+}
+
+function ReviewCommentsSection({ pr }: { pr: GitHubPullRequest }) {
+  const status = detailStatusFor(pr.detailStatuses, 'REVIEW_COMMENTS');
+  const comments = pr.reviewComments;
+  if (comments === null) {
+    return (
+      <p className="github-empty-copy">
+        {status?.error ? `Review 评论同步失败：${status.error.message}` : 'Review 评论尚未同步。'}
+      </p>
+    );
+  }
+  return (
+    <>
+      {status?.result === 'FAILED' && status.error && (
+        <AreaError message={`最近一次 Review 评论刷新失败：${status.error.message} 以下为上次成功快照。`} />
+      )}
+      {comments.length === 0 ? (
+        <p className="github-empty-copy">暂无 Review 评论。</p>
+      ) : (
+        <ol className="github-discussion-list" aria-label="Pull Request Review 评论">
+          {comments.map((comment) => (
+            <li className="github-discussion-item" key={comment.id}>
+              <div className="github-discussion-head">
+                <strong>{comment.authorLogin !== null ? `@${comment.authorLogin}` : '未知作者'}</strong>
+                {comment.path !== null && (
+                  <code className="github-review-location">
+                    {comment.path}{comment.line !== null ? `:${comment.line}` : ''}
+                  </code>
+                )}
+                {comment.createdAt !== null && (
+                  <time dateTime={isoDateTime(comment.createdAt)}>
+                    {localTimestamp(comment.createdAt)}
+                  </time>
+                )}
+                {comment.htmlUrl !== null && (
+                  <a href={comment.htmlUrl} target="_blank" rel="noreferrer noopener" className="github-discussion-link">
+                    在 GitHub 查看 ↗
+                  </a>
+                )}
+              </div>
+              <div className="github-discussion-body">{comment.body}</div>
+            </li>
+          ))}
+        </ol>
+      )}
+    </>
+  );
+}
+
+function CommitsSection({ pr }: { pr: GitHubPullRequest }) {
+  const status = detailStatusFor(pr.detailStatuses, 'COMMITS');
+  const commits = pr.commits;
+  if (commits === null) {
+    return (
+      <p className="github-empty-copy">
+        {status?.error ? `Commits 同步失败：${status.error.message}` : 'Commits 尚未同步。'}
+      </p>
+    );
+  }
+  return (
+    <>
+      {status?.result === 'FAILED' && status.error && (
+        <AreaError message={`最近一次 Commits 刷新失败：${status.error.message} 以下为上次成功快照。`} />
+      )}
+      {commits.length === 0 ? (
+        <p className="github-empty-copy">暂无 Commits。</p>
+      ) : (
+        <ul className="github-commit-list" aria-label="Pull Request Commits">
+          {commits.slice(0, 50).map((commit) => {
+            const subject = commit.message.split('\n')[0] ?? commit.message;
+            return (
+              <li className="github-commit-row" key={commit.sha}>
+                <code title={commit.sha}>{commit.sha.slice(0, 7)}</code>
+                {commit.htmlUrl !== null ? (
+                  <a href={commit.htmlUrl} target="_blank" rel="noreferrer noopener">{subject}</a>
+                ) : (
+                  <span>{subject}</span>
+                )}
+                <span className="github-commit-meta">
+                  {commit.authorLogin !== null ? `@${commit.authorLogin}` : commit.authorName ?? '作者未知'}
+                  {commit.committedAt !== null ? ` · ${localTimestamp(commit.committedAt)}` : ''}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {commits.length > 50 && <p className="github-empty-copy">仅显示前 50 个 Commits，共 {commits.length} 个。</p>}
+    </>
+  );
+}
+
+function FilesSection({ pr }: { pr: GitHubPullRequest }) {
+  const status = detailStatusFor(pr.detailStatuses, 'FILES');
+  const files = pr.files;
+  if (files === null) {
+    return (
+      <p className="github-empty-copy">
+        {status?.error ? `Files Changed 同步失败：${status.error.message}` : 'Files Changed 尚未同步。'}
+      </p>
+    );
+  }
+  return (
+    <>
+      {status?.result === 'FAILED' && status.error && (
+        <AreaError message={`最近一次 Files Changed 刷新失败：${status.error.message} 以下为上次成功快照。`} />
+      )}
+      {files.length === 0 ? (
+        <p className="github-empty-copy">暂无 Files Changed。</p>
+      ) : (
+        <ul className="github-file-list" aria-label="Pull Request Files Changed">
+          {files.slice(0, 200).map((file) => (
+            <li className="github-file-row" key={file.filename}>
+              <code className="github-file-name" title={file.filename}>{file.filename}</code>
+              <span className="github-file-status">{file.status}</span>
+              <span className="github-file-stats">
+                <span className="github-additions">+{file.additions}</span>
+                <span className="github-deletions">−{file.deletions}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {files.length > 200 && <p className="github-empty-copy">仅显示前 200 个文件，共 {files.length} 个。</p>}
+      <p className="github-check-note">仅展示文件名、状态与增删统计，不展示 patch 源码。</p>
+    </>
+  );
+}
+
+function ChecksList({ pr }: { pr: GitHubPullRequest }) {
+  if (pr.checks === null || pr.checks.length === 0) return null;
+  return (
+    <ul className="github-check-list" aria-label="CI Checks 明细">
+      {pr.checks.map((check) => (
+        <li key={check.id}>
+          {check.detailsUrl !== null ? (
+            <a href={check.detailsUrl} target="_blank" rel="noreferrer noopener">{check.name}</a>
+          ) : (
+            <span>{check.name}</span>
+          )}
+          <span>{check.status ?? '未知'}{check.conclusion !== null ? ` · ${check.conclusion}` : ''}</span>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -285,30 +581,43 @@ export function GitHubPullRequestDetailPage({ api = tauriApi }: GitHubPullReques
                 <div className="github-check-grid">
                   <div className="github-check-cell">
                     <span className="github-check-label">Review 状态</span>
-                    <span className="github-check-value is-unknown">未获取</span>
+                    <ReviewSummaryValue pr={pr} />
                   </div>
                   <div className="github-check-cell">
                     <span className="github-check-label">CI Checks</span>
-                    <span className="github-check-value is-unknown">未获取</span>
+                    <CiSummaryValue pr={pr} />
                   </div>
                   <div className="github-check-cell" data-field="mergeable">
                     <span className="github-check-label">Mergeable</span>
                     <MergeableValue pr={pr} />
                   </div>
                 </div>
+                <ChecksList pr={pr} />
                 <p className="github-check-note">
-                  Review 与 CI 需要扩展采集；未获取状态不是失败，也不会显示为红叉。
+                  未获取状态不是失败，也不会显示为红叉；CI 权限不足时会显示真实原因。
                 </p>
               </section>
 
               <section className="github-content-card" aria-labelledby="github-pr-commits-title">
                 <h2 id="github-pr-commits-title">Commits · Files Changed</h2>
-                <p className="github-empty-copy">Commits 与 Files Changed 尚未同步（当前快照未采集）。</p>
+                <h3 className="github-detail-subheading">Commits</h3>
+                <CommitsSection pr={pr} />
+                <h3 className="github-detail-subheading">Files Changed</h3>
+                <FilesSection pr={pr} />
               </section>
 
               <section className="github-content-card" aria-labelledby="github-pr-comments-title">
                 <h2 id="github-pr-comments-title">评论与 Review 讨论</h2>
-                <PrComments pr={pr} />
+                <h3 className="github-detail-subheading">Review</h3>
+                <ReviewsSection pr={pr} />
+                <h3 className="github-detail-subheading">Review 评论</h3>
+                <ReviewCommentsSection pr={pr} />
+                <h3 className="github-detail-subheading">评论</h3>
+                <IssueStyleComments
+                  comments={pr.comments}
+                  status={detailStatusFor(pr.detailStatuses, 'COMMENTS')}
+                  label="评论"
+                />
               </section>
 
               <details className="github-detail-tech">
