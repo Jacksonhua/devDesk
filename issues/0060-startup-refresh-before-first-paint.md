@@ -4,9 +4,10 @@ title: "冷启动首页等待首轮刷新完成后再显示，避免闪现过期
 milestone: M1
 type: AFK
 label: ready-for-agent
-status: in_progress
+status: done
 blocked_by: []
 started_at: 2026-12-25T11:27:04.953Z
+completed_at: 2026-12-25T11:34:18.266Z
 ---
 
 # 0060 — 冷启动首页等待首轮刷新完成后再显示，避免闪现过期提醒
