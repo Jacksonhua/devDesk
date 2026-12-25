@@ -1,5 +1,6 @@
 import {
   act,
+  cleanup,
   fireEvent,
   render,
   renderHook,
@@ -100,6 +101,8 @@ function makeIssue(overrides: Partial<GitHubIssue> = {}): GitHubIssue {
     commentsCount: 3,
     body: 'Issue body from GitHub',
     detailsSyncedAt: T0 - 20_000,
+    comments: null,
+    detailStatuses: [],
     firstSeenAt: T0 - 100_000,
     lastSyncedAt: T0 - 20_000,
     lastConfirmedAt: T0 - 20_000,
@@ -165,6 +168,15 @@ function makePr(overrides: Partial<GitHubPullRequest> = {}): GitHubPullRequest {
     mergeable: true,
     commentsCount: 2,
     detailsSyncedAt: T0 - 20_000,
+    reviews: null,
+    reviewComments: null,
+    comments: null,
+    commits: null,
+    files: null,
+    checks: null,
+    reviewSummary: null,
+    ciSummary: null,
+    detailStatuses: [],
     firstSeenAt: T0 - 100_000,
     lastSyncedAt: T0 - 20_000,
     lastConfirmedAt: T0 - 20_000,
@@ -945,7 +957,48 @@ describe('GitHub Issue detail', () => {
     expect(detailField('missingAt').querySelector('time')?.getAttribute('dateTime')).toBe(isoDateTime(T0 + 100));
     expect(detailField('missingAt').textContent).toContain('当前 GitHub 列表未返回');
     expect(detailField('missingAt').textContent).toContain('历史快照保留');
+    expect(screen.getByText(/评论内容尚未同步/)).toBeTruthy();
     forbiddenMutationControl();
+  });
+
+  it('renders real Issue comments and keeps old comments visible with the refresh error', async () => {
+    const comment = {
+      id: '8001',
+      authorLogin: 'alice',
+      body: 'First **markdown** comment\nsecond line',
+      createdAt: T0,
+      updatedAt: null,
+      htmlUrl: 'https://github.com/acme/alpha/issues/7#issuecomment-8001',
+    };
+    const api = makeApi({
+      getGithubIssue: vi.fn().mockResolvedValue(makeIssue({
+        comments: [comment],
+        detailStatuses: [{ area: 'COMMENTS', syncedAt: T0, result: 'SUCCEEDED', error: null }],
+      })),
+      listSources: vi.fn().mockResolvedValue([]),
+    });
+    renderAt('/github/issues/42/9001', api);
+    const commentList = await screen.findByRole('list', { name: 'Issue 评论' });
+    expect(within(commentList).getByText('@alice')).toBeTruthy();
+    expect(screen.getByText(/First \*\*markdown\*\* comment/)).toBeTruthy();
+    expect(screen.getByRole('link', { name: '在 GitHub 查看 ↗' })).toBeTruthy();
+
+    const failed = makeApi({
+      getGithubIssue: vi.fn().mockResolvedValue(makeIssue({
+        comments: [comment],
+        detailStatuses: [{
+          area: 'COMMENTS',
+          syncedAt: T0,
+          result: 'FAILED',
+          error: { code: 'github-detail-permission-denied', message: '评论权限不足' },
+        }],
+      })),
+      listSources: vi.fn().mockResolvedValue([]),
+    });
+    cleanup();
+    renderAt('/github/issues/42/9001', failed);
+    expect(await screen.findByText(/First \*\*markdown\*\* comment/)).toBeTruthy();
+    expect(screen.getByText(/最近一次评论刷新失败：评论权限不足/)).toBeTruthy();
   });
 
   it('shows the real not-found error, recovers on retry, never renders a stale route response', async () => {

@@ -6,9 +6,12 @@ import { Button, PageHeader, SearchField, SelectField, StatePanel } from '../ui'
 import { isoDateTime, localTimestamp } from './projectFormat';
 import { useGithubPullRequests } from './useGithubPullRequests';
 import {
+  ciSummaryLabel,
+  detailStatusFor,
   GitHubDiagnosticsDrawer,
   GitHubListMore,
   GitHubSyncStatusStrip,
+  reviewSummaryLabel,
   shortGithubTimestamp,
 } from './githubIssuePrShared';
 
@@ -60,6 +63,25 @@ function GitHubPullRequestRow({
 }) {
   const titleId = `github-pr-title-${pr.repositoryId}-${pr.pullRequestId}`;
   const href = `/github/pull-requests/${pr.repositoryId}/${pr.pullRequestId}`;
+  const reviewStatus = detailStatusFor(pr.detailStatuses, 'REVIEWS');
+  const checkStatus = detailStatusFor(pr.detailStatuses, 'CHECKS');
+  const ciPermissionDenied = checkStatus?.error?.code === 'github-ci-permission-denied';
+  const ciClass = pr.ciSummary
+    ? pr.ciSummary.state === 'SUCCESS'
+      ? 'github-row-check is-success'
+      : pr.ciSummary.state === 'FAILURE'
+        ? 'github-row-check is-failure'
+        : pr.ciSummary.state === 'PENDING'
+          ? 'github-row-check is-attention'
+          : 'github-row-check is-neutral'
+    : ciPermissionDenied
+      ? 'github-row-check is-needs-permission'
+      : 'github-unknown-inline';
+  const ciLabel = pr.ciSummary
+    ? ciSummaryLabel(pr.ciSummary)
+    : ciPermissionDenied
+      ? 'CI 需要授权'
+      : 'CI 未获取';
   return (
     <li className="github-compact-item github-pr-item">
       <article
@@ -101,8 +123,15 @@ function GitHubPullRequestRow({
           <span className="github-row-author">
             {pr.authorLogin !== null ? `@${pr.authorLogin}` : '作者未提供'}
           </span>
-          <span className="github-unknown-inline">Review 未获取</span>
-          <span className="github-unknown-inline">CI 未获取</span>
+          <span
+            className={pr.reviewSummary ? 'github-row-check is-neutral' : 'github-unknown-inline'}
+            title={reviewStatus?.error?.message}
+          >
+            {reviewSummaryLabel(pr.reviewSummary)}
+          </span>
+          <span className={ciClass} title={checkStatus?.error?.message}>
+            {ciLabel}
+          </span>
           <PullRequestMergeable pr={pr} />
           {pr.missingAt !== null && (
             <span className="github-inline-flag is-kept">当前 GitHub 列表未返回 · 历史保留</span>

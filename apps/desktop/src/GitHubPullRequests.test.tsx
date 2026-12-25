@@ -101,6 +101,15 @@ function makePr(overrides: Partial<GitHubPullRequest> = {}): GitHubPullRequest {
     mergeable: true,
     commentsCount: 2,
     detailsSyncedAt: T0 - 20_000,
+    reviews: null,
+    reviewComments: null,
+    comments: null,
+    commits: null,
+    files: null,
+    checks: null,
+    reviewSummary: null,
+    ciSummary: null,
+    detailStatuses: [],
     firstSeenAt: T0 - 100_000,
     lastSyncedAt: T0 - 20_000,
     lastConfirmedAt: T0 - 20_000,
@@ -688,10 +697,14 @@ describe('GitHub Pull Request detail', () => {
     expect(detailField('body').textContent).toContain('PR body from GitHub');
     expect(within(detailField('mergeable')).getByText('可合并')).toBeTruthy();
     expect(screen.getByText('Review 状态')).toBeTruthy();
-    expect(screen.getAllByText('未获取').length).toBeGreaterThanOrEqual(2);
-    expect(screen.getByText(/Review 与 CI 需要扩展采集；未获取状态不是失败/)).toBeTruthy();
-    expect(screen.getByText(/Commits 与 Files Changed 尚未同步/)).toBeTruthy();
-    expect(screen.getByText(/评论内容与 Review 讨论尚未同步/)).toBeTruthy();
+    expect(screen.getByText('Review 未获取')).toBeTruthy();
+    expect(screen.getByText('CI 未获取')).toBeTruthy();
+    expect(screen.getByText(/未获取状态不是失败，也不会显示为红叉/)).toBeTruthy();
+    expect(screen.getByText('Commits 尚未同步。')).toBeTruthy();
+    expect(screen.getByText('Files Changed 尚未同步。')).toBeTruthy();
+    expect(screen.getByText('Review 尚未同步。')).toBeTruthy();
+    expect(screen.getByText('Review 评论尚未同步。')).toBeTruthy();
+    expect(screen.getByText('评论尚未同步。')).toBeTruthy();
 
     for (const [name, value] of [
       ['sourceCreatedAt', pr.sourceCreatedAt],
@@ -757,11 +770,120 @@ describe('GitHub Pull Request detail', () => {
     expect(detailField('targetBranch').textContent).toContain('目标分支未获取');
     expect(within(detailField('mergeable')).getByText('未获取')).toBeTruthy();
     expect(within(detailField('mergeable')).queryByText(/不可自动合并/)).toBeNull();
-    expect(screen.getByText(/评论数量与 Review 讨论尚未同步/)).toBeTruthy();
+    expect(screen.getByText('评论尚未同步。')).toBeTruthy();
     expect(within(detailField('freshness')).getByText('尚未确认')).toBeTruthy();
     expect(detailField('refreshedInLatest').textContent).toContain('未覆盖');
     expect(detailField('missingAt').textContent).toContain('当前 GitHub 列表未返回');
     expect(detailField('missingAt').querySelector('time')?.getAttribute('dateTime')).toBe(isoDateTime(T0 + 100));
+  });
+
+  it('renders real reviews, CI checks, discussion, commits and files without patch source', async () => {
+    const pr = makePr({
+      reviews: [{
+        id: '5001',
+        authorLogin: 'alice',
+        state: 'APPROVED',
+        body: 'Looks good',
+        submittedAt: T0,
+        commitId: 'abc1234',
+        htmlUrl: 'https://github.com/acme/alpha/pull/7#pullrequestreview-5001',
+      }],
+      reviewComments: [{
+        id: '7001',
+        reviewId: '5001',
+        inReplyToId: null,
+        authorLogin: 'carol',
+        body: 'Nit: rename this variable',
+        path: 'src/lib.rs',
+        line: 10,
+        createdAt: T0,
+        updatedAt: null,
+        htmlUrl: null,
+      }],
+      comments: [{
+        id: '6001',
+        authorLogin: 'bob',
+        body: 'Thanks for the fix',
+        createdAt: T0,
+        updatedAt: null,
+        htmlUrl: null,
+      }],
+      commits: [{
+        sha: 'abc1234def',
+        message: 'Fix bug\n\nLonger body',
+        authorLogin: 'alice',
+        authorName: 'Alice',
+        committedAt: T0,
+        htmlUrl: null,
+      }],
+      files: [{
+        filename: 'src/lib.rs',
+        previousFilename: null,
+        status: 'modified',
+        additions: 3,
+        deletions: 1,
+        changes: 4,
+      }],
+      checks: [{
+        id: 'check-run:1',
+        kind: 'CHECK_RUN',
+        name: 'build',
+        status: 'completed',
+        conclusion: 'success',
+        detailsUrl: 'https://ci.example/1',
+        appName: 'GitHub Actions',
+        startedAt: T0,
+        completedAt: T0,
+      }],
+      reviewSummary: { total: 1, approved: 1, changesRequested: 0, commented: 0, dismissed: 0, pending: 0 },
+      ciSummary: { state: 'SUCCESS', total: 1, success: 1, failure: 0, pending: 0, neutral: 0, unknown: 0 },
+      detailStatuses: ['REVIEWS', 'CHECKS', 'COMMENTS', 'REVIEW_COMMENTS', 'COMMITS', 'FILES', 'MERGEABLE'].map((area) => ({
+        area, syncedAt: T0, result: 'SUCCEEDED' as const, error: null,
+      })),
+    });
+    const api = makeApi({
+      getGithubPullRequest: vi.fn().mockResolvedValue(pr),
+      listSources: vi.fn().mockResolvedValue([]),
+    });
+    renderAt('/github/pull-requests/42/9001', api);
+
+    expect(await screen.findByRole('heading', { level: 1, name: pr.title })).toBeTruthy();
+    expect(screen.getByText('Review 1 批准')).toBeTruthy();
+    expect(screen.getByText('CI 通过 1')).toBeTruthy();
+    expect(screen.getByText('已批准')).toBeTruthy();
+    expect(screen.getByText('Looks good')).toBeTruthy();
+    expect(screen.getByText('Nit: rename this variable')).toBeTruthy();
+    expect(screen.getByText('Thanks for the fix')).toBeTruthy();
+    expect(screen.getByText('Fix bug')).toBeTruthy();
+    expect(screen.getByText('src/lib.rs:10')).toBeTruthy();
+    expect(screen.getByText('src/lib.rs')).toBeTruthy();
+    expect(screen.getByText('+3')).toBeTruthy();
+    expect(screen.getByText('−1')).toBeTruthy();
+    expect(screen.getByText('build')).toBeTruthy();
+    expect(screen.getByText('completed · success')).toBeTruthy();
+    expect(screen.getByText(/仅展示文件名、状态与增删统计，不展示 patch 源码/)).toBeTruthy();
+  });
+
+  it('renders an actionable CI permission reason instead of silently showing unknown', async () => {
+    const message = '读取 CI 状态需要 GitHub App 的 Checks: Read 与 Commit statuses: Read 只读权限；请让 GitHub App 所有者补充权限并重新批准后重试。';
+    const pr = makePr({
+      detailStatuses: [{
+        area: 'CHECKS',
+        syncedAt: T0,
+        result: 'FAILED',
+        error: { code: 'github-ci-permission-denied', message },
+      }],
+      ciSummary: null,
+    });
+    const api = makeApi({
+      getGithubPullRequest: vi.fn().mockResolvedValue(pr),
+      listSources: vi.fn().mockResolvedValue([]),
+    });
+    renderAt('/github/pull-requests/42/9001', api);
+    expect(await screen.findByRole('heading', { level: 1, name: pr.title })).toBeTruthy();
+    expect(screen.getByText(message)).toBeTruthy();
+    expect(screen.getByText('CI 未获取')).toBeTruthy();
+    expect(screen.queryByText(/CI 失败/)).toBeNull();
   });
 
   it('shows the not-found error, recovers on retry and never renders a stale route response', async () => {
@@ -890,5 +1012,50 @@ describe('GitHub Pull Request routes and navigation', () => {
     first.unmount();
     renderAt('/github/pull-requests/42/9001', api);
     expect(await screen.findByRole('heading', { level: 1, name: 'Add read-only PR view' })).toBeTruthy();
+  });
+});
+
+describe('GitHub Pull Request depth summaries', () => {
+  it('renders real Review/CI summaries and an actionable CI permission label', async () => {
+    const first = makePr({
+      reviewSummary: { total: 1, approved: 1, changesRequested: 0, commented: 0, dismissed: 0, pending: 0 },
+      ciSummary: { state: 'SUCCESS', total: 1, success: 1, failure: 0, pending: 0, neutral: 0, unknown: 0 },
+      detailStatuses: [
+        { area: 'REVIEWS', syncedAt: T0, result: 'SUCCEEDED', error: null },
+        { area: 'CHECKS', syncedAt: T0, result: 'SUCCEEDED', error: null },
+      ],
+    });
+    const second = makePr({
+      pullRequestId: '9002',
+      number: 8,
+      title: 'CI permission unavailable',
+      mergeable: null,
+      ciSummary: null,
+      reviewSummary: null,
+      detailStatuses: [{
+        area: 'CHECKS',
+        syncedAt: T0,
+        result: 'FAILED',
+        error: {
+          code: 'github-ci-permission-denied',
+          message: '读取 CI 状态需要 Checks: Read 与 Commit statuses: Read 只读权限。',
+        },
+      }],
+    });
+    const api = makeApi({
+      listGithubPullRequests: vi.fn().mockResolvedValue(
+        makeView({ pullRequests: [first, second], latestSync: makePrSyncRecord() }),
+      ),
+      listSources: vi.fn().mockResolvedValue([makeSource()]),
+    });
+    renderAt('/github/pull-requests', api);
+    await screen.findByRole('heading', { level: 3, name: first.title });
+    const firstRow = prCard('42', '9001');
+    expect(within(firstRow).getByText('Review 1 批准')).toBeTruthy();
+    expect(within(firstRow).getByText('CI 通过 1')).toBeTruthy();
+    const secondRow = prCard('42', '9002');
+    expect(within(secondRow).getByText('CI 需要授权')).toBeTruthy();
+    expect(within(secondRow).getByText('Review 未获取')).toBeTruthy();
+    expect(within(secondRow).queryByText(/CI 失败/)).toBeNull();
   });
 });

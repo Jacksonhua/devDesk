@@ -1,7 +1,13 @@
 import { useEffect, useRef } from 'react';
 import { X } from 'lucide-react';
 
-import type { Source, SourceSyncRecord } from '../api';
+import type {
+  GitHubCiSummary,
+  GitHubDetailStatus,
+  GitHubReviewSummary,
+  Source,
+  SourceSyncRecord,
+} from '../api';
 import { Button, StatusBadge } from '../ui';
 import {
   SOURCE_FRESHNESS_LABEL,
@@ -19,6 +25,47 @@ export function shortGithubTimestamp(milliseconds: number): string {
   const date = new Date(milliseconds);
   const pad = (value: number) => String(value).padStart(2, '0');
   return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+export function detailStatusFor(
+  statuses: GitHubDetailStatus[],
+  area: string,
+): GitHubDetailStatus | undefined {
+  return statuses.find((status) => status.area === area);
+}
+
+export function reviewSummaryLabel(summary: GitHubReviewSummary | null): string {
+  if (summary === null) return 'Review 未获取';
+  if (summary.total === 0) return '暂无 Review';
+  const parts: string[] = [];
+  if (summary.approved > 0) parts.push(`${summary.approved} 批准`);
+  if (summary.changesRequested > 0) parts.push(`${summary.changesRequested} 修改`);
+  if (summary.commented > 0) parts.push(`${summary.commented} 评论`);
+  if (summary.pending > 0) parts.push(`${summary.pending} 待处理`);
+  if (summary.dismissed > 0) parts.push(`${summary.dismissed} 已忽略`);
+  return parts.length > 0 ? `Review ${parts.join(' · ')}` : `Review ${summary.total} 条`;
+}
+
+export function ciSummaryLabel(summary: GitHubCiSummary | null): string {
+  if (summary === null) return 'CI 未获取';
+  switch (summary.state) {
+    case 'SUCCESS':
+      return summary.neutral > 0
+        ? `CI 通过 ${summary.success} · 跳过 ${summary.neutral}`
+        : `CI 通过 ${summary.success}`;
+    case 'FAILURE':
+      return `CI 失败 ${summary.failure}`;
+    case 'PENDING':
+      return `CI 进行中 ${summary.pending}`;
+    case 'NEUTRAL':
+      return `CI 无失败（${summary.neutral}）`;
+    case 'UNKNOWN':
+      return `CI 状态未知（${summary.unknown}）`;
+    case 'NONE':
+      return '暂无 CI 检查';
+    default:
+      return 'CI 未获取';
+  }
 }
 
 export type GitHubSyncEntity = 'issue' | 'pr';

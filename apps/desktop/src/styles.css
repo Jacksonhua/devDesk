@@ -2602,3 +2602,40 @@ textarea:focus { border-color: var(--primary); }
   .github-drawer-body { padding-left: 14px; padding-right: 14px; }
   .github-drawer-head { padding-left: 14px; padding-right: 14px; }
 }
+
+/* 0064 — deep GitHub detail data: reviews, discussion, commits, files, CI. */
+.github-row-check.is-failure { border-color: var(--ds-red-border); color: var(--ds-red); }
+.github-row-check.is-needs-permission { border-color: var(--ds-amber-border); color: var(--ds-amber); }
+.github-detail-subheading { margin: 14px 0 7px; color: var(--ds-text-faint); font-size: 11.5px; font-weight: 600; }
+.github-detail-subheading:first-of-type { margin-top: 0; }
+.github-discussion-list, .github-commit-list, .github-file-list, .github-check-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 7px; }
+.github-discussion-item { border: 1px solid var(--ds-border); border-radius: 8px; background: var(--ds-surface-inset); padding: 8px 10px; min-width: 0; }
+.github-discussion-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 9px; color: var(--ds-text-faint); font-size: 10.5px; }
+.github-discussion-head strong { color: var(--ds-text-secondary); font-weight: 600; }
+.github-discussion-head time { font-family: var(--ds-font-mono); font-size: 10px; }
+.github-discussion-link { color: var(--ds-accent); text-decoration: none; margin-left: auto; font-size: 10px; }
+.github-discussion-link:hover { text-decoration: underline; }
+.github-discussion-body { margin-top: 6px; color: var(--ds-text-secondary); font-size: 12.5px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
+.github-area-error { margin: 0 0 8px; border: 1px solid var(--ds-red-border); border-radius: 7px; background: var(--ds-danger-bg); padding: 6px 9px; color: var(--ds-red); font-size: 11.5px; line-height: 1.65; overflow-wrap: anywhere; }
+.github-review-state { border: 1px solid var(--ds-border); border-radius: 5px; padding: 1px 6px; font-size: 10px; color: var(--ds-text-muted); }
+.github-review-state.is-success { border-color: var(--ds-sage-border); color: var(--ds-sage); }
+.github-review-state.is-attention { border-color: var(--ds-amber-border); color: var(--ds-amber); }
+.github-review-location { color: var(--ds-text-faint); font-family: var(--ds-font-mono); font-size: 10px; overflow-wrap: anywhere; }
+.github-commit-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 9px; border-bottom: 1px solid var(--ds-border-soft); padding: 5px 0; color: var(--ds-text-secondary); font-size: 12px; }
+.github-commit-row:last-child { border-bottom: 0; }
+.github-commit-row > code { flex: none; color: var(--ds-text-faint); font-family: var(--ds-font-mono); font-size: 10.5px; }
+.github-commit-row > a { color: var(--ds-text-secondary); text-decoration: none; min-width: 0; overflow-wrap: anywhere; }
+.github-commit-row > a:hover { color: var(--ds-accent-hover); text-decoration: underline; }
+.github-commit-meta { flex-basis: 100%; color: var(--ds-text-faint); font-size: 10.5px; }
+.github-file-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 9px; border-bottom: 1px solid var(--ds-border-soft); padding: 5px 0; font-size: 11.5px; }
+.github-file-row:last-child { border-bottom: 0; }
+.github-file-name { flex: 1 1 220px; color: var(--ds-text-secondary); font-family: var(--ds-font-mono); font-size: 11px; overflow-wrap: anywhere; }
+.github-file-status { color: var(--ds-text-faint); font-size: 10px; }
+.github-file-stats { display: inline-flex; gap: 6px; font-family: var(--ds-font-mono); font-size: 10.5px; white-space: nowrap; }
+.github-additions { color: var(--ds-sage); }
+.github-deletions { color: var(--ds-red); }
+.github-check-list { margin-top: 9px; }
+.github-check-list li { display: flex; justify-content: space-between; gap: 10px; border-top: 1px solid var(--ds-border-soft); padding-top: 5px; color: var(--ds-text-faint); font-size: 11px; }
+.github-check-list a { color: var(--ds-text-secondary); text-decoration: none; overflow-wrap: anywhere; }
+.github-check-list a:hover { color: var(--ds-accent-hover); text-decoration: underline; }
+.github-check-detail-error { display: block; margin-top: 4px; color: var(--ds-amber); font-size: 10.5px; line-height: 1.55; }

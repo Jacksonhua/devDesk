@@ -716,6 +716,98 @@ export interface GitHubRepoSyncOutcome {
 
 export type GitHubPullRequestState = 'OPEN' | 'CLOSED' | 'MERGED';
 
+export interface GitHubIssueComment {
+  id: string;
+  authorLogin: string | null;
+  body: string;
+  createdAt: number | null;
+  updatedAt: number | null;
+  htmlUrl: string | null;
+}
+
+export interface GitHubPullRequestReview {
+  id: string;
+  authorLogin: string | null;
+  /** Raw GitHub state: APPROVED, CHANGES_REQUESTED, COMMENTED, DISMISSED or PENDING. */
+  state: string;
+  body: string | null;
+  submittedAt: number | null;
+  commitId: string | null;
+  htmlUrl: string | null;
+}
+
+export interface GitHubPullRequestReviewComment {
+  id: string;
+  reviewId: string | null;
+  inReplyToId: string | null;
+  authorLogin: string | null;
+  body: string;
+  path: string | null;
+  line: number | null;
+  createdAt: number | null;
+  updatedAt: number | null;
+  htmlUrl: string | null;
+}
+
+export interface GitHubPullRequestCommit {
+  sha: string;
+  message: string;
+  authorLogin: string | null;
+  authorName: string | null;
+  committedAt: number | null;
+  htmlUrl: string | null;
+}
+
+export interface GitHubPullRequestFile {
+  filename: string;
+  previousFilename: string | null;
+  status: string;
+  additions: number;
+  deletions: number;
+  changes: number;
+}
+
+export interface GitHubPullRequestCheck {
+  id: string;
+  /** CHECK_RUN or COMMIT_STATUS. */
+  kind: string;
+  name: string;
+  status: string | null;
+  conclusion: string | null;
+  detailsUrl: string | null;
+  appName: string | null;
+  startedAt: number | null;
+  completedAt: number | null;
+}
+
+export interface GitHubReviewSummary {
+  total: number;
+  approved: number;
+  changesRequested: number;
+  commented: number;
+  dismissed: number;
+  pending: number;
+}
+
+export interface GitHubCiSummary {
+  /** SUCCESS, FAILURE, PENDING, NONE, NEUTRAL or UNKNOWN. */
+  state: string;
+  total: number;
+  success: number;
+  failure: number;
+  pending: number;
+  neutral: number;
+  unknown: number;
+}
+
+/** Per-area result of the separate deep-detail enrichment pass. */
+export interface GitHubDetailStatus {
+  area: string;
+  syncedAt: number;
+  result: SyncResult;
+  error: SourceReason | null;
+}
+
 /**
  * A synced GitHub Pull Request snapshot (0028). `(repositoryId, pullRequestId)` is the
  * stable identity; `number` is unique only within its repository. `sourceUpdatedAt` is
@@ -753,6 +845,16 @@ export interface GitHubPullRequest {
   commentsCount: number | null;
   /** First time richer detail fields were persisted; null = old snapshot. */
   detailsSyncedAt: number | null;
+  /** Deep details are loaded only on the single-object view; null on list views. */
+  reviews: GitHubPullRequestReview[] | null;
+  reviewComments: GitHubPullRequestReviewComment[] | null;
+  comments: GitHubIssueComment[] | null;
+  commits: GitHubPullRequestCommit[] | null;
+  files: GitHubPullRequestFile[] | null;
+  checks: GitHubPullRequestCheck[] | null;
+  reviewSummary: GitHubReviewSummary | null;
+  ciSummary: GitHubCiSummary | null;
+  detailStatuses: GitHubDetailStatus[];
   firstSeenAt: number;
   lastSyncedAt: number;
   lastConfirmedAt: number;
@@ -815,6 +917,9 @@ export interface GitHubIssue {
   body: string | null;
   /** First time richer detail fields were persisted; null = old snapshot. */
   detailsSyncedAt: number | null;
+  /** Loaded only on the single-object detail view; null on list views. */
+  comments: GitHubIssueComment[] | null;
+  detailStatuses: GitHubDetailStatus[];
   firstSeenAt: number;
   lastSyncedAt: number;
   lastConfirmedAt: number;

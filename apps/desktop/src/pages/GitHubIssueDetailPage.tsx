@@ -16,6 +16,7 @@ import {
 } from './sourceFormat';
 import { isoDateTime, localTimestamp } from './projectFormat';
 import { GITHUB_ISSUE_STATE_LABEL, githubIssueStateTone } from './githubIssueFormat';
+import { detailStatusFor } from './githubIssuePrShared';
 
 interface GitHubIssueDetailPageProps {
   api?: DesktopApi;
@@ -66,16 +67,54 @@ function IssueBody({ issue }: { issue: GitHubIssue }) {
 }
 
 function IssueComments({ issue }: { issue: GitHubIssue }) {
-  if (issue.commentsCount === null) {
-    return <p className="github-empty-copy">评论数量与讨论时间线尚未同步。</p>;
-  }
-  if (issue.commentsCount === 0) {
-    return <p className="github-empty-copy">暂无评论。</p>;
+  const status = detailStatusFor(issue.detailStatuses, 'COMMENTS');
+  const comments = issue.comments;
+  if (comments === null) {
+    return (
+      <p className="github-empty-copy">
+        {status?.error
+          ? `评论详情同步失败：${status.error.message}`
+          : '评论内容尚未同步。点击右上角「同步 Issues」后重试。'}
+      </p>
+    );
   }
   return (
-    <p className="github-empty-copy">
-      GitHub 报告 {issue.commentsCount} 条评论；评论内容与讨论时间线尚未同步。
-    </p>
+    <>
+      {status?.result === 'FAILED' && status.error && (
+        <p className="github-area-error" role="status">
+          最近一次评论刷新失败：{status.error.message} 以下为上次成功快照。
+        </p>
+      )}
+      {comments.length === 0 ? (
+        <p className="github-empty-copy">暂无评论。</p>
+      ) : (
+        <ol className="github-discussion-list" aria-label="Issue 评论">
+          {comments.map((comment) => (
+            <li className="github-discussion-item" key={comment.id}>
+              <div className="github-discussion-head">
+                <strong>{comment.authorLogin !== null ? `@${comment.authorLogin}` : '未知作者'}</strong>
+                {comment.createdAt !== null && (
+                  <time dateTime={isoDateTime(comment.createdAt)}>
+                    {localTimestamp(comment.createdAt)}
+                  </time>
+                )}
+                {comment.htmlUrl !== null && (
+                  <a
+                    href={comment.htmlUrl}
+                    target="_blank"
+                    rel="noreferrer noopener"
+                    className="github-discussion-link"
+                  >
+                    在 GitHub 查看 ↗
+                  </a>
+                )}
+              </div>
+              <div className="github-discussion-body">{comment.body}</div>
+            </li>
+          ))}
+        </ol>
+      )}
+    </>
   );
 }
 
