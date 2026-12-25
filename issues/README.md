@@ -1,6 +1,6 @@
 # DevDesk V1 本地工单
 
-本文件由任务看板从 issues/*.md 生成。共 5 个里程碑、67 个任务；已完成 62／进行中 4／待开始 1。初始 V1 范围为 35 项，0036 是本地任务看板工作流。状态由 pnpm board／pnpm board:build 维护，不要手工改这张表。
+本文件由任务看板从 issues/*.md 生成。共 5 个里程碑、68 个任务；已完成 65／进行中 2／待开始 1。初始 V1 范围为 35 项，0036 是本地任务看板工作流。状态由 pnpm board／pnpm board:build 维护，不要手工改这张表。
 
 范围以 [V1 基线决定](../README.md) 为准，术语以 [GLOSSARY](../GLOSSARY.md) 为准，阶段目标以 [开发计划](../DevDesk_Documentation/development/DEVELOPMENT_PLAN.md) 为准。
 
@@ -20,7 +20,7 @@
 | M1 — 首个可用纵向切片 | Project／Git／Task／Activity／Overview 的真实闭环 | [0003](0003-confirm-local-git-project.md), [0004](0004-project-path-identity-and-lifecycle.md), [0005](0005-project-repo-association.md), [0006](0006-task-kanban-slice.md), [0007](0007-task-priority-and-due-date.md), [0008](0008-task-soft-delete-restore.md), [0009](0009-task-activity-timeline.md), [0010](0010-git-commit-history-events.md), [0011](0011-source-health-sync-freshness.md), [0012](0012-overview-real-data.md), [0013](0013-needs-attention-rules.md), [0014](0014-project-merge-split.md), [0015](0015-git-change-evidence-policy.md), [0016](0016-git-branch-worktree-activity.md), [0038](0038-projects-folder-picker.md), [0039](0039-overview-v2-workbench.md), [0040](0040-scan-ux-console-and-filters.md), [0041](0041-overview-graphite-ledger-design-system.md), [0042](0042-daylight-paper-theme.md), [0043](0043-compact-theme-toggle-button.md), [0044](0044-projects-card-layout-redesign.md), [0045](0045-tasks-kanban-visual-redesign.md), [0046](0046-tasks-drag-hit-area.md), [0047](0047-windows-native-dragdrop-intercept.md), [0048](0048-tasks-drag-polish.md), [0049](0049-tasks-drag-scroll-jitter.md), [0050](0050-tasks-readonly-drawer-status.md), [0051](0051-tasks-filter-double-focus-ring.md), [0052](0052-activity-timeline-drawer-redesign.md), [0054](0054-tasks-medium-six-column-board.md), [0055](0055-project-detail-entry-actions.md), [0060](0060-startup-refresh-before-first-paint.md), [0061](0061-faster-source-refresh.md), [0062](0062-ux-copy-diagnostics-activity-title.md), [0067](0067-settings-final-ui-ux-remediation.md) | 不接 Agent／GitHub 也能真实使用；首要交付目标 |
 | M2 — Agent 元数据 | Codex → OpenCode → Claude Code 逐个接入同一链路 | [0017](0017-codex-agent-metadata-slice.md), [0018](0018-agent-session-project-association.md), [0019](0019-agent-session-status-activity.md), [0020](0020-task-link-agent-session.md), [0021](0021-opencode-adapter.md), [0022](0022-claude-code-adapter.md), [0057](0057-agents-open-codex-entries.md), [0058](0058-agents-projects-session-visibility.md) | 仅采集来源明确提供的元数据，证据状态与关联可用 |
 | M3 — GitHub 只读 | 单 github.com 账号、用户选定仓库的 Repo／PR／Issue | [0023](0023-github-app-readonly-prerequisites.md), [0024](0024-github-device-flow-token-lifecycle.md), [0025](0025-select-github-sync-repositories.md), [0026](0026-github-repo-sync.md), [0027](0027-project-repo-github-repo-matching.md), [0028](0028-github-pull-request-sync.md), [0029](0029-github-issue-sync.md), [0030](0030-github-semantic-time-activity.md), [0031](0031-task-link-github-objects.md), [0053](0053-project-github-association-guide.md), [0056](0056-project-github-guide-user-flow.md), [0059](0059-github-page-rework.md), [0063](0063-github-issue-pr-pages-rework.md), [0064](0064-github-pr-issue-detail-collection.md), [0066](0066-github-external-links-open-default-browser.md) | 只读同步、部分覆盖、语义时间、Project 关联、TaskLink |
-| M4 — V1 加固与验收 | 备份、跨来源演练、性能／TTL 校准、人工验收 | [0032](0032-wal-safe-backup-restore.md), [0033](0033-cross-source-failure-drills.md), [0034](0034-performance-ttl-calibration.md), [0035](0035-v1-human-acceptance.md), [0065](0065-v1-github-product-readme.md) | V1 候选版通过人工验收 |
+| M4 — V1 加固与验收 | 备份、跨来源演练、性能／TTL 校准、人工验收 | [0032](0032-wal-safe-backup-restore.md), [0033](0033-cross-source-failure-drills.md), [0034](0034-performance-ttl-calibration.md), [0035](0035-v1-human-acceptance.md), [0065](0065-v1-github-product-readme.md), [0068](0068-page-entry-refresh-reuse-15-min.md) | V1 候选版通过人工验收 |
 
 ## 工单总表
 
@@ -59,7 +59,7 @@
 | 0031 | [TaskLink 到 GitHub PR／Issue](0031-task-link-github-objects.md) | M3 | AFK | done | 0020, 0028, 0029 |
 | 0032 | [WAL 安全的备份、校验与恢复](0032-wal-safe-backup-restore.md) | M4 | AFK | done | 0031 |
 | 0033 | [跨来源故障、升级与恢复演练](0033-cross-source-failure-drills.md) | M4 | AFK | in_progress | 0031 |
-| 0034 | [性能、资源与 TTL／周期校准](0034-performance-ttl-calibration.md) | M4 | AFK | in_progress | 0031 |
+| 0034 | [性能、资源与 TTL／周期校准](0034-performance-ttl-calibration.md) | M4 | AFK | done | 0031 |
 | 0035 | [V1 候选版人工验收与签署](0035-v1-human-acceptance.md) | M4 | HITL | open | 0032, 0033, 0034 |
 | 0036 | [任务看板与 Git worktree 工作流](0036-task-board-workflow.md) | M0 | AFK | done | 无 |
 | 0037 | [DevDesk 应用导航壳与共用 UI 基座](0037-app-navigation-ui-foundation.md) | M0 | AFK | done | 0001 |
@@ -90,9 +90,10 @@
 | 0062 | [界面文案与窄列诊断收口、Activity 单日标题去重](0062-ux-copy-diagnostics-activity-title.md) | M1 | AFK | done | 无 |
 | 0063 | [GitHub Issues / Pull Requests 列表与详情页面重构（含字段扩展）](0063-github-issue-pr-pages-rework.md) | M3 | AFK | done | 无 |
 | 0064 | [GitHub Issue / PR 深度字段采集：Review、CI、讨论、Commits/Files](0064-github-pr-issue-detail-collection.md) | M3 | AFK | done | 无 |
-| 0065 | [V1 1.0 的 GitHub 产品首页 README](0065-v1-github-product-readme.md) | M4 | AFK | in_progress | 无 |
+| 0065 | [V1 1.0 的 GitHub 产品首页 README](0065-v1-github-product-readme.md) | M4 | AFK | done | 无 |
 | 0066 | [修复 GitHub 外部链接点击无反应：改为在系统默认浏览器打开](0066-github-external-links-open-default-browser.md) | M3 | AFK | done | 无 |
 | 0067 | [Settings 页面最终 UI/UX 整改](0067-settings-final-ui-ux-remediation.md) | M1 | AFK | in_progress | 无 |
+| 0068 | [页面进入自动刷新：15 分钟内已有数据直接复用](0068-page-entry-refresh-reuse-15-min.md) | M4 | AFK | done | 无 |
 
 ## 不在工单中
 

@@ -23,7 +23,7 @@
 - `SourceView`／`Source` 的只读字段 `refreshIntervalMs` 与 `ttlMs`；
 - 权威文档 [COLLECTOR_SPEC §5](../../DevDesk_Documentation/architecture/COLLECTOR_SPEC.md)、ARCHITECTURE、DATA_MODEL 与本文。
 
-Settings 只读显示“内部刷新周期：…（只读）”和“内部 TTL：…（只读）”；没有新增数字输入、频率设置或客户端可传 TTL／周期参数。原有启用／停用与手动刷新保留。自动刷新按每个 Source 的 `refreshIntervalMs` 和当前 scope 中最早的确认时间判断到期；`latestSync` 的失败／部分完成仍允许重试；TTL 不参与刷新到期，只决定 `UNVERIFIED`／`FRESH`／`STALE` 与 Needs Attention。
+Settings 只读显示“内部刷新周期：…（只读）”和“内部 TTL：…（只读）”；没有新增数字输入、频率设置或客户端可传 TTL／周期参数。原有启用／停用与手动刷新保留。自动刷新按每个 Source 的 `refreshIntervalMs` 和当前 scope 中最早的确认时间判断到期；`latestSync` 的失败／部分完成仍允许重试；TTL 不参与刷新到期，只决定 `UNVERIFIED`／`FRESH`／`STALE` 与 Needs Attention。2026-12-25 的 0068 起，**页面进入**触发的刷新在原有周期之上另加 15 分钟复用窗口（不足 15 分钟的已确认数据不重新获取）；后台定时与窗口可见性刷新仍按本节周期。窗口、边界与不适用范围见 [页面进入 15 分钟复用窗口（0068）](page-entry-refresh-reuse-0068.md)。
 
 ## 2. 可重复合成负载
 

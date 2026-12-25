@@ -1091,6 +1091,88 @@ describe('Project detail', () => {
     expect(api.getHealth).not.toHaveBeenCalled();
   });
 
+  it('reuses a recent local observation on entry without calling refreshProject', async () => {
+    const recentlyVerified = Date.now() - 14 * 60_000;
+    const project = makeProject('demo', {
+      paths: [makePath('demo', { lastVerifiedAt: recentlyVerified })],
+    });
+    const refreshProject = vi.fn();
+    const api = makeApi({
+      getProject: vi.fn().mockResolvedValue(project),
+      refreshProject,
+    });
+    renderAt('/projects/project-demo', api);
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'demo' })).toBeTruthy();
+    expect(refreshProject).not.toHaveBeenCalled();
+    expect(screen.getAllByText('main').length).toBeGreaterThan(0);
+  });
+
+  it('still observes on entry once the oldest path reached 15 minutes or was never verified', async () => {
+    const now = Date.now();
+    const boundary = makeProject('demo', {
+      paths: [makePath('demo', { lastVerifiedAt: now - 15 * 60_000 })],
+    });
+    const boundaryApi = makeApi({ getProject: vi.fn().mockResolvedValue(boundary) });
+    renderAt('/projects/project-demo', boundaryApi);
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'demo' })).toBeTruthy();
+    expect(boundaryApi.refreshProject).toHaveBeenCalledWith('project-demo');
+    expect(boundaryApi.refreshProject).toHaveBeenCalledTimes(1);
+  });
+
+  it('observes on entry when any of several paths is older than the reuse window', async () => {
+    const now = Date.now();
+    const mixed = makeProject('demo', {
+      paths: [
+        makePath('demo', { lastVerifiedAt: now - 60_000 }),
+        makePath('second', { lastVerifiedAt: now - 15 * 60_000 - 1 }),
+      ],
+    });
+    const mixedApi = makeApi({ getProject: vi.fn().mockResolvedValue(mixed) });
+    renderAt('/projects/project-demo', mixedApi);
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'demo' })).toBeTruthy();
+    expect(mixedApi.refreshProject).toHaveBeenCalledTimes(1);
+  });
+
+  it('observes on entry when a previously unverified path has no successful timestamp', async () => {
+    const neverVerified = makeProject('demo', {
+      paths: [makePath('demo', { lastVerifiedAt: null })],
+    });
+    const neverVerifiedApi = makeApi({
+      getProject: vi.fn().mockResolvedValue(neverVerified),
+    });
+    renderAt('/projects/project-demo', neverVerifiedApi);
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'demo' })).toBeTruthy();
+    expect(neverVerifiedApi.refreshProject).toHaveBeenCalledWith('project-demo');
+    expect(neverVerifiedApi.refreshProject).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps an explicit refresh observation even when the page-entry observation was reused', async () => {
+    const now = Date.now();
+    const project = makeProject('demo', {
+      paths: [makePath('demo', { lastVerifiedAt: now - 60_000 })],
+    });
+    const refreshed = makeProject('demo', {
+      updatedAt: now,
+      paths: [makePath('demo', { lastVerifiedAt: now, snapshot: snapshot({ observedAt: now }) })],
+    });
+    const refreshProject = vi.fn().mockResolvedValue(refreshed);
+    const api = makeApi({
+      getProject: vi.fn().mockResolvedValue(project),
+      refreshProject,
+    });
+    renderAt('/projects/project-demo', api);
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'demo' })).toBeTruthy();
+    expect(refreshProject).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '刷新观察' }));
+    expect(refreshProject).toHaveBeenCalledWith('project-demo');
+    expect(await screen.findByText('已刷新 Git 观察。')).toBeTruthy();
+  });
+
   it('keeps the last good snapshot when a path is unavailable, names the reason and marks the data old', async () => {
     const project = makeProject('demo', {
       paths: [
@@ -1286,7 +1368,7 @@ describe('Project detail', () => {
     expect(screen.getByText('正在读取 Project…')).toBeTruthy();
     await waitFor(() => expect(refreshProject).toHaveBeenCalledWith('project-demo'));
     expect(refreshProject).toHaveBeenCalledTimes(1);
-    expect(screen.getByText(/自动刷新本地 Git 观察/)).toBeTruthy();
+    expect(screen.getByText(/正在读取 Project 和本地 Git 观察与路径状态/)).toBeTruthy();
     // The old persisted snapshot is not presented as current while the entry observation is
     // still running: the loading panel stays until the fresh result is ready.
     expect(screen.queryByRole('heading', { level: 1, name: 'demo' })).toBeNull();

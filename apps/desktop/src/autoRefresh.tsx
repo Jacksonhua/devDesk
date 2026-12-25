@@ -9,6 +9,7 @@ import {
 import { useLocation } from 'react-router-dom';
 
 import type { DesktopApi, Source } from './api';
+import { isReusableForPageEntry, PAGE_ENTRY_REUSE_WINDOW_MS } from './pageEntryReuse';
 import { StatePanel } from './ui';
 
 /**
@@ -16,6 +17,15 @@ import { StatePanel } from './ui';
  * Source's own `refreshIntervalMs` decides when that Source is actually due.
  */
 export const AUTO_REFRESH_INTERVAL_MS = 5 * 60 * 1000;
+
+export { PAGE_ENTRY_REUSE_WINDOW_MS };
+
+/**
+ * `page-entry` refreshes happen when a route is entered and may reuse data confirmed
+ * within the 15-minute page-entry window. `background` covers the periodic timer and
+ * a return to the window; it keeps the Source's own refresh cadence and retries.
+ */
+export type AutoRefreshTrigger = 'page-entry' | 'background';
 
 export type AutoRefreshScope =
   | 'all'
@@ -61,10 +71,12 @@ function isGithubSource(source: Source): boolean {
 }
 
 /**
- * Automatic refresh is scheduled from the separately declared refresh cadence,
- * never from TTL. A recent failed or partial sync still gets an automatic
- * retry; otherwise the Source becomes due when its oldest current confirmation
- * has reached its own `refreshIntervalMs` (or when it has no confirmation).
+ * Background automatic refresh (the 10-minute timer and a return to the window) is
+ * scheduled from the separately declared refresh cadence, never from TTL. A recent
+ * failed or partial sync still gets an automatic retry; otherwise the Source becomes
+ * due when its oldest current confirmation has reached its own `refreshIntervalMs`
+ * (or when it has no confirmation). Page entries use the 15-minute reuse window in
+ * `sourceNeedsPageEntryRefresh` instead.
  */
 export function sourceNeedsAutoRefresh(source: Source, now = Date.now()): boolean {
   if (source.latestSync !== null && source.latestSync.result !== 'SUCCEEDED') return true;
@@ -78,6 +90,35 @@ export function sourceNeedsAutoRefresh(source: Source, now = Date.now()): boolea
   }
   if (confirmedAt.length === 0) return true;
   return confirmedAt.some((value) => now - value >= intervalMs);
+}
+
+/**
+ * Decide whether entering a page should fetch this Source again.
+ *
+ * Existing data is reused only when every current scope has a successful
+ * confirmation younger than 15 minutes and the latest sync succeeded (or there is
+ * no sync yet). A failed or partial latest sync still retries, like the background
+ * rule. Missing/unconfirmed scopes and data that has reached 15 minutes refresh.
+ * This intentionally does not consult `refreshIntervalMs` or `ttlMs`: the shorter
+ * 5-minute cadence is for background refreshes, and TTL is only a freshness label.
+ */
+export function sourceNeedsPageEntryRefresh(source: Source, now = Date.now()): boolean {
+  if (source.latestSync !== null && source.latestSync.result !== 'SUCCEEDED') return true;
+  const confirmedAt =
+    source.scopes.length > 0
+      ? source.scopes.map((scope) => scope.lastConfirmedAt)
+      : [source.lastSuccessAt];
+  return !isReusableForPageEntry(confirmedAt, now);
+}
+
+function sourceNeedsRefresh(
+  source: Source,
+  trigger: AutoRefreshTrigger,
+  now: number,
+): boolean {
+  return trigger === 'page-entry'
+    ? sourceNeedsPageEntryRefresh(source, now)
+    : sourceNeedsAutoRefresh(source, now);
 }
 
 async function tryRefreshSource(api: DesktopApi, source: Source): Promise<void> {
@@ -111,9 +152,12 @@ async function syncGithubForScope(
   sources: Source[],
   scope: AutoRefreshScope,
   now: number,
+  trigger: AutoRefreshTrigger,
 ): Promise<void> {
   const github = sources.find(isGithubSource);
-  if (github === undefined || !github.enabled || !sourceNeedsAutoRefresh(github, now)) return;
+  if (github === undefined || !github.enabled || !sourceNeedsRefresh(github, trigger, now)) {
+    return;
+  }
   if (!(await githubConnected(api))) return;
   if (scope === 'github-pull-requests' || scope === 'all') {
     await trySync(api, () => api.syncGithubPullRequests());
@@ -133,6 +177,10 @@ async function syncGithubForScope(
  * ProjectScanner is refreshed only after a previous successful scan: a brand-new install
  * without a chosen scan directory must not get a synthetic scan failure just by opening a page.
  *
+ * A `page-entry` refresh reuses data confirmed within `PAGE_ENTRY_REUSE_WINDOW_MS`
+ * (15 minutes). The default `background` trigger keeps the per-Source
+ * `refreshIntervalMs` cadence for the timer and visibility return.
+ *
  * Independent work runs concurrently so opening the app does not wait for every provider in
  * turn. Two chains stay ordered because they share persisted state: Project Scanner first
  * (it can also record a Git batch for the paths it re-validates), then Git; and GitHub
@@ -141,6 +189,7 @@ async function syncGithubForScope(
 export async function refreshDataForScope(
   api: DesktopApi,
   scope: AutoRefreshScope,
+  trigger: AutoRefreshTrigger = 'background',
 ): Promise<void> {
   if (scope === 'none') return;
   let sources: Source[];
@@ -152,12 +201,16 @@ export async function refreshDataForScope(
   const now = Date.now();
 
   if (scope === 'github-repos' || scope === 'github-pull-requests' || scope === 'github-issues') {
-    await syncGithubForScope(api, sources, scope, now);
+    await syncGithubForScope(api, sources, scope, now, trigger);
     return;
   }
 
   const refreshable = sources.filter((source) => {
-    if (!source.enabled || isGithubSource(source) || !sourceNeedsAutoRefresh(source, now)) {
+    if (
+      !source.enabled ||
+      isGithubSource(source) ||
+      !sourceNeedsRefresh(source, trigger, now)
+    ) {
       return false;
     }
     if (scope === 'agents' && source.sourceType !== 'AGENT') return false;
@@ -194,7 +247,7 @@ export async function refreshDataForScope(
         await tryRefreshSource(api, source);
       }
     })(),
-    syncGithubForScope(api, sources, 'all', now),
+    syncGithubForScope(api, sources, 'all', now, trigger),
   ]);
 }
 
@@ -250,12 +303,20 @@ export function AutoRefreshProvider({
   const bootReadyRef = useRef(false);
   const runningRef = useRef(false);
   const rerunRef = useRef(false);
+  const rerunTriggerRef = useRef<AutoRefreshTrigger | null>(null);
   const lastRouteRef = useRef<string | null>(null);
-  const startRef = useRef<() => void>(() => undefined);
+  const startRef = useRef<(trigger?: AutoRefreshTrigger) => void>(() => undefined);
 
-  startRef.current = () => {
+  startRef.current = (trigger: AutoRefreshTrigger = 'background') => {
     if (runningRef.current) {
       rerunRef.current = true;
+      // A page entry that arrived during a running refresh must not silently fall back
+      // to the background rule when the queued run finally starts. Otherwise the last
+      // requested trigger wins.
+      rerunTriggerRef.current =
+        rerunTriggerRef.current === 'page-entry' || trigger === 'page-entry'
+          ? 'page-entry'
+          : trigger;
       return;
     }
     runningRef.current = true;
@@ -263,7 +324,9 @@ export function AutoRefreshProvider({
     const startedScope = autoRefreshScopeForPath(startedPath);
     void (async () => {
       try {
-        if (startedScope !== 'none') await refreshDataForScope(apiRef.current, startedScope);
+        if (startedScope !== 'none') {
+          await refreshDataForScope(apiRef.current, startedScope, trigger);
+        }
       } catch {
         // Keep the app usable even if an unexpected refresh helper fails; the page's own
         // normal read/reload remains responsible for reporting real read errors.
@@ -284,7 +347,9 @@ export function AutoRefreshProvider({
         }
         if (mountedRef.current && rerunRef.current) {
           rerunRef.current = false;
-          startRef.current();
+          const nextTrigger = rerunTriggerRef.current ?? 'background';
+          rerunTriggerRef.current = null;
+          startRef.current(nextTrigger);
         }
       }
     })();
@@ -301,7 +366,7 @@ export function AutoRefreshProvider({
   useEffect(() => {
     if (lastRouteRef.current === routeKey) return;
     lastRouteRef.current = routeKey;
-    startRef.current();
+    startRef.current('page-entry');
     // A new page entry always gets the latest source values. StrictMode re-running this
     // effect with the same route key intentionally does not start a second refresh.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -309,10 +374,10 @@ export function AutoRefreshProvider({
 
   useEffect(() => {
     const timer = window.setInterval(() => {
-      if (document.visibilityState !== 'hidden') startRef.current();
+      if (document.visibilityState !== 'hidden') startRef.current('background');
     }, AUTO_REFRESH_INTERVAL_MS);
     const onVisibilityChange = () => {
-      if (document.visibilityState === 'visible') startRef.current();
+      if (document.visibilityState === 'visible') startRef.current('background');
     };
     document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {

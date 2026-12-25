@@ -8,8 +8,10 @@ import {
   AUTO_REFRESH_INTERVAL_MS,
   AutoRefreshProvider,
   autoRefreshScopeForPath,
+  PAGE_ENTRY_REUSE_WINDOW_MS,
   refreshDataForScope,
   sourceNeedsAutoRefresh,
+  sourceNeedsPageEntryRefresh,
   useAfterAutoRefresh,
   useAutoRefreshRevision,
 } from './autoRefresh';
@@ -312,9 +314,206 @@ describe('auto refresh scope and source refresh', () => {
     expect(stale.syncGithubRepos).not.toHaveBeenCalled();
     expect(stale.syncGithubPullRequests).not.toHaveBeenCalled();
   });
+
+  it('reuses data confirmed within 15 minutes on page entry and refreshes it at the boundary', async () => {
+    const now = Date.now();
+    const fresh = makeSource({
+      id: 'agent_fresh_page',
+      freshness: 'FRESH',
+      lastSuccessAt: now - PAGE_ENTRY_REUSE_WINDOW_MS + 1_000,
+    });
+    expect(sourceNeedsPageEntryRefresh(fresh, now)).toBe(false);
+    expect(
+      sourceNeedsPageEntryRefresh(
+        { ...fresh, lastSuccessAt: now - PAGE_ENTRY_REUSE_WINDOW_MS },
+        now,
+      ),
+    ).toBe(true);
+    expect(sourceNeedsPageEntryRefresh({ ...fresh, lastSuccessAt: null }, now)).toBe(true);
+
+    const reuseApi = makeApi([fresh]);
+    await refreshDataForScope(reuseApi, 'agents', 'page-entry');
+    expect(reuseApi.refreshSource).not.toHaveBeenCalled();
+
+    // Six minutes old is past the 5-minute background cadence but still reusable on
+    // page entry; exactly 15 minutes old is due again.
+    const backgroundDue = { ...fresh, lastSuccessAt: now - 6 * 60_000 };
+    const reuseSixMinutes = makeApi([backgroundDue]);
+    await refreshDataForScope(reuseSixMinutes, 'agents', 'page-entry');
+    expect(reuseSixMinutes.refreshSource).not.toHaveBeenCalled();
+    await refreshDataForScope(reuseSixMinutes, 'agents', 'background');
+    expect(reuseSixMinutes.refreshSource).toHaveBeenCalledWith('agent_fresh_page');
+
+    const boundaryApi = makeApi([
+      { ...fresh, lastSuccessAt: now - PAGE_ENTRY_REUSE_WINDOW_MS },
+    ]);
+    await refreshDataForScope(boundaryApi, 'agents', 'page-entry');
+    expect(boundaryApi.refreshSource).toHaveBeenCalledWith('agent_fresh_page');
+  });
+
+  it('still refreshes on page entry when a scope is unconfirmed or the latest sync did not succeed', () => {
+    const now = Date.now();
+    const scope = {
+      scopeKey: 'codex_sessions',
+      scopeLabel: 'Codex 会话目录',
+      lastConfirmedAt: now - 60_000,
+      freshness: 'FRESH' as const,
+      refreshedInLatest: true,
+      reason: null,
+    };
+    const scoped = makeSource({
+      id: 'agent_scoped',
+      freshness: 'FRESH',
+      lastSuccessAt: now - 60_000,
+      scopes: [scope],
+    });
+    expect(sourceNeedsPageEntryRefresh(scoped, now)).toBe(false);
+    expect(
+      sourceNeedsPageEntryRefresh(
+        {
+          ...scoped,
+          scopes: [scope, { ...scope, scopeKey: 'older', lastConfirmedAt: now - PAGE_ENTRY_REUSE_WINDOW_MS }],
+        },
+        now,
+      ),
+    ).toBe(true);
+    expect(
+      sourceNeedsPageEntryRefresh(
+        {
+          ...scoped,
+          scopes: [scope, { ...scope, scopeKey: 'never', lastConfirmedAt: null, freshness: 'UNVERIFIED' }],
+        },
+        now,
+      ),
+    ).toBe(true);
+
+    for (const result of ['FAILED', 'PARTIAL'] as const) {
+      expect(
+        sourceNeedsPageEntryRefresh(
+          {
+            ...scoped,
+            latestSync: {
+              id: 'sync-latest',
+              sourceId: 'agent_scoped',
+              startedAt: now - 1_000,
+              finishedAt: now,
+              result,
+              error: result === 'FAILED' ? { code: 'failed', message: 'failed' } : null,
+              coverage: [],
+            },
+          },
+          now,
+        ),
+      ).toBe(true);
+    }
+  });
+
+  it('applies the page-entry reuse window to every scope, but only to page entry', async () => {
+    const now = Date.now();
+    const recent = now - 14 * 60_000;
+    const freshAgent = makeSource({ id: 'agent_codex', freshness: 'FRESH', lastSuccessAt: recent });
+    const freshGit = makeSource({
+      id: 'git',
+      sourceType: 'GIT',
+      providerKey: null,
+      displayName: 'Git',
+      freshness: 'FRESH',
+      lastSuccessAt: recent,
+    });
+    const freshGithub = makeGithubSource({ freshness: 'FRESH', lastSuccessAt: recent });
+
+    const allScope = makeApi([freshAgent, freshGit, freshGithub], 'CONNECTED');
+    await refreshDataForScope(allScope, 'all', 'page-entry');
+    expect(allScope.refreshSource).not.toHaveBeenCalled();
+    expect(allScope.syncGithubRepos).not.toHaveBeenCalled();
+    expect(allScope.syncGithubPullRequests).not.toHaveBeenCalled();
+    expect(allScope.syncGithubIssues).not.toHaveBeenCalled();
+
+    for (const scope of ['github-repos', 'github-pull-requests', 'github-issues'] as const) {
+      const githubApi = makeApi([freshGithub], 'CONNECTED');
+      await refreshDataForScope(githubApi, scope, 'page-entry');
+      expect(githubApi.syncGithubRepos).not.toHaveBeenCalled();
+      expect(githubApi.syncGithubPullRequests).not.toHaveBeenCalled();
+      expect(githubApi.syncGithubIssues).not.toHaveBeenCalled();
+    }
+
+    const boundary = now - PAGE_ENTRY_REUSE_WINDOW_MS;
+    const due = makeApi(
+      [
+        { ...freshAgent, lastSuccessAt: boundary },
+        { ...freshGit, lastSuccessAt: boundary },
+        { ...freshGithub, lastSuccessAt: boundary },
+      ],
+      'CONNECTED',
+    );
+    await refreshDataForScope(due, 'all', 'page-entry');
+    expect(
+      (due.refreshSource as ReturnType<typeof vi.fn>).mock.calls.map((call) => call[0]).sort(),
+    ).toEqual(['agent_codex', 'git']);
+    expect(due.syncGithubRepos).toHaveBeenCalledOnce();
+    expect(due.syncGithubPullRequests).toHaveBeenCalledOnce();
+    expect(due.syncGithubIssues).toHaveBeenCalledOnce();
+
+    const dueGithubIssues = makeApi(
+      [makeGithubSource({ freshness: 'FRESH', lastSuccessAt: boundary })],
+      'CONNECTED',
+    );
+    await refreshDataForScope(dueGithubIssues, 'github-issues', 'page-entry');
+    expect(dueGithubIssues.syncGithubIssues).toHaveBeenCalledOnce();
+    expect(dueGithubIssues.syncGithubRepos).not.toHaveBeenCalled();
+    expect(dueGithubIssues.syncGithubPullRequests).not.toHaveBeenCalled();
+  });
 });
 
 describe('AutoRefreshProvider', () => {
+  it('opens the first page without fetching when the existing data is within 15 minutes', async () => {
+    const api = makeApi([
+      makeSource({
+        id: 'agent_codex',
+        freshness: 'FRESH',
+        lastSuccessAt: Date.now() - 10 * 60_000,
+      }),
+    ]);
+    render(
+      <MemoryRouter initialEntries={['/agents']}>
+        <AutoRefreshProvider api={api}>
+          <Probe />
+        </AutoRefreshProvider>
+      </MemoryRouter>,
+    );
+
+    expect((await screen.findByTestId('auto-refresh-probe')).textContent).toBe('1:0');
+    expect(api.refreshSource).not.toHaveBeenCalled();
+  });
+
+  it('keeps the periodic timer on the Source cadence after a page-entry reuse', async () => {
+    const intervalSpy = vi.spyOn(window, 'setInterval');
+    const api = makeApi([
+      makeSource({
+        id: 'agent_codex',
+        freshness: 'FRESH',
+        lastSuccessAt: Date.now() - 6 * 60_000,
+      }),
+    ]);
+    render(
+      <MemoryRouter initialEntries={['/agents']}>
+        <AutoRefreshProvider api={api}>
+          <Probe />
+        </AutoRefreshProvider>
+      </MemoryRouter>,
+    );
+
+    expect((await screen.findByTestId('auto-refresh-probe')).textContent).toBe('1:0');
+    expect(api.refreshSource).not.toHaveBeenCalled();
+
+    const timer = intervalSpy.mock.calls.find((call) => call[1] === AUTO_REFRESH_INTERVAL_MS)?.[0];
+    expect(timer).toBeTypeOf('function');
+    await act(async () => {
+      (timer as () => void)();
+    });
+    await waitFor(() => expect(api.refreshSource).toHaveBeenCalledWith('agent_codex'));
+  });
+
   it('holds the first page behind its startup refresh, then still refreshes on the interval', async () => {
     const pending = deferred();
     const intervalSpy = vi.spyOn(window, 'setInterval');
