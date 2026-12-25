@@ -217,6 +217,9 @@ export function SourcesPanel({ api = tauriApi }: SourcesPanelProps) {
                       )}
                     </p>
                     <p className="source-time">
+                      内部刷新周期：{formatTtl(source.refreshIntervalMs)}（只读）
+                    </p>
+                    <p className="source-time">
                       内部 TTL：{formatTtl(source.ttlMs)}（只读）
                     </p>
                   </div>

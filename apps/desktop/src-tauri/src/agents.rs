@@ -35,7 +35,7 @@ use crate::sources::{self, SourceHealthStatus, SourceReason, SourceView, SyncRes
 
 pub const CODEX_PROVIDER_KEY: &str = "codex";
 pub const CODEX_SOURCE_ID: &str = "agent_codex";
-pub const CODEX_TTL_MS: i64 = 5 * 60 * 1000;
+pub use crate::sources::{CODEX_REFRESH_INTERVAL_MS, CODEX_TTL_MS};
 pub const CODEX_SESSION_SCOPE_KEY: &str = "codex_sessions";
 pub const CODEX_SESSION_SCOPE_LABEL: &str = "Codex 会话目录";
 

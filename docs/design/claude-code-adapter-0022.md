@@ -7,7 +7,7 @@
 
 - 已验证 CLI 输出 `2.1.185 (Claude Code)`（Windows 上解析 PATH 中 Claude 安装入口或对应的 `claude.exe`）；支持矩阵当前仅精确版本 `2.1.185`。未验证版本 Source Health 为 `UNSUPPORTED`，原因 `claude-version-unsupported`，不影响其他 Provider。
 - 数据位置为 `%USERPROFILE%\.claude\projects`（可用 `CLAUDE_CONFIG_DIR` 覆盖根目录）。递归读取 `.jsonl`，兼容 Claude 的会话子目录；不读取 `.claude.json`、`history.jsonl`、settings、plans、shell/snapshot 环境、凭据或任何非 `.jsonl` 文件。
-- Migration `0020_claude_code_agent_source.sql` 只在 DevDesk 自己的 `agent_providers`/`sources` 登记静态 `claude_code` Provider 与唯一 `agent_claude_code` Source（内部 TTL 300000）；不创建/修改 Claude 文件。
+- Migration `0020_claude_code_agent_source.sql` 只在 DevDesk 自己的 `agent_providers`/`sources` 登记静态 `claude_code` Provider 与唯一 `agent_claude_code` Source（当时内部 TTL 300000）；0034 终值为周期 300000、TTL 900000，见 [0034 校准记录](performance-ttl-calibration-0034.md)。不创建/修改 Claude 文件。
 
 ## 最小白名单字段
 

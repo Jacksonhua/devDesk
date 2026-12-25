@@ -734,8 +734,8 @@ mod tests {
                 size_bytes: 0,
                 checked_at: 0,
                 integrity_check: "ok".to_string(),
-                schema_version: 23,
-                latest_supported_schema_version: 23,
+                schema_version: 24,
+                latest_supported_schema_version: 24,
                 requires_migration: false,
                 sha256: String::new(),
             },
@@ -791,7 +791,7 @@ mod tests {
 
         let info = validate_backup(&old_path).await.unwrap();
         assert_eq!(info.schema_version, 6);
-        assert_eq!(info.latest_supported_schema_version, 23);
+        assert_eq!(info.latest_supported_schema_version, 24);
         assert!(info.requires_migration);
         assert_eq!(info.integrity_check, "ok");
 
@@ -805,7 +805,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(outcome.backup.schema_version, 6);
-        assert_eq!(outcome.migration_version, 23);
+        assert_eq!(outcome.migration_version, 24);
         let checks = list_persistence_checks(&outcome.database).await.unwrap();
         assert_eq!(checks.len(), 1);
         assert_eq!(checks[0].note, "old-note");

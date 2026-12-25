@@ -1,4 +1,4 @@
-﻿//! 0026 — GitHubRepo snapshot sync, stable external identity and Source scope
+//! 0026 — GitHubRepo snapshot sync, stable external identity and Source scope
 //! integration. Sync tests use an injected clock, an in-memory credential
 //! store and scripted fake transport; only the HTTP client tests bind a
 //! loopback TCP listener. No test performs a real network request.
@@ -2177,15 +2177,15 @@ async fn migration_0009_adds_only_github_repos_with_stable_identity_schema() {
     let app_data = tempdir().unwrap();
     let database = initialize_database(app_data.path()).await.unwrap();
     let health = inspect_health(&database).await.unwrap();
-    assert_eq!(health.migration_version, 23);
-    assert_eq!(health.migrations.len(), 23);
+    assert_eq!(health.migration_version, 24);
+    assert_eq!(health.migrations.len(), 24);
     assert_eq!(
         health
             .migrations
             .iter()
             .map(|migration| migration.version)
             .collect::<Vec<_>>(),
-        vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23]
+        vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24]
     );
     assert!(health.migrations.iter().all(|migration| migration.success));
 

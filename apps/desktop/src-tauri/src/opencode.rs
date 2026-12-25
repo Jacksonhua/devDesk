@@ -20,7 +20,7 @@ use crate::sources::{SourceHealthStatus, SourceReason};
 
 pub const OPENCODE_PROVIDER_KEY: &str = "opencode";
 pub const OPENCODE_SOURCE_ID: &str = "agent_opencode";
-pub const OPENCODE_TTL_MS: i64 = 5 * 60 * 1000;
+pub use crate::sources::{OPENCODE_REFRESH_INTERVAL_MS, OPENCODE_TTL_MS};
 pub const OPENCODE_SESSION_SCOPE_KEY: &str = "opencode_sessions";
 pub const OPENCODE_SESSION_SCOPE_LABEL: &str = "OpenCode 会话数据库";
 
