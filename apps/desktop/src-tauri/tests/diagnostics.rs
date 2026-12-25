@@ -1,4 +1,4 @@
-﻿use std::fs;
+use std::fs;
 use std::path::Path;
 
 use devdesk_lib::application::inspect_health;
@@ -109,8 +109,8 @@ async fn fresh_startup_is_ready_and_writes_structured_logs_with_placeholders() {
         .find(|record| record["event"] == "database.ready")
         .unwrap();
     assert_eq!(ready["context"]["phase"], "ready");
-    assert_eq!(ready["context"]["migrationVersion"], "21");
-    assert_eq!(ready["context"]["migrationsApplied"], "21");
+    assert_eq!(ready["context"]["migrationVersion"], "22");
+    assert_eq!(ready["context"]["migrationsApplied"], "22");
 
     assert_no_personal_paths(&raw);
 }
