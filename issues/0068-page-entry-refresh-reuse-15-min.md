@@ -21,7 +21,7 @@ started_at: 2026-12-25T15:51:24.296Z
 
 ## Acceptance criteria
 
-- [ ] 进入页面（路由进入，含冷启动首个可刷新路由）时，相关 Source 的当前数据全部成功确认不足 15 分钟且最近同步成功时，不调用 refreshSource / syncGithubRepos / syncGithubPullRequests / syncGithubIssues（agents、github-*、all 三个 scope 均覆盖）；页面不被刷新门控阻塞。
+- [x] 进入页面（路由进入，含冷启动首个可刷新路由）时，相关 Source 的当前数据全部成功确认不足 15 分钟且最近同步成功时，不调用 refreshSource / syncGithubRepos / syncGithubPullRequests / syncGithubIssues（agents、github-*、all 三个 scope 均覆盖）；页面不被刷新门控阻塞。
 - [ ] 缺少确认、任一当前 scope 未确认、最老成功确认年龄 ≥15 分钟（边界：14:59.999 跳过、15:00 刷新）或 latestSync 为 FAILED/PARTIAL 时，进入页面仍按既有规则刷新该 Source。
 - [ ] 15 分钟窗口只用于页面进入：10 分钟定时器、visibilitychange 回到窗口与手动刷新仍按原 Source refreshIntervalMs／无条件规则工作，行为不回退；TTL、refreshIntervalMs、Source 默认值与后端契约不变。
 - [ ] Project 详情进入页：所有 ProjectPath 的 lastVerifiedAt 都在 15 分钟以内时跳过自动 refreshProject；任一缺失或过旧时仍自动观察一次；手动「刷新观察」及失败重试不变；既有自动观察加载、竞态保护与错误展示不回退。
