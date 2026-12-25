@@ -252,6 +252,19 @@ async fn corrupt_non_app_and_incompatible_backups_are_rejected_without_touching_
     let restore_future = app.state.restore_backup(&future).await.unwrap_err();
     assert_eq!(restore_future.code, "backup-incompatible");
 
+    let tampered = destination.path().join("tampered-checksum.db");
+    fs::copy(&valid.path, &tampered).unwrap();
+    let tampered_pool = writable_pool(&tampered, false).await;
+    sqlx::query("UPDATE _sqlx_migrations SET checksum = X'00' WHERE version = 23")
+        .execute(&tampered_pool)
+        .await
+        .unwrap();
+    tampered_pool.close().await;
+    let tampered_error = validate_backup(&tampered).await.unwrap_err();
+    assert_eq!(tampered_error.code, "backup-incompatible");
+    let restore_tampered = app.state.restore_backup(&tampered).await.unwrap_err();
+    assert_eq!(restore_tampered.code, "backup-incompatible");
+
     assert_eq!(app.notes().await, vec!["keep-current"]);
     let health = inspect_health(&app.state.database().unwrap())
         .await

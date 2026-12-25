@@ -393,16 +393,8 @@ async fn validate_open_backup(
             .fetch_all(pool)
             .await
             .map_err(classify_validation_error)?;
-    for required in [
-        "_sqlx_migrations",
-        "persistence_checks",
-        "projects",
-        "tasks",
-        "activity_events",
-    ] {
-        if !tables.iter().any(|table| table == required) {
-            return Err(BackupError::backup_not_devdesk());
-        }
+    if !tables.iter().any(|table| table == "_sqlx_migrations") {
+        return Err(BackupError::backup_not_devdesk());
     }
 
     let rows =
@@ -445,6 +437,21 @@ async fn validate_open_backup(
         .unwrap_or(0);
     if schema_version > latest_supported_schema_version {
         return Err(BackupError::backup_incompatible());
+    }
+    // Check only tables that existed at the backup's schema version, so an honest
+    // older DevDesk backup remains a valid migration candidate while a current-version
+    // database with missing core tables is rejected as damaged.
+    let mut required_tables = vec!["persistence_checks"];
+    if schema_version >= 2 {
+        required_tables.push("projects");
+    }
+    if schema_version >= 7 {
+        required_tables.extend(["tasks", "activity_events"]);
+    }
+    for required in required_tables {
+        if !tables.iter().any(|table| table == required) {
+            return Err(BackupError::backup_corrupt());
+        }
     }
 
     Ok(BackupInfo {
@@ -682,6 +689,8 @@ pub fn log_restore_failure(logger: &Logger, error: &BackupError, duration_ms: i6
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::application::list_persistence_checks;
+    use std::borrow::Cow;
     use std::io::Write;
     use tempfile::tempdir;
 
@@ -750,5 +759,56 @@ mod tests {
             .filter(|name| name.starts_with(".pre-restore-"))
             .collect::<Vec<_>>();
         assert!(leftovers.is_empty(), "rollback files leaked: {leftovers:?}");
+    }
+
+    #[tokio::test]
+    async fn compatible_older_backup_is_validated_then_migrated_on_restore() {
+        let backup_dir = tempdir().unwrap();
+        let old_path = backup_dir.path().join("devdesk-backup-v6.db");
+        let options = SqliteConnectOptions::new()
+            .filename(&old_path)
+            .create_if_missing(true)
+            .foreign_keys(true);
+        let old_pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(options)
+            .await
+            .unwrap();
+        let old_migrator = sqlx::migrate::Migrator {
+            migrations: Cow::Owned(MIGRATOR.iter().take(6).cloned().collect()),
+            ignore_missing: false,
+            locking: true,
+            no_tx: false,
+        };
+        old_migrator.run(&old_pool).await.unwrap();
+        sqlx::query(
+            "INSERT INTO persistence_checks (id, note, created_at) VALUES ('old', 'old-note', 7)",
+        )
+        .execute(&old_pool)
+        .await
+        .unwrap();
+        old_pool.close().await;
+
+        let info = validate_backup(&old_path).await.unwrap();
+        assert_eq!(info.schema_version, 6);
+        assert_eq!(info.latest_supported_schema_version, 23);
+        assert!(info.requires_migration);
+        assert_eq!(info.integrity_check, "ok");
+
+        let app_data = tempdir().unwrap();
+        let current = database::initialize_database(app_data.path())
+            .await
+            .unwrap();
+        current.close().await;
+        let prepared = prepare_restore(app_data.path(), &old_path).await.unwrap();
+        let outcome = commit_prepared_restore(app_data.path(), prepared)
+            .await
+            .unwrap();
+        assert_eq!(outcome.backup.schema_version, 6);
+        assert_eq!(outcome.migration_version, 23);
+        let checks = list_persistence_checks(&outcome.database).await.unwrap();
+        assert_eq!(checks.len(), 1);
+        assert_eq!(checks[0].note, "old-note");
+        outcome.database.close().await;
     }
 }

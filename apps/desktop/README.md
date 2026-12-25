@@ -60,7 +60,7 @@ apps/desktop/src-tauri/target/release/bundle/nsis/DevDesk_0.1.0_x64-setup.exe
 - **普通升级／同版本重装**：安装器识别已有安装并覆盖程序文件；应用数据目录不变，历史探针与后续任务数据保留。`bundle.windows.allowDowngrades=false`，旧版安装器会拒绝覆盖较新版本（避免旧 schema 打开较新数据）。
 - **卸载**：使用“设置 → 应用”或 `%LOCALAPPDATA%\DevDesk\uninstall.exe`（静默：`/S`）。卸载器移除程序文件、快捷方式与卸载登记。Tauri 2 的 NSIS 卸载确认页带有一个**默认未勾选**的“删除应用程序数据 / Delete the application data”复选框；只有用户显式勾选，或静默卸载时显式传入 `/DELETEAPPDATA`，才会删除 `%APPDATA%\com.devdesk.desktop` 与 `%LOCALAPPDATA%\com.devdesk.desktop`（数据、日志与 WebView 缓存）。**默认不要勾选它，也不要传 `/DELETEAPPDATA`**；默认流程保留用户数据。本任务没有自定义 installer hook/template，也没有加入自动清理、保留期或物理 purge。已在实机用静默 `/S`（不带 `/DELETEAPPDATA`）验证卸载后数据与日志仍在。
 - **卸载后重新安装／升级后**：仍读取同一个 `%APPDATA%\com.devdesk.desktop\data\devdesk.db`，原探针与历史数据保留。
-- **备份注意**：需要备份时复制整个 `data` 目录（包含 `devdesk.db`、`devdesk.db-wal`、`devdesk.db-shm`）；WAL 安全备份属于后续 0032，本任务不实现自动备份或保留策略。
+- **备份与恢复（0032）**：Settings 提供手工备份目的地、上次结果、完整性校验与明确确认后的恢复。备份用 SQLite 一致性快照包含 WAL 中已提交内容，完整写入并校验后才可用；恢复先校验副本、关闭当前连接并移走旧 WAL/SHM，失败则还原原库。旧备份不会自动删除，备份不上传；细节见 [database-backup-restore-0032.md](../../docs/design/database-backup-restore-0032.md)。
 - 0002 的实机验证记录（安装 → 启动 → 探针 → 卸载 → 仍保留 → 重装 → 升级 → 仍保留）见任务报告；验收命令与结果应在合并前重新核对。
 
 ### 安装器配置（`src-tauri/tauri.conf.json`）
@@ -267,7 +267,7 @@ React App（StartupGate → AppShell → 页面；只调用 typed invoke 包装�
 
 `%APPDATA%\com.devdesk.desktop\data\devdesk.db`（`-wal` / `-shm` 同目录）
 
-日志位置：`%LOCALAPPDATA%\com.devdesk.desktop\logs\devdesk.log`（轮转文件 `devdesk.log.1`）。不要硬编码这些目录到产品逻辑；不要只复制主 DB 文件当作备份。WAL 安全备份由后续 0032 负责；本切片没有自动清理／保留期／物理清除入口。
+日志位置：`%LOCALAPPDATA%\com.devdesk.desktop\logs\devdesk.log`（轮转文件 `devdesk.log.1`）。不要硬编码这些目录到产品逻辑；不要只复制主 DB 文件当作备份。0032 的手工备份／校验／恢复入口在 Settings：备份是一致性自包含快照，恢复经确认且失败还原原库。没有自动清理／保留期／物理清除入口，也不自动上传或删除旧备份。
 
 ## UI 约束
 

@@ -2,7 +2,13 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import App from './App';
-import type { DesktopApi, HealthReport, PersistenceCheck } from './api';
+import type {
+  BackupApi,
+  BackupOverview,
+  DesktopApi,
+  HealthReport,
+  PersistenceCheck,
+} from './api';
 
 const readyHealth: HealthReport = {
   state: 'ready',
@@ -138,6 +144,32 @@ describe('DevDesk foundation health page', () => {
     expect(await screen.findByText('需要检查')).toBeTruthy();
     expect(screen.queryByText('基础链路就绪')).toBeNull();
     expect(screen.getByText('未启用')).toBeTruthy();
+  });
+
+  it('mounts the local backup panel in Settings when the desktop backup API is provided', async () => {
+    const overview: BackupOverview = {
+      backupDirectory: 'C:\\Users\\developer\\AppData\\Roaming\\com.devdesk.desktop\\backups',
+      databaseBytes: 64_000,
+      walBytes: 4_096,
+      backupCount: 0,
+      backupBytes: 0,
+      anomalies: [],
+      currentSchemaVersion: 23,
+      latestSupportedSchemaVersion: 23,
+    };
+    const backup: BackupApi = {
+      getOverview: vi.fn().mockResolvedValue(overview),
+      pickDirectory: vi.fn().mockResolvedValue(null),
+      pickBackupFile: vi.fn().mockResolvedValue(null),
+      createBackup: vi.fn(),
+      validateBackup: vi.fn(),
+      restoreBackup: vi.fn(),
+    };
+    renderSettings(makeApi({ backup }));
+
+    expect(await screen.findByRole('heading', { name: '本地备份与恢复' })).toBeTruthy();
+    expect(await screen.findByText(overview.backupDirectory)).toBeTruthy();
+    expect(backup.getOverview).toHaveBeenCalledOnce();
   });
 
   it('rejects a blank persistence probe in the UI without calling IPC', async () => {

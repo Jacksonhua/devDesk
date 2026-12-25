@@ -102,7 +102,7 @@ Windows 上当前实际解析为 `%APPDATA%/com.devdesk.desktop/data/devdesk.db`
 - 合理设置 `busy_timeout`
 - `synchronous = NORMAL` 可作为默认性能/持久性折中，需在发布前验证
 - 使用连接池，但控制写事务并发和持续时间
-- 备份使用 SQLite Online Backup API 或安全备份机制，考虑 WAL
+- 备份使用 SQLite Online Backup API 或等价的一致性机制并考虑 WAL。0032 采用 `VACUUM INTO` 创建自包含事务快照；完整写入、`integrity_check` 与 Migration 历史校验通过前不发布为可恢复备份；恢复先校验暂存副本、关闭当前池、停用旧 WAL/SHM、重新初始化并在失败时还原旧文件。仅本地操作，不自动上传或清理旧备份，详见 [数据库备份、校验与恢复](../../docs/design/database-backup-restore-0032.md)。
 
 ## 6. Repository 与 Storage 抽象
 
