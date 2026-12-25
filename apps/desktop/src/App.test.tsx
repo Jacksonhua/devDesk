@@ -54,7 +54,15 @@ function makeApi(overrides: Partial<DesktopApi> = {}): DesktopApi {
     unlinkTaskLink: vi.fn().mockResolvedValue([]),
     setSourceEnabled: vi.fn(),
     refreshSource: vi.fn(),
-    getGitHubConnection: vi.fn(),
+    getGitHubConnection: vi.fn().mockResolvedValue({
+      state: 'DISCONNECTED',
+      connectedAt: null,
+      accessExpiresAt: null,
+      refreshExpiresAt: null,
+      lastRefreshedAt: null,
+      lastError: null,
+      needsRefresh: false,
+    }),
     beginGitHubDeviceFlow: vi.fn(),
     pollGitHubDeviceFlow: vi.fn(),
     cancelGitHubDeviceFlow: vi.fn(),
@@ -91,18 +99,18 @@ function makeApi(overrides: Partial<DesktopApi> = {}): DesktopApi {
   };
 }
 
-describe('DevDesk foundation health page', () => {
+describe('Settings overview page', () => {
   function renderSettings(api: DesktopApi) {
     window.location.hash = '#/settings';
     return render(<App api={api} />);
   }
 
-  it('shows loading first and then renders real database facts from IPC', async () => {
+  it('shows loading first, then real diagnostics after the local section is expanded', async () => {
     const api = makeApi();
     renderSettings(api);
 
     expect(screen.getByText('正在读取本地状态…')).toBeTruthy();
-    expect(await screen.findByText('基础链路就绪')).toBeTruthy();
+    fireEvent.click(await screen.findByRole('button', { name: '展开诊断' }));
     expect(screen.getByText(readyHealth.databasePath)).toBeTruthy();
     expect(screen.getByText('3.46.0')).toBeTruthy();
     expect(screen.getByText('WAL')).toBeTruthy();
@@ -117,12 +125,13 @@ describe('DevDesk foundation health page', () => {
     renderSettings(makeApi());
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Settings' })).toBeTruthy();
-    expect(screen.getByText('管理连接、数据来源与本地诊断')).toBeTruthy();
+    expect(screen.getByText('连接、数据同步与本地状态')).toBeTruthy();
     expect(screen.queryByText(/最小桌面壳/)).toBeNull();
     expect(screen.queryByText(/没有隐藏的业务仪表盘/)).toBeNull();
     expect(screen.queryByText(/从可信的底层开始/)).toBeNull();
     expect(screen.queryByText(/TRUST THE FOUNDATION/)).toBeNull();
-    expect(screen.getByText('基础链路就绪')).toBeTruthy();
+    expect(await screen.findByText('本地就绪')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '展开诊断' })).toBeTruthy();
   });
 
   it('shows a real error and lets the user retry the inspection', async () => {
@@ -130,10 +139,11 @@ describe('DevDesk foundation health page', () => {
     const api = makeApi({ getHealth });
     renderSettings(api);
 
+    fireEvent.click(await screen.findByRole('button', { name: '展开诊断' }));
     expect(await screen.findByText(/database locked/)).toBeTruthy();
-    expect(screen.queryByText('基础链路就绪')).toBeNull();
+    expect(screen.getByText('本地状态未知')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '重新检查' }));
-    expect(await screen.findByText('基础链路就绪')).toBeTruthy();
+    expect(await screen.findByText('数据库、Migration、外键约束与 WAL 均已确认。')).toBeTruthy();
     expect(getHealth).toHaveBeenCalledTimes(2);
   });
 
@@ -141,8 +151,10 @@ describe('DevDesk foundation health page', () => {
     const api = makeApi({ getHealth: vi.fn().mockResolvedValue({ ...readyHealth, state: 'attention', foreignKeys: false }) });
     renderSettings(api);
 
-    expect(await screen.findByText('需要检查')).toBeTruthy();
-    expect(screen.queryByText('基础链路就绪')).toBeNull();
+    expect(await screen.findByText('本地需要检查')).toBeTruthy();
+    expect(screen.getByText('本地运行需要检查')).toBeTruthy();
+    expect(screen.queryByText('本地就绪')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '展开诊断' }));
     expect(screen.getByText('未启用')).toBeTruthy();
   });
 
@@ -167,6 +179,7 @@ describe('DevDesk foundation health page', () => {
     };
     renderSettings(makeApi({ backup }));
 
+    fireEvent.click(await screen.findByRole('button', { name: '展开诊断' }));
     expect(await screen.findByRole('heading', { name: '本地备份与恢复' })).toBeTruthy();
     expect(await screen.findByText(overview.backupDirectory)).toBeTruthy();
     expect(backup.getOverview).toHaveBeenCalledOnce();
@@ -176,7 +189,7 @@ describe('DevDesk foundation health page', () => {
     const createPersistenceCheck = vi.fn();
     const api = makeApi({ createPersistenceCheck });
     renderSettings(api);
-    await screen.findByText('基础链路就绪');
+    fireEvent.click(await screen.findByRole('button', { name: '展开诊断' }));
 
     fireEvent.change(screen.getByLabelText('持久化验证内容'), { target: { value: '   ' } });
     fireEvent.click(screen.getByRole('button', { name: '写入本地数据库' }));
@@ -190,7 +203,7 @@ describe('DevDesk foundation health page', () => {
     const createPersistenceCheck = vi.fn().mockResolvedValue(saved);
     const api = makeApi({ createPersistenceCheck });
     renderSettings(api);
-    await screen.findByText('基础链路就绪');
+    fireEvent.click(await screen.findByRole('button', { name: '展开诊断' }));
 
     const input = screen.getByLabelText('持久化验证内容');
     fireEvent.change(input, { target: { value: '  重启后这条还在吗？  ' } });
@@ -211,6 +224,7 @@ describe('DevDesk foundation health page', () => {
       createPersistenceCheck,
     });
     renderSettings(api);
+    fireEvent.click(await screen.findByRole('button', { name: '展开诊断' }));
     expect(await screen.findByText('上次启动的记录')).toBeTruthy();
     expect(screen.getByTestId('probe-time-probe-existing').getAttribute('datetime')).toBe(new Date(existing.createdAt).toISOString());
 

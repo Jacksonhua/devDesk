@@ -22,6 +22,8 @@ import { isoDateTime, localTimestamp } from './projectFormat';
 
 interface GitHubConnectionPanelProps {
   api?: DesktopApi;
+  /** The parent Settings overview should refresh after a real account/scope change. */
+  onChanged?: () => void;
 }
 
 type BusyAction = 'begin' | 'cancel' | 'refresh' | 'clear' | null;
@@ -38,7 +40,7 @@ function connectionTone(connection: GitHubConnection): 'success' | 'attention' |
   return 'neutral';
 }
 
-export function GitHubConnectionPanel({ api = tauriApi }: GitHubConnectionPanelProps) {
+export function GitHubConnectionPanel({ api = tauriApi, onChanged }: GitHubConnectionPanelProps) {
   const [connection, setConnection] = useState<GitHubConnection | null>(null);
   const [flow, setFlow] = useState<GitHubDeviceFlow | null>(null);
   const [flowPhase, setFlowPhase] = useState<'waiting' | 'slow'>('waiting');
@@ -95,6 +97,7 @@ export function GitHubConnectionPanel({ api = tauriApi }: GitHubConnectionPanelP
           setConnection(result.connection);
         }
         setNotice('已允许 DevDesk 读取 GitHub。');
+        onChanged?.();
         return;
       }
       default: {
@@ -178,11 +181,13 @@ export function GitHubConnectionPanel({ api = tauriApi }: GitHubConnectionPanelP
       const updated = await api.refreshGitHubCredentials();
       setConnection(updated);
       setNotice('已刷新 GitHub 访问令牌。');
+      onChanged?.();
     } catch (error) {
       setActionError(errorMessage(error));
       try {
         // A rejected refresh persists REAUTH_REQUIRED; reload so the card reflects it.
         setConnection(await api.getGitHubConnection());
+        onChanged?.();
       } catch {
         // Keep the last known non-secret connection view if the reload also fails.
       }
@@ -201,6 +206,7 @@ export function GitHubConnectionPanel({ api = tauriApi }: GitHubConnectionPanelP
       setConnection(updated);
       setFlow(null);
       setNotice('已清除本机 GitHub 凭据。');
+      onChanged?.();
     } catch (error) {
       setActionError(errorMessage(error));
     } finally {
@@ -411,6 +417,7 @@ export function GitHubConnectionPanel({ api = tauriApi }: GitHubConnectionPanelP
           api={api}
           connection={connection}
           onConnectionRefresh={() => { void loadConnection(); }}
+          onChanged={onChanged}
         />
       )}
 

@@ -146,7 +146,7 @@ describe('application navigation shell', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Agents' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Agents' }).getAttribute('aria-current')).toBe('page');
     expect(await screen.findByText('还没有 Agent 来源')).toBeTruthy();
-    expect(screen.queryByText('基础链路就绪')).toBeNull();
+    expect(screen.queryByText('本地就绪')).toBeNull();
     expect(api.listAgents).toHaveBeenCalledOnce();
     expect(api.getHealth).not.toHaveBeenCalled();
     expect(api.listPersistenceChecks).not.toHaveBeenCalled();
@@ -233,7 +233,8 @@ describe('application navigation shell', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Agents' })).toBeTruthy();
     const settings = screen.getByRole('link', { name: 'Settings' });
     fireEvent.click(settings);
-    expect(await screen.findByText('基础链路就绪')).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Settings' })).toBeTruthy();
+    expect(await screen.findByText('本地就绪')).toBeTruthy();
     expect(settings.getAttribute('aria-current')).toBe('page');
     expect(api.getHealth).toHaveBeenCalledOnce();
   });

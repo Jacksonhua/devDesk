@@ -97,6 +97,12 @@ impl GitHubRepositoryApiError {
 
 #[async_trait]
 pub trait GitHubRepositoryApi: Send + Sync {
+    /// Read-only `GET /user`: the login of the account that authorized this token.
+    async fn authenticated_login(
+        &self,
+        access_token: &str,
+    ) -> Result<String, GitHubRepositoryApiError>;
+
     async fn list_installations(
         &self,
         access_token: &str,
@@ -242,6 +248,11 @@ struct RawInstallationsPage {
 }
 
 #[derive(Deserialize)]
+struct RawViewer {
+    login: Option<String>,
+}
+
+#[derive(Deserialize)]
 struct RawRepository {
     id: i64,
     name: String,
@@ -259,6 +270,21 @@ struct RawRepositoriesPage {
 
 #[async_trait]
 impl GitHubRepositoryApi for HttpGitHubRepositoryApi {
+    async fn authenticated_login(
+        &self,
+        access_token: &str,
+    ) -> Result<String, GitHubRepositoryApiError> {
+        let viewer: RawViewer = self.get_json(access_token, "/user").await?;
+        let login = viewer.login.unwrap_or_default();
+        let login = login.trim();
+        if login.is_empty() {
+            return Err(GitHubRepositoryApiError::new(
+                GitHubRepositoryApiErrorKind::Protocol,
+            ));
+        }
+        Ok(login.to_string())
+    }
+
     async fn list_installations(
         &self,
         access_token: &str,
