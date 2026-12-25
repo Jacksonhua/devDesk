@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { useState } from 'react';
+import { StrictMode, useState } from 'react';
 import { Link, MemoryRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -329,5 +329,37 @@ describe('AutoRefreshProvider', () => {
 
     expect(await screen.findByTestId('auto-refresh-probe')).toBeTruthy();
     expect(api.refreshSource).not.toHaveBeenCalled();
+  });
+
+  it('refreshes once under StrictMode and again when the window becomes visible', async () => {
+    const api = makeApi([makeSource({ id: 'agent_codex' })]);
+    const visibility = vi
+      .spyOn(document, 'visibilityState', 'get')
+      .mockReturnValue('visible');
+    try {
+      render(
+        <StrictMode>
+          <MemoryRouter initialEntries={['/agents']}>
+            <AutoRefreshProvider api={api}>
+              <Probe />
+            </AutoRefreshProvider>
+          </MemoryRouter>
+        </StrictMode>,
+      );
+
+      expect(await screen.findByTestId('auto-refresh-probe')).toBeTruthy();
+      expect(api.refreshSource).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('auto-refresh-probe').textContent).toBe('1:0');
+
+      await act(async () => {
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      await waitFor(() => expect(api.refreshSource).toHaveBeenCalledTimes(2));
+      await waitFor(() =>
+        expect(screen.getByTestId('auto-refresh-probe').textContent).toBe('2:1'),
+      );
+    } finally {
+      visibility.mockRestore();
+    }
   });
 });
