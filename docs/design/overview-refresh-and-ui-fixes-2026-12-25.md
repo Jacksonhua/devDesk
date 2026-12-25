@@ -65,3 +65,10 @@
 - 每条车道内仍用 `tryRefreshSource` / `trySync` 独立捕获失败；某来源或同步失败不会取消其它来源。事务边界不变。Agent 的 `write_agent_sync` 原先在 deferred 事务里先读 `agent_sessions` 再写，并发 Provider 会 `SQLITE_BUSY_SNAPSHOT`；改为 `BEGIN IMMEDIATE`，同一时刻只让一个 Provider 的短写事务进入。新增 `agents.rs` 单测 `concurrent_agent_syncs_serialize_without_losing_sessions_or_sync_coverage`：20 轮并发写 Codex 与 Claude Code，断言 80 条会话、40 条 SyncRecord 与 40 条 Coverage 全部落库、无 busy 失败。
 - 自动刷新跳过 FRESH：`sourceNeedsAutoRefresh(source)` 为 `freshness !== 'FRESH'`，或 `latestSync` 非空且 result 不是 `SUCCEEDED`（失败／部分完成仍重试）。FRESH 且最近同步成功的来源在进入页面与 10 分钟定时刷新时都不重复扫描；`/github*` 的 GitHub Source 也按同一规则跳过或恢复同步。手动刷新按钮仍无条件执行。`PROJECT_SCANNER` 从未成功过仍跳过。
 - 测试：`autoRefresh.test.tsx` 新增并发车道顺序（独立车道同时挂起、scanner→git 与 PR→Issue→Repo 不并发越序）、FRESH 跳过／FAILED 重试、FRESH GitHub 跳过与 STALE 恢复同步；原刷新范围、失败隔离、冷启动门控、StrictMode、可见性刷新与 10 分钟定时器测试继续通过。
+
+## 9. 页面进入 15 分钟复用窗口（0068）
+
+- 0061 的自动刷新随后按 0034 校准的 `refreshIntervalMs` 判断到期（Git／Agent 5 分钟），因此 5–15 分钟内的数据在进入页面时仍会重新获取。0068 新增只作用于**页面进入**的 15 分钟复用窗口（`PAGE_ENTRY_REUSE_WINDOW_MS`）：当前所有 scope 的最早成功确认不足 15 分钟且最近同步成功时，不调用 `refreshSource`／`syncGithub*`；缺失确认、任一 scope 未确认、恰好 15 分钟或最近同步 FAILED／PARTIAL 时仍刷新。
+- 10 分钟定时器与窗口重新可见仍用 `sourceNeedsAutoRefresh`（Source `refreshIntervalMs` 与失败重试，不受 15 分钟窗口影响）；手动刷新不变。Provider 的路由 effect 以 `page-entry` 触发，定时器／可见性以 `background` 触发；`refreshDataForScope` 默认仍为 `background`。
+- 冷启动首轮若命中复用窗口，`refreshDataForScope` 只读本地 `listSources()` 后返回，启动门控立即放行页面（不再等待被跳过的获取）。
+- Project 详情进入的自动 `refreshProject` 同样在全部 `ProjectPath.lastVerifiedAt` 不足 15 分钟时跳过；任一缺失或到期仍自动观察一次；手动「刷新观察」、失败重试与竞态保护不变。详见 [页面进入 15 分钟复用窗口（0068）](page-entry-refresh-reuse-0068.md)。

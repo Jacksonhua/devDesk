@@ -118,6 +118,8 @@ pub trait Collector: Send + Sync {
 
 GitHub 按 ADR-0019 只有一个 Source 实例；页面只同步与当前视图相关的远端端点，但共享上表的 Source 级周期与 TTL。旧文档中的“1–3 分钟”“5–10 分钟”等是校准前建议，不是本表默认值，也不得被称为 SLA 或 TTL。Settings 不暴露可编辑的频率／TTL；保留启用／停用与手动刷新。可重复测量、环境、失败边界与理由见 [性能、资源与 TTL／周期校准（0034）](../../docs/design/performance-ttl-calibration-0034.md)。
 
+页面进入复用窗口（0068）：**进入页面**触发的自动刷新另用 15 分钟窗口，仅当该 Source 当前所有 scope 的最早成功确认不足 15 分钟且最近同步不是失败／部分完成时才跳过 `refreshSource`／`syncGithub*`；缺失确认、任一 scope 未确认、达到 15 分钟，或最近一次同步 FAILED／PARTIAL／CANCELLED 时仍按既有规则刷新。它是页面进入的调度规则，不是 TTL，也不改变下表的 `refresh_interval_ms`／`ttl_ms` 或鲜度判定；10 分钟定时器、窗口重新可见与手动刷新仍按 Source 的 `refreshIntervalMs`／无条件执行。详见 [页面进入 15 分钟复用窗口（0068）](../../docs/design/page-entry-refresh-reuse-0068.md)。
+
 ## 6. 失败与重试
 
 - 网络错误、临时文件锁等可重试错误采用退避策略。

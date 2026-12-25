@@ -130,7 +130,7 @@ Repository 负责持久化和查询，不承担跨模块业务编排。事务边
 - 失败不删除最后一次成功数据。
 - 应用关闭期间不要求后台服务持续运行；下次启动根据游标补扫。
 - 前端通过 Tauri Events 接收采集进度和结果变化。
-- V1 刷新周期与 TTL 是按来源声明的内部固定默认值，Settings 不暴露可编辑项；提供启用／停用和手动刷新。0034 已按可重复测量把最终值写入每个 Source 的 `refresh_interval_ms`／`refresh_ttl_ms`；自动刷新按各 Source 的周期判断到期，TTL 只独立判定鲜度，不是周期换算或 SLA。实测与最终值见 [性能、资源与 TTL／周期校准（0034）](../../docs/design/performance-ttl-calibration-0034.md)。
+- V1 刷新周期与 TTL 是按来源声明的内部固定默认值，Settings 不暴露可编辑项；提供启用／停用和手动刷新。0034 已按可重复测量把最终值写入每个 Source 的 `refresh_interval_ms`／`refresh_ttl_ms`；后台自动刷新按各 Source 的周期判断到期，TTL 只独立判定鲜度，不是周期换算或 SLA。2026-12-25 的 0068 起，**页面进入**触发的自动刷新另用 15 分钟复用窗口（当前所有 scope 均不足 15 分钟成功确认且最近同步成功时跳过获取；失败／部分完成、缺失确认或到达 15 分钟仍刷新），不改变周期、TTL 或后台定时／窗口可见性刷新。实测与最终值见 [性能、资源与 TTL／周期校准（0034）](../../docs/design/performance-ttl-calibration-0034.md)；窗口规则见 [页面进入 15 分钟复用窗口（0068）](../../docs/design/page-entry-refresh-reuse-0068.md)。
 
 ### 7.1 状态与鲜度
 
