@@ -20,7 +20,7 @@ started_at: 2026-12-25T13:37:38.499Z
 
 ## Acceptance criteria
 
-- [ ] 后端新增 migration 0022（全局未占用版本），为 github_issues 增加 labels、assignees、milestone、comments_count、body，为 github_pull_requests 增加 body、source_branch、target_branch、mergeable 等 nullable 字段；既有行迁移后显示未知而非 0 或失败。
+- [x] 后端新增 migration 0022（全局未占用版本），为 github_issues 增加 labels、assignees、milestone、comments_count、body，为 github_pull_requests 增加 body、source_branch、target_branch、mergeable 等 nullable 字段；既有行迁移后显示未知而非 0 或失败。
 - [ ] Issue/PR 列表 API 客户端解析上述 GitHub 已返回字段，repository 的 upsert/读取/DTO 正确往返；既有 ETag/304、missing_at、活动事件、部分失败语义不变。
 - [ ] Issues 列表页采用紧凑行式布局（非大卡片），包含页面标题说明、轻量同步状态条、Open/Closed 统计、搜索、状态筛选、Label 筛选、排序与加载更多；行内展示编号、标题、状态、Labels、Author、Assignee、评论数、更新时间或明确的未获取态。
 - [ ] Pull Requests 列表页采用一致框架，行内展示编号、标题、Open/Closed/Merged、Source→Target 分支、Author、草稿、Review/CI/Mergeable 的可用或未获取状态、更新时间；缺失 Review/CI/Mergeable 绝不显示为失败。
