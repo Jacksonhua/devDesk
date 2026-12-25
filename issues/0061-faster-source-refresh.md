@@ -26,7 +26,7 @@ started_at: 2026-12-25T11:43:11.204Z
 
 - [x] refreshDataForScope 不再逐个 await 互不依赖的来源：独立来源并发刷新，project_scanner → git 与 GitHub repos → PRs → issues 两条共享写入链路保持顺序；本机实测冷启动首轮刷新等待从约 6 秒降到约 2 秒量级。
 - [x] 自动刷新跳过 freshness 为 FRESH 且最近同步成功的来源，STALE/UNVERIFIED 或最近同步非成功的来源仍会刷新；手动刷新按钮始终照常执行。
-- [ ] 并发刷新下 SQLite 写入安全：相关事务不会因并发产生 SQLITE_BUSY/SQLITE_BUSY_SNAPSHOT 失败；新增 Rust 并发刷新测试证明多个来源同时刷新全部成功，覆盖与事件无丢失/重复。
+- [x] 并发刷新下 SQLite 写入安全：相关事务不会因并发产生 SQLITE_BUSY/SQLITE_BUSY_SNAPSHOT 失败；新增 Rust 并发刷新测试证明多个来源同时刷新全部成功，覆盖与事件无丢失/重复。
 - [ ] 单个来源或 GitHub 同步失败仍被隔离，不取消其他来源的刷新，失败真实记录到各自 Source。
 - [ ] 0060 的冷启动门控、/→/overview 重定向、/tasks 不等待、失败释放门控、StrictMode/可见性/10 分钟刷新与后续路由静默刷新行为不回退。
 - [ ] 受影响的 Rust 测试、前端聚焦测试、前端全量测试与 `pnpm --dir apps/desktop build` 通过。
