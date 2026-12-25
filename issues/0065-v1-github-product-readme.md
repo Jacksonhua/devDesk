@@ -20,7 +20,7 @@ started_at: 2026-12-25T15:33:10.412Z
 ## Acceptance criteria
 
 - [ ] 根 README 首屏清晰给出产品定位、Windows 平台和 V1 1.0 边界；不再以「文档版本 1.4-draft」或内部文档索引开头。
-- [ ] 功能摘要只列已交付且能指向代码或工单证据的 V1 能力，按 Overview、Projects、Tasks、Activity、Agents、GitHub 归纳；未完成的 0032–0035、0064 能力不写成已发布。
+- [x] 功能摘要只列已交付且能指向代码或工单证据的 V1 能力，按 Overview、Projects、Tasks、Activity、Agents、GitHub 归纳；未完成的 0032–0035、0064 能力不写成已发布。
 - [ ] 明确 V1 不含内置 AI 摘要、AI 对话或自动修改／完成任务；AI V2 规划与工单不列入首页导航，也不营销为 1.0 功能。
 - [ ] 使用真实运行截图（至少一张，优先当前 V1 界面）并写替代文本；图片采用仓内相对路径且 GitHub 可渲染，不引用失效或未跟踪资源。
 - [ ] 安装／运行段列出 Windows 10／11、WebView2、安装包或源码构建前置与命令；只链接真实存在的 Release 资产，未发布的下载、版本号和校验值不得虚构。
