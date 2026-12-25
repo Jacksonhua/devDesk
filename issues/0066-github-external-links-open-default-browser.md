@@ -4,8 +4,9 @@ title: "修复 GitHub 外部链接点击无反应：改为在系统默认浏览�
 milestone: M3
 type: AFK
 label: ready-for-agent
-status: open
+status: in_progress
 blocked_by: []
+started_at: 2026-12-25T14:44:27.025Z
 ---
 
 # 0066 — 修复 GitHub 外部链接点击无反应：改为在系统默认浏览器打开
