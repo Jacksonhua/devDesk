@@ -30,7 +30,7 @@ started_at: 2026-12-25T11:43:11.204Z
 - [x] 单个来源或 GitHub 同步失败仍被隔离，不取消其他来源的刷新，失败真实记录到各自 Source。
 - [x] 0060 的冷启动门控、/→/overview 重定向、/tasks 不等待、失败释放门控、StrictMode/可见性/10 分钟刷新与后续路由静默刷新行为不回退。
 - [x] 受影响的 Rust 测试、前端聚焦测试、前端全量测试与 `pnpm --dir apps/desktop build` 通过。
-- [ ] 更新 docs/design/overview-refresh-and-ui-fixes-2026-12-25.md（及必要设计说明）记录并发的刷新调度与 FRESH 跳过规则。
+- [x] 更新 docs/design/overview-refresh-and-ui-fixes-2026-12-25.md（及必要设计说明）记录并发的刷新调度与 FRESH 跳过规则。
 
 ## Blocked by
 
