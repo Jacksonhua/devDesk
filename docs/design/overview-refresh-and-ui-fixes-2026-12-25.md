@@ -10,9 +10,9 @@
 ## 2. 进入页面刷新 + 每 10 分钟静默刷新
 
 - 新增 `apps/desktop/src/autoRefresh.tsx` 的 `AutoRefreshProvider`，仅由默认 `App` 包裹（位于 Router 与 StartupGate 内）。每次实际路由进入（`location.key` 变化）以及每 `AUTO_REFRESH_INTERVAL_MS = 10 * 60 * 1000` 触发一次；窗口重新可见时也补一次（定时器在隐藏时跳过）。`/` 与未知路径先重定向，不启动重复刷新。
-- 冷启动（StartupGate 放行后）先等当前路由的首轮刷新结束再显示页面：`AutoRefreshProvider` 在 `autoRefreshScopeForPath(...) !== 'none'` 的首次 `refreshDataForScope` 结束（成功或失败）前不渲染页面，改为显示 `.startup-gate` + `StatePanel(kind="loading")` 的“正在刷新最新数据…”面板。否则 Overview 会在刷新在途时先读到上一次会话存下的旧 Source 行（例如“数据已过期「Claude Code」”），再等静默重读跳成新状态。`/` 与未知路径仍只渲染重定向，`/tasks` 这类无刷新范围的页面不等待；门控只作用于启动后的首轮，完成后后续路由切回“立即显示 + 静默刷新 + `useAfterAutoRefresh` revision”。首轮刷新失败（`listSources` 或单个 `refreshSource` 拒绝）同样释放门控，页面按真实错误／已存数据显示。
+- 冷启动（StartupGate 放行后）先等当前路由的首轮刷新结束再显示页面：`AutoRefreshProvider` 在 `autoRefreshScopeForPath(...) !== 'none'` 的首次 `refreshDataForScope` 结束（成功或失败）前不渲染页面，改为显示 `.startup-gate` + `StatePanel(kind="loading")` 的“正在刷新最新数据…”面板。否则 Overview 会在刷新在途时先读到上一次会话存下的旧 Source 行（例如“数据已过期「Claude Code」”），再等静默重读跳成新状态。`/` 与未知路径仍只渲染重定向，`/tasks` 这类无刷新范围的页面不等待；门控只作用于启动后的首轮，完成后后续路由切回“立即显示 + 静默刷新 + `useAfterAutoRefresh` revision”。首轮刷新失败（`listSources` 或单个 `refreshSource` 拒绝）同样释放门控，页面按真实错误／已存数据显示。2026-12-25 0061 起首轮刷新本身并发执行，并在来源仍 `FRESH` 时跳过重复扫描（见第 8 节）。
 - 刷新范围按当前页面：
-  - `/overview`、`/projects`（含详情）、`/activity`、`/settings`（含 `/` 重定向后的 Overview）：刷新所有已启用非 GitHub Source；`PROJECT_SCANNER` 只有曾成功扫描（`lastSuccessAt !== null`）才重扫，避免新安装时因未选扫描目录制造假失败。若 GitHub 来源启用且连接为 `CONNECTED`，再顺序调用 `syncGithubRepos / syncGithubPullRequests / syncGithubIssues`。
+  - `/overview`、`/projects`（含详情）、`/activity`、`/settings`（含 `/` 重定向后的 Overview）：刷新所有已启用非 GitHub Source；`PROJECT_SCANNER` 只有曾成功扫描（`lastSuccessAt !== null`）才重扫，避免新安装时因未选扫描目录制造假失败。若 GitHub 来源启用、未 `FRESH` 且连接为 `CONNECTED`，再顺序调用 `syncGithubPullRequests / syncGithubIssues / syncGithubRepos`。自动刷新在页面进入时只刷新“需要刷新”的来源（见第 8 节），手动按钮不受限。
   - `/agents`：只刷新已启用 `AGENT` Source。
   - `/github` 与仓库详情：`syncGithubRepos`；`/github/pull-requests*`：`syncGithubPullRequests`；`/github/issues*`：`syncGithubIssues`。GitHub 未启用或未连接时不发同步请求；`refreshSource('github')` 不被调用（后端明确拒绝）。
   - `/tasks`：无外部来源范围；仍发布静默刷新 revision（不触发采集，也不打断编辑/拖拽）。
@@ -55,3 +55,13 @@
 - `AutoRefreshProvider` 新增启动门控：冷启动第一个有刷新范围的路由在首轮 `refreshDataForScope` 结束（成功、部分失败或抛错）前渲染“正在刷新最新数据…”加载面板而不是 children。刷新结束后才首次挂载页面，页面首次读取即见刷新后的数据。门控不改变刷新范围、TTL、后端契约或外部只读边界。
 - 边界：`/` 与未知路径仍渲染重定向（再由目标路由自己的范围门控）；`/tasks` 等 `scope === 'none'` 页面不等待。`bootReady` 在首个刷新范围结束后保持为真，后续路由切换保持原静默刷新（立即挂载 + revision 重读）。`finally` 总会释放门控；StrictMode 去重、10 分钟定时器、`visibilitychange` 与可见性恢复刷新、手动刷新按钮不变。
 - 测试：`autoRefresh.test.tsx` 覆盖启动等待顺序、`/` → `/overview` 重定向、`/tasks` 不等待及之后首个可刷新路由的门控、启动完成后路由即时挂载并静默重读、单个来源失败与来源列表失败释放门控；`startupRefresh.test.tsx` 用真实 OverviewPage 断言刷新在途时不渲染旧“数据已过期”条目，刷新完成后首次读取即为无过期项状态。
+
+## 8. 来源刷新并发与 FRESH 跳过（0061）
+
+- 0060 的首轮门控把串行刷新的总耗时暴露给用户：本机一轮依次 `project_scanner` → `git` → 4 个 Agent Provider → GitHub PR／Issue／Repo，约 5–6 秒。`refreshDataForScope` 改为三条并发车道：
+  - 本地链：`PROJECT_SCANNER` → `GIT` 保持顺序（扫描目录时可能同时为范围内的 Git 路径记一个 Git 批次，二者共享 Git 覆盖／generation）。
+  - Agent 车道：各已启用 Agent Source 互不依赖，`Promise.all` 并发刷新。
+  - GitHub 链：保持 `syncGithubPullRequests → syncGithubIssues → syncGithubRepos` 的顺序（共享 GitHub Source 与凭据刷新），与上面两条车道并发。
+- 每条车道内仍用 `tryRefreshSource` / `trySync` 独立捕获失败；某来源或同步失败不会取消其它来源。事务边界不变。Agent 的 `write_agent_sync` 原先在 deferred 事务里先读 `agent_sessions` 再写，并发 Provider 会 `SQLITE_BUSY_SNAPSHOT`；改为 `BEGIN IMMEDIATE`，同一时刻只让一个 Provider 的短写事务进入。新增 `agents.rs` 单测 `concurrent_agent_syncs_serialize_without_losing_sessions_or_sync_coverage`：20 轮并发写 Codex 与 Claude Code，断言 80 条会话、40 条 SyncRecord 与 40 条 Coverage 全部落库、无 busy 失败。
+- 自动刷新跳过 FRESH：`sourceNeedsAutoRefresh(source)` 为 `freshness !== 'FRESH'`，或 `latestSync` 非空且 result 不是 `SUCCEEDED`（失败／部分完成仍重试）。FRESH 且最近同步成功的来源在进入页面与 10 分钟定时刷新时都不重复扫描；`/github*` 的 GitHub Source 也按同一规则跳过或恢复同步。手动刷新按钮仍无条件执行。`PROJECT_SCANNER` 从未成功过仍跳过。
+- 测试：`autoRefresh.test.tsx` 新增并发车道顺序（独立车道同时挂起、scanner→git 与 PR→Issue→Repo 不并发越序）、FRESH 跳过／FAILED 重试、FRESH GitHub 跳过与 STALE 恢复同步；原刷新范围、失败隔离、冷启动门控、StrictMode、可见性刷新与 10 分钟定时器测试继续通过。

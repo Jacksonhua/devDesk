@@ -57,8 +57,14 @@ function isGithubSource(source: Source): boolean {
   return source.id === 'github' || sourceType === 'GITHUB' || sourceType === 'GIT_HUB';
 }
 
-function githubEnabled(sources: Source[]): boolean {
-  return sources.some((source) => isGithubSource(source) && source.enabled);
+/**
+ * Freshness is the existing Source declaration for "this data is still within its TTL".
+ * Entering a page does not need to rescan a FRESH source whose latest sync succeeded.
+ * STALE / UNVERIFIED data, and a recent failed or partial sync, still get the automatic retry.
+ */
+function sourceNeedsAutoRefresh(source: Source): boolean {
+  if (source.freshness !== 'FRESH') return true;
+  return source.latestSync !== null && source.latestSync.result !== 'SUCCEEDED';
 }
 
 async function tryRefreshSource(api: DesktopApi, source: Source): Promise<void> {
@@ -92,7 +98,9 @@ async function syncGithubForScope(
   sources: Source[],
   scope: AutoRefreshScope,
 ): Promise<void> {
-  if (!githubEnabled(sources) || !(await githubConnected(api))) return;
+  const github = sources.find(isGithubSource);
+  if (github === undefined || !github.enabled || !sourceNeedsAutoRefresh(github)) return;
+  if (!(await githubConnected(api))) return;
   if (scope === 'github-pull-requests' || scope === 'all') {
     await trySync(api, () => api.syncGithubPullRequests());
   }
@@ -107,8 +115,14 @@ async function syncGithubForScope(
 /**
  * Refresh the external data behind one page scope before the page re-reads its local view.
  * Every failure is isolated so one unavailable source cannot block the remaining sources.
+ * Fresh, successfully synced sources are skipped; explicit buttons still refresh unconditionally.
  * ProjectScanner is refreshed only after a previous successful scan: a brand-new install
  * without a chosen scan directory must not get a synthetic scan failure just by opening a page.
+ *
+ * Independent work runs concurrently so opening the app does not wait for every provider in
+ * turn. Two chains stay ordered because they share persisted state: Project Scanner first
+ * (it can also record a Git batch for the paths it re-validates), then Git; and GitHub
+ * Pull Requests -> Issues -> Repositories (the same Source and token refresh path).
  */
 export async function refreshDataForScope(
   api: DesktopApi,
@@ -127,16 +141,44 @@ export async function refreshDataForScope(
     return;
   }
 
-  for (const source of sources) {
-    if (!source.enabled || isGithubSource(source)) continue;
-    if (scope === 'agents' && source.sourceType !== 'AGENT') continue;
-    if (source.sourceType === 'PROJECT_SCANNER' && source.lastSuccessAt === null) continue;
-    await tryRefreshSource(api, source);
+  const refreshable = sources.filter((source) => {
+    if (!source.enabled || isGithubSource(source) || !sourceNeedsAutoRefresh(source)) return false;
+    if (scope === 'agents' && source.sourceType !== 'AGENT') return false;
+    if (source.sourceType === 'PROJECT_SCANNER' && source.lastSuccessAt === null) return false;
+    return true;
+  });
+
+  if (scope === 'agents') {
+    await Promise.all(refreshable.map((source) => tryRefreshSource(api, source)));
+    return;
   }
 
-  if (scope === 'all') {
-    await syncGithubForScope(api, sources, 'all');
-  }
+  // scope === 'all'
+  const localChain = refreshable.filter(
+    (source) => source.sourceType === 'PROJECT_SCANNER' || source.sourceType === 'GIT',
+  );
+  const agentSources = refreshable.filter((source) => source.sourceType === 'AGENT');
+  const remainingSources = refreshable.filter(
+    (source) =>
+      source.sourceType !== 'PROJECT_SCANNER' &&
+      source.sourceType !== 'GIT' &&
+      source.sourceType !== 'AGENT',
+  );
+
+  await Promise.all([
+    (async () => {
+      for (const source of localChain) {
+        await tryRefreshSource(api, source);
+      }
+    })(),
+    Promise.all(agentSources.map((source) => tryRefreshSource(api, source))),
+    (async () => {
+      for (const source of remainingSources) {
+        await tryRefreshSource(api, source);
+      }
+    })(),
+    syncGithubForScope(api, sources, 'all'),
+  ]);
 }
 
 const AutoRefreshRevisionContext = createContext(0);

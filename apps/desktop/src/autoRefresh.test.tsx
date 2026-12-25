@@ -24,7 +24,7 @@ function makeSource(overrides: Partial<Source> = {}): Source {
     enabled: true,
     health: { status: 'AVAILABLE', reason: null, checkedAt: NOW },
     ttlMs: 300_000,
-    freshness: 'FRESH',
+    freshness: 'STALE',
     lastSuccessAt: NOW,
     latestSync: null,
     history: [],
@@ -48,12 +48,13 @@ function makeApi(
 }
 
 /** The live backend serializes GitHub as GIT_HUB; fixtures must cover that real shape. */
-function makeGithubSource(): Source {
+function makeGithubSource(overrides: Partial<Source> = {}): Source {
   return makeSource({
     id: 'github',
     sourceType: 'GIT_HUB' as unknown as Source['sourceType'],
     providerKey: null,
     displayName: 'GitHub',
+    ...overrides,
   });
 }
 
@@ -114,11 +115,9 @@ describe('auto refresh scope and source refresh', () => {
 
     await refreshDataForScope(api, 'all');
 
-    expect((api.refreshSource as ReturnType<typeof vi.fn>).mock.calls.map((call) => call[0])).toEqual([
-      'agent_codex',
-      'git',
-      'scanner_ready',
-    ]);
+    expect(
+      (api.refreshSource as ReturnType<typeof vi.fn>).mock.calls.map((call) => call[0]).sort(),
+    ).toEqual(['agent_codex', 'git', 'scanner_ready']);
     expect(api.syncGithubRepos).toHaveBeenCalledOnce();
     expect(api.syncGithubPullRequests).toHaveBeenCalledOnce();
     expect(api.syncGithubIssues).toHaveBeenCalledOnce();
@@ -179,6 +178,90 @@ describe('auto refresh scope and source refresh', () => {
     expect(api.syncGithubRepos).toHaveBeenCalledOnce();
     expect(api.syncGithubPullRequests).toHaveBeenCalledOnce();
     expect(api.syncGithubIssues).toHaveBeenCalledOnce();
+  });
+
+  it('runs independent refresh lanes concurrently while keeping the shared chains ordered', async () => {
+    const pending = new Map<string, () => void>();
+    const hold = (id: string) =>
+      new Promise<void>((resolve) => {
+        pending.set(id, resolve);
+      });
+    const api = makeApi(
+      [
+        makeSource({ id: 'scanner_ready', sourceType: 'PROJECT_SCANNER', providerKey: null }),
+        makeSource({ id: 'git', sourceType: 'GIT', providerKey: null }),
+        makeSource({ id: 'agent_codex' }),
+        makeGithubSource(),
+      ],
+      'CONNECTED',
+    );
+    (api.refreshSource as ReturnType<typeof vi.fn>).mockImplementation((id: string) => hold(id));
+    (api.syncGithubPullRequests as ReturnType<typeof vi.fn>).mockImplementation(() => hold('prs'));
+    (api.syncGithubIssues as ReturnType<typeof vi.fn>).mockImplementation(() => hold('issues'));
+    (api.syncGithubRepos as ReturnType<typeof vi.fn>).mockImplementation(() => hold('repos'));
+
+    const done = refreshDataForScope(api, 'all');
+    await waitFor(() => expect(pending.has('scanner_ready')).toBe(true));
+    await waitFor(() => expect(pending.has('agent_codex')).toBe(true));
+    await waitFor(() => expect(pending.has('prs')).toBe(true));
+    expect(pending.has('git')).toBe(false);
+    expect(pending.has('issues')).toBe(false);
+    expect(pending.has('repos')).toBe(false);
+
+    pending.get('scanner_ready')!();
+    await waitFor(() => expect(pending.has('git')).toBe(true));
+    pending.get('git')!();
+    pending.get('prs')!();
+    await waitFor(() => expect(pending.has('issues')).toBe(true));
+    pending.get('issues')!();
+    await waitFor(() => expect(pending.has('repos')).toBe(true));
+    pending.get('repos')!();
+    pending.get('agent_codex')!();
+    await done;
+
+    expect(api.syncGithubPullRequests).toHaveBeenCalledTimes(1);
+    expect(api.syncGithubIssues).toHaveBeenCalledTimes(1);
+    expect(api.syncGithubRepos).toHaveBeenCalledTimes(1);
+  });
+
+  it('skips fresh successfully synced sources but retries fresh sources whose last sync failed', async () => {
+    const api = makeApi([
+      makeSource({ id: 'agent_fresh', freshness: 'FRESH' }),
+      makeSource({
+        id: 'agent_fresh_failed',
+        freshness: 'FRESH',
+        latestSync: {
+          id: 'sync-failed',
+          sourceId: 'agent_fresh_failed',
+          startedAt: NOW,
+          finishedAt: NOW,
+          result: 'FAILED',
+          error: { code: 'failed', message: 'failed' },
+          coverage: [],
+        },
+      }),
+      makeSource({ id: 'agent_stale', freshness: 'STALE' }),
+    ]);
+
+    await refreshDataForScope(api, 'agents');
+
+    expect(
+      (api.refreshSource as ReturnType<typeof vi.fn>).mock.calls.map((call) => call[0]).sort(),
+    ).toEqual(['agent_fresh_failed', 'agent_stale']);
+  });
+
+  it('skips GitHub syncs while the GitHub source is fresh and syncs again once it is stale', async () => {
+    const api = makeApi([makeGithubSource({ freshness: 'FRESH' })], 'CONNECTED');
+    await refreshDataForScope(api, 'github-issues');
+    expect(api.syncGithubIssues).not.toHaveBeenCalled();
+    expect(api.syncGithubRepos).not.toHaveBeenCalled();
+    expect(api.syncGithubPullRequests).not.toHaveBeenCalled();
+
+    const stale = makeApi([makeGithubSource({ freshness: 'STALE' })], 'CONNECTED');
+    await refreshDataForScope(stale, 'github-issues');
+    expect(stale.syncGithubIssues).toHaveBeenCalledOnce();
+    expect(stale.syncGithubRepos).not.toHaveBeenCalled();
+    expect(stale.syncGithubPullRequests).not.toHaveBeenCalled();
   });
 });
 
