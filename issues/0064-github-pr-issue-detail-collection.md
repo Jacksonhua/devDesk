@@ -4,9 +4,10 @@ title: "GitHub Issue / PR 深度字段采集：Review、CI、讨论、Commits/Fi
 milestone: M3
 type: AFK
 label: ready-for-agent
-status: in_progress
+status: done
 blocked_by: []
 started_at: 2026-12-25T14:17:31.024Z
+completed_at: 2026-12-25T14:40:46.235Z
 ---
 
 # 0064 — GitHub Issue / PR 深度字段采集：Review、CI、讨论、Commits/Files
