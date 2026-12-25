@@ -29,7 +29,7 @@ started_at: 2026-12-25T13:37:05.683Z
 - [x] Agents 展开的「诊断」在 1280 宽四列 provider 卡及 760 最小窗宽下，状态徽章与中文标签（可用/新鲜/完整成功等）不把词拆成两行，不与相邻列或卡片重叠，不产生横向溢出。
 - [x] Agents 诊断修复不把 .agents-diagnostics-reason 长错误说明或 .agents-diagnostics-sub 时间文本设为 nowrap；这些内容仍能正常换行。
 - [x] Activity 在今天/昨天/自定义单日范围只显示一处日期与数量：摘要行保留，唯一日分组头不再重复可见；分组仍有可访问 heading。
-- [ ] Activity 本周/跨日自定义范围的多日分组头、发生时间未知分区、筛选计数与 occurredAt/collectedAt 语义保持不变。
+- [x] Activity 本周/跨日自定义范围的多日分组头、发生时间未知分区、筛选计数与 occurredAt/collectedAt 语义保持不变。
 - [ ] 更新受影响的旧测试并新增覆盖（TaskLinks 文案、Activity 单日/多日标题、Agents 诊断不换行规则等）；运行直接受影响测试、pnpm --dir apps/desktop build 与类型检查通过。
 - [ ] 用真实运行窗口抽查 1280 与 760（或最小窗宽）下 Settings、Agents 诊断、TaskLinks 与 Activity，确认无溢出、无重复标题；记录截图或检查结果。
 
