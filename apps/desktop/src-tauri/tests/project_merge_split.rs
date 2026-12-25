@@ -1,4 +1,4 @@
-//! Compact real-SQLite integration tests for 0014 Project merge / split.
+﻿//! Compact real-SQLite integration tests for 0014 Project merge / split.
 //!
 //! Direct SQL fixtures seed the persisted rows; all writes go through the public service
 //! functions. No Git repository, network or real application data directory is touched.
@@ -440,6 +440,7 @@ async fn dump_state(db: &Database) -> Value {
         "source_sync_records",
         "source_sync_coverage",
         "github_connection",
+        "github_detail_cache",
         "github_repos",
         "github_sync_repositories",
         "github_pull_requests",

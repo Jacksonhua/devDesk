@@ -24,6 +24,14 @@ use crate::database::Database;
 use crate::domain::ProjectError;
 use crate::github_activity::{self, NewGitHubActivityEvent};
 use crate::github_auth::GitHubAuthService;
+use crate::github_detail_store::{
+    load_pull_request_detail, load_pull_request_list_details, GitHubPullRequestDetailData,
+};
+use crate::github_detail_types::{
+    GitHubCiSummary, GitHubDetailStatus, GitHubIssueComment, GitHubPullRequestCheck,
+    GitHubPullRequestCommit, GitHubPullRequestFile, GitHubPullRequestReview,
+    GitHubPullRequestReviewComment, GitHubReviewSummary,
+};
 use crate::github_pull_request_api::{
     GitHubPullRequestApi, GitHubPullRequestFetchError, GitHubPullRequestFetchErrorKind,
     GitHubPullRequestPageFetch, GitHubPullRequestSnapshot,
@@ -95,6 +103,18 @@ pub struct GitHubPullRequestView {
     pub mergeable: Option<bool>,
     pub comments_count: Option<i64>,
     pub details_synced_at: Option<i64>,
+    /// Deep detail arrays are populated only on the single-object detail view.
+    /// List views leave them `None` but still include review/CI summaries and
+    /// per-area detail statuses.
+    pub reviews: Option<Vec<GitHubPullRequestReview>>,
+    pub review_comments: Option<Vec<GitHubPullRequestReviewComment>>,
+    pub comments: Option<Vec<GitHubIssueComment>>,
+    pub commits: Option<Vec<GitHubPullRequestCommit>>,
+    pub files: Option<Vec<GitHubPullRequestFile>>,
+    pub checks: Option<Vec<GitHubPullRequestCheck>>,
+    pub review_summary: Option<GitHubReviewSummary>,
+    pub ci_summary: Option<GitHubCiSummary>,
+    pub detail_statuses: Vec<GitHubDetailStatus>,
     pub first_seen_at: i64,
     pub last_synced_at: i64,
     pub last_confirmed_at: i64,
@@ -152,6 +172,7 @@ fn build_pull_request_view(
     record: &GitHubPullRequestRecord,
     repository_full_name: String,
     latest_sync: Option<&SyncRecordView>,
+    detail: Option<&GitHubPullRequestDetailData>,
     now: i64,
 ) -> GitHubPullRequestView {
     let refreshed_in_latest = latest_sync
@@ -177,6 +198,17 @@ fn build_pull_request_view(
         mergeable: record.mergeable,
         comments_count: record.comments_count,
         details_synced_at: record.details_synced_at,
+        reviews: detail.and_then(|detail| detail.reviews.clone()),
+        review_comments: detail.and_then(|detail| detail.review_comments.clone()),
+        comments: detail.and_then(|detail| detail.comments.clone()),
+        commits: detail.and_then(|detail| detail.commits.clone()),
+        files: detail.and_then(|detail| detail.files.clone()),
+        checks: detail.and_then(|detail| detail.checks.clone()),
+        review_summary: detail.and_then(|detail| detail.review_summary.clone()),
+        ci_summary: detail.and_then(|detail| detail.ci_summary.clone()),
+        detail_statuses: detail
+            .map(|detail| detail.detail_statuses.clone())
+            .unwrap_or_default(),
         first_seen_at: record.first_seen_at,
         last_synced_at: record.last_synced_at,
         last_confirmed_at: record.last_confirmed_at,
@@ -203,11 +235,26 @@ pub async fn list_github_pull_requests(
         .list_with_repository()
         .await?;
     let latest_sync = latest_pr_sync(database).await?;
+    let list_details = load_pull_request_list_details(database.pool()).await?;
     Ok(GitHubPullRequestsView {
         pull_requests: rows
             .iter()
             .map(|(record, full_name)| {
-                build_pull_request_view(record, full_name.clone(), latest_sync.as_ref(), now)
+                let detail = list_details
+                    .get(&(record.repository_id.clone(), record.pull_request_id.clone()))
+                    .map(|detail| GitHubPullRequestDetailData {
+                        review_summary: detail.review_summary.clone(),
+                        ci_summary: detail.ci_summary.clone(),
+                        detail_statuses: detail.detail_statuses.clone(),
+                        ..GitHubPullRequestDetailData::default()
+                    });
+                build_pull_request_view(
+                    record,
+                    full_name.clone(),
+                    latest_sync.as_ref(),
+                    detail.as_ref(),
+                    now,
+                )
             })
             .collect(),
         latest_sync,
@@ -230,10 +277,17 @@ pub async fn get_github_pull_request(
         ));
     };
     let latest_sync = latest_pr_sync(database).await?;
+    let detail = load_pull_request_detail(
+        database.pool(),
+        &record.repository_id,
+        &record.pull_request_id,
+    )
+    .await?;
     Ok(build_pull_request_view(
         &record,
         full_name,
         latest_sync.as_ref(),
+        Some(&detail),
         now,
     ))
 }

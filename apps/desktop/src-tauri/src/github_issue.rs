@@ -25,6 +25,8 @@ use crate::database::Database;
 use crate::domain::ProjectError;
 use crate::github_activity::{self, NewGitHubActivityEvent};
 use crate::github_auth::GitHubAuthService;
+use crate::github_detail_store::{load_issue_detail, GitHubIssueDetailData};
+use crate::github_detail_types::{GitHubDetailStatus, GitHubIssueComment};
 use crate::github_issue_api::{
     GitHubIssueApi, GitHubIssueFetchError, GitHubIssueFetchErrorKind, GitHubIssuePageFetch,
     GitHubIssueSnapshot,
@@ -89,6 +91,10 @@ pub struct GitHubIssueView {
     pub comments_count: Option<i64>,
     pub body: Option<String>,
     pub details_synced_at: Option<i64>,
+    /// Comments are loaded only for the single-object detail view; the list
+    /// view keeps this `None` to avoid shipping every comment body.
+    pub comments: Option<Vec<GitHubIssueComment>>,
+    pub detail_statuses: Vec<GitHubDetailStatus>,
     pub first_seen_at: i64,
     pub last_synced_at: i64,
     pub last_confirmed_at: i64,
@@ -146,6 +152,7 @@ fn build_issue_view(
     record: &GitHubIssueRecord,
     repository_full_name: String,
     latest_sync: Option<&SyncRecordView>,
+    detail: Option<&GitHubIssueDetailData>,
     now: i64,
 ) -> GitHubIssueView {
     let refreshed_in_latest = latest_sync
@@ -169,6 +176,10 @@ fn build_issue_view(
         comments_count: record.comments_count,
         body: record.body.clone(),
         details_synced_at: record.details_synced_at,
+        comments: detail.and_then(|detail| detail.comments.clone()),
+        detail_statuses: detail
+            .map(|detail| detail.detail_statuses.clone())
+            .unwrap_or_default(),
         first_seen_at: record.first_seen_at,
         last_synced_at: record.last_synced_at,
         last_confirmed_at: record.last_confirmed_at,
@@ -200,7 +211,7 @@ pub async fn list_github_issues(
         issues: rows
             .iter()
             .map(|(record, full_name)| {
-                build_issue_view(record, full_name.clone(), latest_sync.as_ref(), now)
+                build_issue_view(record, full_name.clone(), latest_sync.as_ref(), None, now)
             })
             .collect(),
         latest_sync,
@@ -223,10 +234,13 @@ pub async fn get_github_issue(
         ));
     };
     let latest_sync = latest_issue_sync(database).await?;
+    let detail =
+        load_issue_detail(database.pool(), &record.repository_id, &record.issue_id).await?;
     Ok(build_issue_view(
         &record,
         full_name,
         latest_sync.as_ref(),
+        Some(&detail),
         now,
     ))
 }
