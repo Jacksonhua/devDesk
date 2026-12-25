@@ -5447,7 +5447,7 @@ dialog{color:var(--ink);background:var(--surface-1);border:1px solid var(--hairl
         </span>
         <span class="type-badge" title="可直接实现与测试">AFK</span>
         <span class="task-milestone">M3</span>
-        <span class="criteria-fraction" title="4 / 7 条验收项已完成">4<span>/7</span></span>
+        <span class="criteria-fraction" title="5 / 7 条验收项已完成">5<span>/7</span></span>
         <span class="status status-in_progress"><i aria-hidden="true"></i>进行中</span>
         <span class="chevron" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
       </summary>
@@ -5455,8 +5455,8 @@ dialog{color:var(--ink);background:var(--surface-1);border:1px solid var(--hairl
         <div class="task-panel-main">
           <div class="panel-label">What to build</div>
           <div class="summary-copy"><p>用户反馈：多个 GitHub 外链点击后没有任何反应。已确认的现场包括：项目详情的「去 GitHub 允许读取这个 GitHub 仓库」、GitHubRepo 详情的「在 GitHub 查看仓库」与 htmlUrl、PR 详情的「在 GitHub 查看 Pull Request」；排查后不止这些：<code>target=&quot;_blank&quot;</code> 的外链共 15 处，还覆盖 GitHub 页的仓库外链、「去 GitHub 选择仓库」、Settings/GitHub 连接面板的安装/选择仓库链接与 device flow 的 verificationUri、Issue 详情「在 GitHub 查看 Issue」、Issue/PR 的评论、Review、Commit、CI Check 链接。全部是普通 <code>&lt;a target=&quot;_blank&quot;&gt;</code>，没有任何点击处理；当前 Tauri 窗口配置没有 onNewWindow，Tauri 2 <code>WindowConfig</code> 默认 <code>OnNewWindow::Deny</code>，<code>config_new_window_handler</code> 返回 None，wry 在 WebView2 的 <code>NewWindowRequested</code> 回调里直接 <code>SetHandled(true)</code>，于是新窗口请求被静默吞掉，既不开系统浏览器也不报错。仓库里也没有 opener 插件或打开 URL 的命令，现有测试只断言 href/target，从未验证点击后的结果。</p><p>需要做的修复： 1. 新增后端命令 <code>open_external_url(url)</code>（纯用户点击触发的 handoff，不读写数据库，不访问 GitHub API，不改变任何外部状态），严格解析并只允许 <code>https://github.com/...</code>（必须是 https、主机恰为 github.com、无 userinfo、无自定义端口；拒绝 http、其他 host/scheme、凭据、端口、空值与非法 URL）。Windows 用系统默认浏览器打开，优先使用已缓存的 <code>windows-sys</code> ShellExecuteW（不新增无法离线获取的依赖；不允许 shell 拼接），启动失败返回带上下文的错误。 2. 前端集中一个 ExternalLink 组件或等价单一入口，替换全部 15 个 <code>target=&quot;_blank&quot;</code> 外链：点击时 preventDefault 后调用该命令；保留 <code>href</code>、<code>target=&quot;_blank&quot;</code>、原有 rel/className/aria 属性与键盘可达性；命令失败要在界面显示可读的错误（role=&quot;alert&quot;），不能再静默无反应。 3. 顺带修复 Project 详情页 GitHub 状态行：当前 <code>&lt;a href=&quot;#project-github-section&quot;&gt;</code> 在 HashRouter 下会把路由 hash 改掉（落到 <code>#project-github-section</code>，被 catch-all 送去 Overview），而不是滚到当前页的 GitHub 仓库区。改为阻止改址并滚动到 <code>#project-github-section</code>（保留可聚焦、键盘/Enter 可触发），补回归测试。 4. 保持外部只读与最小改动：不新增 GitHub 读取请求、mutation、凭据/数据库/同步变更；不改目录打开、Agent 打开等其他入口。补专注回归测试：组件点击调用命令并阻止默认新窗口；失败有 alert 文案；后端 URL 白名单/拒绝用例；Project 详情状态链接不再把 HashRouter 路由改走。最后跑聚焦测试、类型检查/前端构建、cargo fmt --check 与 clippy（含测试 target）。真实 Tauri 窗口验证：若 CUA 授权不可用，如实记录未验证，不宣称通过。</p></div>
-          <div class="criteria-heading"><span class="panel-label">Acceptance criteria</span><span class="criteria-count">4 / 7</span></div>
-          <div class="criteria-progress"><span style="width:57.14285714285714%"></span></div>
+          <div class="criteria-heading"><span class="panel-label">Acceptance criteria</span><span class="criteria-count">5 / 7</span></div>
+          <div class="criteria-progress"><span style="width:71.42857142857143%"></span></div>
           <ol class="criterion-list">
     <li class="criterion">
       <label>
@@ -5489,7 +5489,7 @@ dialog{color:var(--ink);background:var(--surface-1);border:1px solid var(--hairl
     <li class="criterion">
       <label>
         <input type="checkbox" class="crit-toggle" data-task="0066" data-index="4"
-           disabled />
+          checked disabled />
         <span>新增专注前端回归测试证明点击外链会 preventDefault 并调用 open_external_url（失败有可见错误），不是只断言 href/target 属性。</span>
       </label>
     </li>
@@ -5519,7 +5519,7 @@ dialog{color:var(--ink);background:var(--surface-1);border:1px solid var(--hairl
         <code>F:\AI_space\devdesk\.worktrees\M3\0066-github-external-links-open-default-browser</code>
         
       </div>
-      <ul class="reasons"><li>还有 3 条验收项未勾选</li></ul>
+      <ul class="reasons"><li>还有 2 条验收项未勾选</li></ul>
       
     </div>
       </div>
@@ -5964,7 +5964,7 @@ dialog{color:var(--ink);background:var(--surface-1);border:1px solid var(--hairl
     </section>
       <div class="empty-filter" id="empty-filter" hidden>没有符合当前筛选条件的任务。清除搜索或重置筛选再看一次。</div>
     </section>
-    <footer class="footer"><span>Source of truth <code>issues/*.md</code> on main</span><span>Snapshot <time datetime="2026-12-25T15:09:17.712Z">2026-12-25 15:09:17 UTC</time></span></footer>
+    <footer class="footer"><span>Source of truth <code>issues/*.md</code> on main</span><span>Snapshot <time datetime="2026-12-25T15:09:20.617Z">2026-12-25 15:09:20 UTC</time></span></footer>
   </main>
   
   <script>

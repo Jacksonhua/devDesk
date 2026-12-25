@@ -27,7 +27,7 @@ started_at: 2026-12-25T14:44:27.025Z
 - [x] 后端 open_external_url 只接受 https://github.com/...（默认端口、无 userinfo）；拒绝 http、其他主机/协议、凭据、自定义端口与非法 URL，并以 Rust 单元测试证明被拒绝的输入不会触达浏览器启动路径。
 - [x] 浏览器启动失败时界面显示可读的 role="alert" 错误，不静默无反应；成功路径不渲染错误。不存在任何 shell 命令拼接或新增 GitHub 读取/mutation/数据库写入。
 - [x] 链接仍保留可访问性：有 href、target="_blank"、原 rel/className/aria 属性，键盘 Enter 激活也会走同一打开路径；相关既有测试通过。
-- [ ] 新增专注前端回归测试证明点击外链会 preventDefault 并调用 open_external_url（失败有可见错误），不是只断言 href/target 属性。
+- [x] 新增专注前端回归测试证明点击外链会 preventDefault 并调用 open_external_url（失败有可见错误），不是只断言 href/target 属性。
 - [ ] Project 详情页 GitHub 状态行点击后不再改变 HashRouter 的 location hash / 跳到 Overview，而是滚动到当前页 #project-github-section；有回归测试，键盘可达。
 - [ ] 受影响旧测试、前端 typecheck/build、cargo fmt --all -- --check 与 cargo clippy --all-targets -- -D warnings 通过；报告如实列出未完成的真实窗口验证（若无法授权）与任何限制。
 
