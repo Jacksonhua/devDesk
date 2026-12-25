@@ -4,9 +4,10 @@ title: "Settings 页面最终 UI/UX 整改"
 milestone: M1
 type: AFK
 label: ready-for-agent
-status: in_progress
+status: done
 blocked_by: []
 started_at: 2026-12-25T15:47:52.322Z
+completed_at: 2026-12-25T16:15:59.725Z
 ---
 
 # 0067 — Settings 页面最终 UI/UX 整改
