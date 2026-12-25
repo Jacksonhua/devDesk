@@ -387,7 +387,16 @@ export function SettingsGitHubSection({
               <li key={item.repo.repositoryId}>
                 <span className="settings-repo-name">{item.repo.fullName}</span>
                 <StatusBadge tone="attention">{item.label}</StatusBadge>
-                <span className="settings-repo-detail">{item.detail}</span>
+                <span className="settings-repo-detail">
+                  {item.kind === 'stale' ? (
+                    <>
+                      最近确认{' '}
+                      <time dateTime={isoDateTime(item.repo.lastConfirmedAt)}>
+                        {localTimestamp(item.repo.lastConfirmedAt)}
+                      </time>
+                    </>
+                  ) : item.detail}
+                </span>
                 <Link
                   className="quiet-link settings-repo-link"
                   to={`/github/${item.repo.repositoryId}`}

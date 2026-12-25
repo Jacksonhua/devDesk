@@ -139,7 +139,9 @@ export function SourcesPanel({
                 <div className="settings-source-line">
                   <div className="settings-source-title">
                     <h3 id={`source-name-${source.id}`}>{source.displayName}</h3>
-                    <span>{SOURCE_TYPE_LABEL[source.sourceType]}</span>
+                    {SOURCE_TYPE_LABEL[source.sourceType] !== source.displayName && (
+                      <span>{SOURCE_TYPE_LABEL[source.sourceType]}</span>
+                    )}
                   </div>
                   <label className="source-toggle settings-source-toggle">
                     <input

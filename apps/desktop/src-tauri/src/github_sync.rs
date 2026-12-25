@@ -37,6 +37,10 @@ pub struct GitHubRepositoryCatalog {
     pub available: Vec<GitHubRepositoryInfo>,
     pub problems: Vec<GitHubRepositoryProblem>,
     pub fetched_at: i64,
+    /// Login of the GitHub account that owns this access token, when readable.
+    /// `None` means the optional profile read failed; it is never guessed from
+    /// a repository owner or installation account.
+    pub viewer_login: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -120,6 +124,13 @@ pub async fn list_available_repositories(
     now: i64,
 ) -> Result<GitHubRepositoryCatalog, ProjectError> {
     let token = auth.ensure_access_token(now).await?;
+    let viewer_login = match api.authenticated_login(&token).await {
+        Ok(login) => Some(login),
+        Err(error) if error.kind == GitHubRepositoryApiErrorKind::Unauthorized => {
+            return Err(map_unauthorized(auth, error.kind, now).await?);
+        }
+        Err(_) => None,
+    };
     let installations = match api.list_installations(&token).await {
         Ok(installations) => installations,
         Err(error) => return Err(map_unauthorized(auth, error.kind, now).await?),
@@ -164,6 +175,7 @@ pub async fn list_available_repositories(
         available,
         problems,
         fetched_at: now,
+        viewer_login,
     })
 }
 

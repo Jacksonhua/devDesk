@@ -79,6 +79,7 @@
 .settings-repo-list li { display: grid; grid-template-columns: minmax(135px, 1fr) auto minmax(155px, .9fr) auto; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--hairline); }
 .settings-repo-name { min-width: 0; color: var(--ink-muted); font-family: var(--ds-font-mono); font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
 .settings-repo-detail { min-width: 0; color: var(--ink-tertiary); font-size: 11px; line-height: 1.5; }
+.settings-repo-detail time { color: var(--ink-subtle); font-family: var(--ds-font-mono); font-size: 10px; white-space: nowrap; }
 .settings-repo-link { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .settings-repo-overflow { display: inline-flex; align-items: center; gap: 4px; margin-top: 10px; font-size: 11px; }
 

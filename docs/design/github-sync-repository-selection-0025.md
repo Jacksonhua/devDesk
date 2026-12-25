@@ -9,6 +9,7 @@
 `github_repository_api.rs` 定义只读 trait `GitHubRepositoryApi` 与生产 `HttpGitHubRepositoryApi`：
 
 - 基址 `https://api.github.com`（测试可注入 loopback base）；`GET /user/installations?per_page=100&page=N`，返回 installation `id`、账号 login（缺失时用 slug／name fallback）、`repository_selection`、`suspended_at != null`（存为 `suspended`）。
+- 目录读取同时用只读 `GET /user` 读取当前令牌所属账号的 login，作为目录 DTO 的 `viewerLogin` 供 Settings 展示；读取失败（非 401）时该字段为 `null`，不回退到仓库 owner 或 installation 账号，也不阻塞可访问仓库目录。
 - 对每个非 suspended installation：`GET /user/installations/{installation_id}/repositories?per_page=100&page=N`，标准化 repo：`repository_id`（GitHub 外部 Repository ID 的十进制 TEXT，避免 JavaScript 数字精度丢失）、`installation_id`、`owner_login`、`name`、`full_name`、`html_url`、`private`。
 - 每页最多 100，最多 50 页；`total_count` 达到或本页不足 100 即停。只解析最小字段，不保存 API 原始 body。
 - 请求 header：`Authorization: Bearer <ensure_access_token 返回的 token>`、`Accept: application/vnd.github+json`、固定 User-Agent、15 秒超时。access token 只在进程内用于 header，不进入返回 DTO、DB、UI 或错误。`ensure_access_token` 会按 0024 规则刷新过期 token；401 的 reauth 处理见下。

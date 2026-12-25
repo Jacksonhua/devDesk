@@ -11,6 +11,7 @@ import {
   type Project,
   type Source,
 } from '../api';
+import { useAfterAutoRefresh } from '../autoRefresh';
 
 export interface SettingsDataErrors {
   health: string | null;
@@ -174,6 +175,10 @@ export function useSettingsData(api: DesktopApi): SettingsData {
       generationRef.current += 1;
     };
   }, [refresh]);
+
+  useAfterAutoRefresh(() => {
+    void refresh();
+  });
 
   const updateSource = useCallback((updated: Source) => {
     setState((current) => ({

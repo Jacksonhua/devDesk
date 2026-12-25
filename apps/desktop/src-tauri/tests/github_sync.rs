@@ -122,6 +122,13 @@ impl FakeRepositoryApi {
 
 #[async_trait]
 impl GitHubRepositoryApi for FakeRepositoryApi {
+    async fn authenticated_login(
+        &self,
+        _access_token: &str,
+    ) -> Result<String, GitHubRepositoryApiError> {
+        Ok("octocat".to_string())
+    }
+
     async fn list_installations(
         &self,
         access_token: &str,
@@ -298,6 +305,7 @@ async fn explicit_selection_starts_empty_and_only_selected_enter_active_targets(
             .unwrap();
     assert_eq!(catalog.available, repos);
     assert!(catalog.problems.is_empty());
+    assert_eq!(catalog.viewer_login.as_deref(), Some("octocat"));
     assert!(list_selected_repositories(&harness.database)
         .await
         .unwrap()
@@ -734,7 +742,9 @@ async fn read_http_request(listener: &tokio::net::TcpListener) -> String {
                 head.starts_with("GET "),
                 "repository API must only issue GET requests: {head}"
             );
-            let body = if head.contains("/user/installations?") {
+            let body = if head.starts_with("GET /user HTTP/1.1") {
+                r#"{"login":"octocat"}"#
+            } else if head.contains("/user/installations?") {
                 r#"{"total_count":1,"installations":[{"id":42,"account":{"login":"acme"},"repository_selection":"selected","suspended_at":null}]}"#
             } else if head.contains("/user/installations/42/repositories?") {
                 r#"{"total_count":1,"repositories":[{"id":7001,"name":"alpha","full_name":"acme/alpha","html_url":"https://github.com/acme/alpha","private":true,"owner":{"login":"acme"}}]}"#
@@ -760,12 +770,19 @@ async fn http_repository_api_uses_bearer_get_only_and_maps_ids_to_text() {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let server = tokio::spawn(async move {
+        let viewer = read_http_request(&listener).await;
         let first = read_http_request(&listener).await;
         let second = read_http_request(&listener).await;
-        (first, second)
+        (viewer, first, second)
     });
     let base = format!("http://{address}");
     let api = HttpGitHubRepositoryApi::with_base(&base).unwrap();
+
+    let login = api
+        .authenticated_login("token-selection-0025")
+        .await
+        .unwrap();
+    assert_eq!(login, "octocat");
 
     let installations = api
         .list_installations("token-selection-0025")
@@ -788,13 +805,14 @@ async fn http_repository_api_uses_bearer_get_only_and_maps_ids_to_text() {
     assert_eq!(repositories[0].full_name, "acme/alpha");
     assert!(repositories[0].private);
 
-    let (first, second) = server.await.unwrap();
-    for head in [&first, &second] {
+    let (viewer, first, second) = server.await.unwrap();
+    for head in [&viewer, &first, &second] {
         let lower = head.to_lowercase();
         assert!(lower.contains("authorization: bearer token-selection-0025"));
         assert!(lower.contains("accept: application/vnd.github+json"));
         assert!(!lower.contains("client_secret"));
     }
+    assert!(viewer.starts_with("GET /user HTTP/1.1"));
     assert!(first.starts_with("GET /user/installations?per_page=100&page=1 HTTP/1.1"));
     assert!(
         second.starts_with("GET /user/installations/42/repositories?per_page=100&page=1 HTTP/1.1")
