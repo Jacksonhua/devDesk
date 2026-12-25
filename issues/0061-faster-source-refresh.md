@@ -24,7 +24,7 @@ started_at: 2026-12-25T11:43:11.204Z
 
 ## Acceptance criteria
 
-- [ ] refreshDataForScope 不再逐个 await 互不依赖的来源：独立来源并发刷新，project_scanner → git 与 GitHub repos → PRs → issues 两条共享写入链路保持顺序；本机实测冷启动首轮刷新等待从约 6 秒降到约 2 秒量级。
+- [x] refreshDataForScope 不再逐个 await 互不依赖的来源：独立来源并发刷新，project_scanner → git 与 GitHub repos → PRs → issues 两条共享写入链路保持顺序；本机实测冷启动首轮刷新等待从约 6 秒降到约 2 秒量级。
 - [ ] 自动刷新跳过 freshness 为 FRESH 且最近同步成功的来源，STALE/UNVERIFIED 或最近同步非成功的来源仍会刷新；手动刷新按钮始终照常执行。
 - [ ] 并发刷新下 SQLite 写入安全：相关事务不会因并发产生 SQLITE_BUSY/SQLITE_BUSY_SNAPSHOT 失败；新增 Rust 并发刷新测试证明多个来源同时刷新全部成功，覆盖与事件无丢失/重复。
 - [ ] 单个来源或 GitHub 同步失败仍被隔离，不取消其他来源的刷新，失败真实记录到各自 Source。
