@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   errorMessage,
   type DesktopApi,
+  type GitHubConnection,
   type GitHubPullRequestsView,
   type Source,
 } from '../api';
@@ -12,6 +13,8 @@ import { useAfterAutoRefresh } from '../autoRefresh';
 export interface GitHubPullRequestsState {
   view: GitHubPullRequestsView | null;
   source: Source | null;
+  /** Non-secret connection state for honest first-run / disconnected empty states. */
+  connection: GitHubConnection | null;
   loading: boolean;
   loadError: string | null;
   sourceError: string | null;
@@ -32,6 +35,7 @@ export interface GitHubPullRequestsState {
 export function useGithubPullRequests(api: DesktopApi): GitHubPullRequestsState {
   const [view, setView] = useState<GitHubPullRequestsView | null>(null);
   const [source, setSource] = useState<Source | null>(null);
+  const [connection, setConnection] = useState<GitHubConnection | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [sourceError, setSourceError] = useState<string | null>(null);
@@ -50,9 +54,10 @@ export function useGithubPullRequests(api: DesktopApi): GitHubPullRequestsState 
       setLoadError(null);
       setSourceError(null);
     }
-    const [viewResult, sourcesResult] = await Promise.allSettled([
+    const [viewResult, sourcesResult, connectionResult] = await Promise.allSettled([
       api.listGithubPullRequests(),
       api.listSources(),
+      Promise.resolve().then(() => api.getGitHubConnection()),
     ]);
     if (!mountedRef.current || token !== generationRef.current) return;
     if (viewResult.status === 'fulfilled') {
@@ -65,6 +70,7 @@ export function useGithubPullRequests(api: DesktopApi): GitHubPullRequestsState 
     } else {
       setSourceError(errorMessage(sourcesResult.reason));
     }
+    setConnection(connectionResult.status === 'fulfilled' ? connectionResult.value : null);
     setLoading(false);
   }
 
@@ -130,6 +136,7 @@ export function useGithubPullRequests(api: DesktopApi): GitHubPullRequestsState 
   return {
     view,
     source,
+    connection,
     loading,
     loadError,
     sourceError,
