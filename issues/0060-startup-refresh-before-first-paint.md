@@ -27,7 +27,7 @@ started_at: 2026-12-25T11:27:04.953Z
 - [x] 首轮刷新失败（含 listSources 读取失败或单个 refreshSource 失败）会结束等待并显示真实数据/错误状态，不无限停留在加载态；单个来源失败不阻塞其它来源。
 - [x] 自动刷新 10 分钟计时、窗口重新可见时刷新、StrictMode 不重复刷新、手动刷新等既有行为不回退。
 - [x] 新增回归测试覆盖冷启动等待顺序、重定向/深链接、无刷新范围页面、失败结束等待；直接受影响的既有测试通过，`pnpm --dir apps/desktop build` 通过。
-- [ ] 更新 docs/design/overview-refresh-and-ui-fixes-2026-12-25.md（及必要设计说明）记录冷启动首轮刷新等待行为。
+- [x] 更新 docs/design/overview-refresh-and-ui-fixes-2026-12-25.md（及必要设计说明）记录冷启动首轮刷新等待行为。
 
 ## Blocked by
 
