@@ -21,6 +21,7 @@ import {
 } from '../api';
 import { Button, StatePanel, StatusBadge } from '../ui';
 import { useAfterAutoRefresh } from '../autoRefresh';
+import { isReusableForPageEntry } from '../pageEntryReuse';
 import {
   githubAssociationLabel,
   latestLocalObservation,
@@ -110,13 +111,19 @@ export default function ProjectDetailPage({ api = tauriApi }: ProjectDetailPageP
       if (request !== requestRef.current) return;
       let observed = loaded;
       let observationError: string | null = null;
-      try {
-        // Same local-only read as the manual "刷新观察" action: re-observes this Project's
-        // local Git paths. It does not sync GitHub data or re-run repository matching.
-        observed = await api.refreshProject(projectId);
-      } catch (error) {
-        if (request !== requestRef.current) return;
-        observationError = errorMessage(error);
+      const reuseEntryObservation = isReusableForPageEntry(
+        loaded.paths.map((path) => path.lastVerifiedAt),
+      );
+      if (!reuseEntryObservation) {
+        try {
+          // Same local-only read as the manual "刷新观察" action: re-observes this Project's
+          // local Git paths. It does not sync GitHub data or re-run repository matching.
+          // Data verified within the page-entry reuse window is shown as-is instead.
+          observed = await api.refreshProject(projectId);
+        } catch (error) {
+          if (request !== requestRef.current) return;
+          observationError = errorMessage(error);
+        }
       }
       if (request !== requestRef.current) return;
       setProject(observed);
@@ -369,7 +376,7 @@ export default function ProjectDetailPage({ api = tauriApi }: ProjectDetailPageP
         <StatePanel
           kind="loading"
           title="正在读取 Project…"
-          description="正在读取 Project，并自动刷新本地 Git 观察与路径状态。"
+          description="正在读取 Project 和本地 Git 观察与路径状态。"
         />
       </div>
     );

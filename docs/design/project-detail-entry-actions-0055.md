@@ -6,11 +6,10 @@
 
 ## 1. 进入页面时的本地观察
 
-`ProjectDetailPage` 每次进入（或路由切换到另一个 Project）时，先读取已持久化的 Project 快照，再
-调用与手动「刷新观察」完全相同的 `refreshProject(projectId)`。该命令只重新观察本地
-ProjectPath／Git 并记录路径可访问性；不访问 GitHub，也不修改 Project／Task 数据语义。
+`ProjectDetailPage` 每次进入（或路由切换到另一个 Project）时，先读取已持久化的 Project 快照；数据不足 15 分钟时直接复用，否则调用与手动「刷新观察」完全相同的 `refreshProject(projectId)`（2026-12-25 0068 的页面进入复用窗口，见 [页面进入 15 分钟复用窗口（0068）](page-entry-refresh-reuse-0068.md)）。「不足 15 分钟」指所有 active ProjectPath 的 `lastVerifiedAt` 均存在且 `now - lastVerifiedAt < 15 分钟`；任一缺失或已满 15 分钟都会自动观察一次。该命令只重新观察本地 ProjectPath／Git 并记录路径可访问性；不访问 GitHub，也不修改 Project／Task 数据语义。
 
-- **加载期间**：保留「正在读取 Project…」加载面板，说明正在读取 Project 并自动刷新本地观察。
+- **进入时复用已有观察**：展示 `getProject` 返回的已持久化 Project 快照，不调用 `refreshProject`，也不出现自动刷新等待；页面读取的仍是真实已存数据。
+- **加载期间**：保留「正在读取 Project…」加载面板，说明正在读取 Project 和本地 Git 观察与路径状态。
   旧的持久化快照在这一阶段不显示，因此不会被当成最新状态。
 - **自动观察成功**：把 `refreshProject` 返回的最新 Project 设置为页面数据，并按惯例展示最新分支、
   工作区、提交、remote 证据与观察时间；不出现手动刷新的「已刷新 Git 观察。」提示。
