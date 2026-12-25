@@ -1,6 +1,6 @@
 # DevDesk V1 本地工单
 
-本文件由任务看板从 issues/*.md 生成。共 5 个里程碑、64 个任务；已完成 59／进行中 0／待开始 5。初始 V1 范围为 35 项，0036 是本地任务看板工作流。状态由 pnpm board／pnpm board:build 维护，不要手工改这张表。
+本文件由任务看板从 issues/*.md 生成。共 5 个里程碑、64 个任务；已完成 59／进行中 1／待开始 4。初始 V1 范围为 35 项，0036 是本地任务看板工作流。状态由 pnpm board／pnpm board:build 维护，不要手工改这张表。
 
 范围以 [V1 基线决定](../README.md) 为准，术语以 [GLOSSARY](../GLOSSARY.md) 为准，阶段目标以 [开发计划](../DevDesk_Documentation/development/DEVELOPMENT_PLAN.md) 为准。
 
@@ -89,7 +89,7 @@
 | 0061 | [加速启动与页面进入的来源刷新](0061-faster-source-refresh.md) | M1 | AFK | done | 无 |
 | 0062 | [界面文案与窄列诊断收口、Activity 单日标题去重](0062-ux-copy-diagnostics-activity-title.md) | M1 | AFK | done | 无 |
 | 0063 | [GitHub Issues / Pull Requests 列表与详情页面重构（含字段扩展）](0063-github-issue-pr-pages-rework.md) | M3 | AFK | done | 无 |
-| 0064 | [GitHub Issue / PR 深度字段采集：Review、CI、讨论、Commits/Files](0064-github-pr-issue-detail-collection.md) | M3 | AFK | open | 无 |
+| 0064 | [GitHub Issue / PR 深度字段采集：Review、CI、讨论、Commits/Files](0064-github-pr-issue-detail-collection.md) | M3 | AFK | in_progress | 无 |
 
 ## 不在工单中
 
