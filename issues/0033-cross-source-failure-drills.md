@@ -4,8 +4,9 @@ title: 跨来源故障、升级与恢复演练
 milestone: M4
 type: AFK
 label: ready-for-agent
-status: open
+status: in_progress
 blocked_by: [31]
+started_at: 2026-12-25T15:47:30.271Z
 ---
 
 # 0033 — 跨来源故障、升级与恢复演练
