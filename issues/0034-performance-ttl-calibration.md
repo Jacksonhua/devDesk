@@ -4,9 +4,10 @@ title: 性能、资源与 TTL／周期校准
 milestone: M4
 type: AFK
 label: ready-for-agent
-status: in_progress
+status: done
 blocked_by: [31]
 started_at: 2026-12-25T15:04:16.749Z
+completed_at: 2026-12-25T15:48:25.577Z
 ---
 
 # 0034 — 性能、资源与 TTL／周期校准
