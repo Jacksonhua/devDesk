@@ -906,8 +906,78 @@ async fn wal_backup_restores_every_source_entity_in_an_isolated_instance() {
         DataFreshness::Unverified,
         "a Source with only a PARTIAL snapshot has never confirmed a full success"
     );
-    drop(isolated_restore);
     isolated_database.close().await;
+}
+
+#[tokio::test]
+async fn failed_upgrade_during_restore_rolls_back_to_the_original_live_database() {
+    let app = TestApp::new().await;
+    {
+        let database = app.state.database().unwrap();
+        seed_full_state(database.pool(), false).await;
+    }
+    let original = fingerprint(app.state.database().unwrap().pool()).await;
+
+    // A valid, honest v23 backup whose v24 migration fails after the swap. The backup is
+    // still a valid old-version DevDesk backup (checksums, schema and foreign keys pass);
+    // only the injected trigger makes the migration step fail.
+    let backup_root = tempdir().unwrap();
+    let backup_db = database_file(backup_root.path());
+    let old = build_previous_version(&backup_db, PREVIOUS_SCHEMA).await;
+    seed_full_state(&old, true).await;
+    exec(
+        &old,
+        "CREATE TRIGGER inject_v24_restore_failure BEFORE UPDATE ON sources \
+         BEGIN SELECT RAISE(ABORT, 'injected-v24-restore-failure'); END",
+    )
+    .await;
+    old.close().await;
+    let validation = devdesk_lib::backup::validate_backup(&backup_db)
+        .await
+        .unwrap();
+    assert_eq!(validation.schema_version, PREVIOUS_SCHEMA);
+    assert!(validation.requires_migration);
+
+    let error = app.state.restore_backup(&backup_db).await.unwrap_err();
+    assert_eq!(
+        error.code, "restore-failed",
+        "a migration failure after the swap is a restore failure, not success"
+    );
+    let live = app.state.database().unwrap();
+    let health = inspect_health(&live).await.unwrap();
+    assert_eq!(health.state, HealthState::Ready);
+    assert_eq!(health.migration_version, CURRENT_SCHEMA);
+    assert_eq!(health.migrations.len(), CURRENT_SCHEMA as usize);
+    assert!(health.migrations.iter().all(|migration| migration.success));
+    assert_eq!(
+        fingerprint(live.pool()).await,
+        original,
+        "the original live database must be reopened with all rows intact"
+    );
+    assert!(
+        backup_db.exists(),
+        "the user's backup file is never moved or consumed by restore"
+    );
+    let data_dir = database_file(app._app_data.path())
+        .parent()
+        .unwrap()
+        .to_path_buf();
+    let leftovers: Vec<String> = fs::read_dir(&data_dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|name| name.contains(".restore-") || name.contains(".pre-restore-"))
+        .collect();
+    assert!(
+        leftovers.is_empty(),
+        "failed restore swap files leaked: {leftovers:?}"
+    );
+
+    let reopened = app.restart().await;
+    assert_eq!(
+        fingerprint(reopened.database().unwrap().pool()).await,
+        original,
+        "the rolled-back database must still be usable after a process restart"
+    );
 }
 
 fn raw_git(dir: &Path, args: &[&str]) -> Output {
