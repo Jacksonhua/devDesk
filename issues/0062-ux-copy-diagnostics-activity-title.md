@@ -24,7 +24,7 @@ started_at: 2026-12-25T13:37:05.683Z
 
 ## Acceptance criteria
 
-- [ ] TaskLinksSection 底部说明改成普通用户可读的中文，不再出现「内部身份关联」及 Task/Activity 英文内部术语；仍明确说明不会更改任务、项目文件或读取对话内容。
+- [x] TaskLinksSection 底部说明改成普通用户可读的中文，不再出现「内部身份关联」及 Task/Activity 英文内部术语；仍明确说明不会更改任务、项目文件或读取对话内容。
 - [ ] Settings 页不再出现「本地优先，从可信的底层开始」「最小桌面壳」「没有隐藏的业务仪表盘」旧宣言；h1 为 Settings 或 设置，副标题说明用途；数据库健康、Migration、探针、GitHub 连接与来源诊断既有功能仍可访问。
 - [ ] Agents 展开的「诊断」在 1280 宽四列 provider 卡及 760 最小窗宽下，状态徽章与中文标签（可用/新鲜/完整成功等）不把词拆成两行，不与相邻列或卡片重叠，不产生横向溢出。
 - [ ] Agents 诊断修复不把 .agents-diagnostics-reason 长错误说明或 .agents-diagnostics-sub 时间文本设为 nowrap；这些内容仍能正常换行。
