@@ -20,7 +20,7 @@ started_at: 2026-12-25T14:17:31.024Z
 - [x] 迁移 0023 增加 Issue 评论、PR 评论/Review/Review 评论/Commits/Files/CI 检查及锁定状态等只读表/可空列；不修改既有已发布 migration，不删除历史数据。
 - [x] 新增 GitHub 只读客户端调用：issue comments、PR issue comments、PR reviews、review comments、commits、files、PR 单条详情（mergeable）与 CI checks/commit statuses；所有请求仅 GET，token 不泄漏。
 - [x] 同步流程会为本地已同步的 Issue/PR 拉取深度数据；单条/单端点失败保留已有快照并记录可读覆盖/错误，不使已成功的列表快照回滚，CI 权限不足不阻断其他 PR 数据。
-- [ ] Issues 详情页展示真实评论正文与时间线（含作者/时间/空态/未知态）。
+- [x] Issues 详情页展示真实评论正文与时间线（含作者/时间/空态/未知态）。
 - [ ] PR 详情页展示 Review 状态与审查记录、评论正文、Review 评论讨论、Commits、Files Changed（文件名/增删统计，不显示 patch 源码）与真实 Mergeable。
 - [ ] PR 列表显示基于真实 Review/CI/Mergeable 数据的摘要；无权限/未同步/真实无数据/失败可以区分，未知绝不显示为成功或失败。
 - [ ] 权限文档更新：说明新增 Checks: Read 与 Commit statuses: Read 的必要性、需 GitHub App 所有者重新批准；同步 UI 在权限不足时给出明确可行动原因。
