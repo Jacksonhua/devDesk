@@ -109,8 +109,8 @@ async fn fresh_startup_is_ready_and_writes_structured_logs_with_placeholders() {
         .find(|record| record["event"] == "database.ready")
         .unwrap();
     assert_eq!(ready["context"]["phase"], "ready");
-    assert_eq!(ready["context"]["migrationVersion"], "23");
-    assert_eq!(ready["context"]["migrationsApplied"], "23");
+    assert_eq!(ready["context"]["migrationVersion"], "24");
+    assert_eq!(ready["context"]["migrationsApplied"], "24");
 
     assert_no_personal_paths(&raw);
 }
