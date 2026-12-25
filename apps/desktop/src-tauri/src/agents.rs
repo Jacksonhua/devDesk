@@ -1082,7 +1082,10 @@ async fn write_agent_sync(
         error,
         coverage: vec![coverage],
     };
-    let mut transaction = database.pool().begin().await?;
+    // The persisted batch reads existing sessions before writing. Parallel provider
+    // refreshes must therefore take the write lock up front: a deferred read snapshot
+    // would otherwise fail to upgrade with SQLITE_BUSY_SNAPSHOT against another provider.
+    let mut transaction = database.pool().begin_with("BEGIN IMMEDIATE").await?;
     if let Some(provider_id) = provider_id {
         apply_scan_in(
             &mut transaction,
@@ -2560,6 +2563,92 @@ mod tests {
             .find(|provider| provider.provider_key == CODEX_PROVIDER_KEY)
             .unwrap();
         assert!(codex.source.latest_sync.is_none());
+    }
+
+    #[tokio::test]
+    async fn concurrent_agent_syncs_serialize_without_losing_sessions_or_sync_coverage() {
+        let app_data = tempdir().unwrap();
+        let database = initialize_database(app_data.path()).await.unwrap();
+        let codex_provider: String =
+            sqlx::query_scalar("SELECT id FROM agent_providers WHERE provider_key = 'codex'")
+                .fetch_one(database.pool())
+                .await
+                .unwrap();
+        let claude_provider: String =
+            sqlx::query_scalar("SELECT id FROM agent_providers WHERE provider_key = 'claude_code'")
+                .fetch_one(database.pool())
+                .await
+                .unwrap();
+        let sessions: Vec<AgentSessionInput> = (0..40)
+            .map(|index| AgentSessionInput {
+                external_session_id: format!("concurrent-{index}"),
+                title: None,
+                working_directory: Some(format!("C:\\work\\concurrent-{index}")),
+                working_directory_canonical: None,
+                source_group_key: None,
+                source_group_label: None,
+                source_reference: None,
+                started_at: Some(1_000 + index),
+                status_observations: Vec::new(),
+                status_scan_complete: false,
+                status_is_snapshot: false,
+                ended_at: None,
+                last_activity_at: None,
+            })
+            .collect();
+
+        for round in 0..20 {
+            let now = 10_000 + round * 10;
+            let coverage = |scope_key: &str, scope_label: &str| NewCoverage {
+                scope_key: scope_key.to_string(),
+                scope_label: scope_label.to_string(),
+                refreshed: true,
+                confirmed_at: Some(now),
+                reason: None,
+            };
+            let (codex, claude) = tokio::join!(
+                write_agent_sync(
+                    &database,
+                    CODEX_SOURCE_ID,
+                    Some(&codex_provider),
+                    &sessions,
+                    false,
+                    SyncResult::Succeeded,
+                    None,
+                    coverage("codex_sessions", "Codex sessions"),
+                    now,
+                ),
+                write_agent_sync(
+                    &database,
+                    crate::claude_code::CLAUDE_SOURCE_ID,
+                    Some(&claude_provider),
+                    &sessions,
+                    false,
+                    SyncResult::Succeeded,
+                    None,
+                    coverage("claude_code_sessions", "Claude Code sessions"),
+                    now,
+                ),
+            );
+            codex.unwrap_or_else(|error| panic!("codex sync failed at round {round}: {error:?}"));
+            claude.unwrap_or_else(|error| panic!("claude sync failed at round {round}: {error:?}"));
+        }
+
+        let session_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM agent_sessions")
+            .fetch_one(database.pool())
+            .await
+            .unwrap();
+        assert_eq!(session_count, 80);
+        let sync_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM source_sync_records")
+            .fetch_one(database.pool())
+            .await
+            .unwrap();
+        assert_eq!(sync_count, 40);
+        let coverage_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM source_sync_coverage")
+            .fetch_one(database.pool())
+            .await
+            .unwrap();
+        assert_eq!(coverage_count, 40);
     }
 }
 
