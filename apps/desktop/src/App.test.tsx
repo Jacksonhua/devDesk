@@ -107,6 +107,18 @@ describe('DevDesk foundation health page', () => {
     expect(api.listPersistenceChecks).toHaveBeenCalledOnce();
   });
 
+  it('presents Settings with a plain title and purpose instead of the old foundation demo copy', async () => {
+    renderSettings(makeApi());
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Settings' })).toBeTruthy();
+    expect(screen.getByText('管理连接、数据来源与本地诊断')).toBeTruthy();
+    expect(screen.queryByText(/最小桌面壳/)).toBeNull();
+    expect(screen.queryByText(/没有隐藏的业务仪表盘/)).toBeNull();
+    expect(screen.queryByText(/从可信的底层开始/)).toBeNull();
+    expect(screen.queryByText(/TRUST THE FOUNDATION/)).toBeNull();
+    expect(screen.getByText('基础链路就绪')).toBeTruthy();
+  });
+
   it('shows a real error and lets the user retry the inspection', async () => {
     const getHealth = vi.fn().mockRejectedValueOnce(new Error('database locked')).mockResolvedValueOnce(readyHealth);
     const api = makeApi({ getHealth });
