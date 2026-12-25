@@ -9,6 +9,7 @@ import {
 import { useLocation } from 'react-router-dom';
 
 import type { DesktopApi, Source } from './api';
+import { StatePanel } from './ui';
 
 /** Background refresh cadence for data that also has a manual refresh action. */
 export const AUTO_REFRESH_INTERVAL_MS = 10 * 60 * 1000;
@@ -164,6 +165,13 @@ export function useAfterAutoRefresh(callback: () => void): void {
  * App-level refresh coordinator. Mounted inside the router so it can react to page entry.
  * It refreshes only the active page's relevant sources, then publishes a revision so that the
  * page re-reads the updated records without showing manual-refresh busy/notice UI.
+ *
+ * The first refresh-capable route after startup is held behind a loading panel until its
+ * refresh settles. Mounting the page first would read yesterday's persisted Source rows and
+ * paint stale Needs Attention entries, only to jump to the refreshed state moments later.
+ * Refresh failures still release the gate so the page can show the real error/stored state.
+ * Later route entries keep the silent refresh: the page renders immediately and re-reads
+ * once the revision is published.
  */
 export function AutoRefreshProvider({
   api,
@@ -174,11 +182,13 @@ export function AutoRefreshProvider({
 }) {
   const location = useLocation();
   const [revision, setRevision] = useState(0);
+  const [bootReady, setBootReady] = useState(false);
   const apiRef = useRef(api);
   apiRef.current = api;
   const pathRef = useRef(location.pathname);
   pathRef.current = location.pathname;
   const mountedRef = useRef(true);
+  const bootReadyRef = useRef(false);
   const runningRef = useRef(false);
   const rerunRef = useRef(false);
   const lastRouteRef = useRef<string | null>(null);
@@ -191,17 +201,27 @@ export function AutoRefreshProvider({
     }
     runningRef.current = true;
     const startedPath = pathRef.current;
+    const startedScope = autoRefreshScopeForPath(startedPath);
     void (async () => {
       try {
-        const scope = autoRefreshScopeForPath(startedPath);
-        if (scope !== 'none') await refreshDataForScope(apiRef.current, scope);
+        if (startedScope !== 'none') await refreshDataForScope(apiRef.current, startedScope);
       } catch {
         // Keep the app usable even if an unexpected refresh helper fails; the page's own
         // normal read/reload remains responsible for reporting real read errors.
       } finally {
         runningRef.current = false;
-        if (mountedRef.current && pathRef.current === startedPath) {
+        const samePath = pathRef.current === startedPath;
+        if (mountedRef.current && samePath) {
           setRevision((value) => value + 1);
+        }
+        if (
+          mountedRef.current &&
+          samePath &&
+          startedScope !== 'none' &&
+          !bootReadyRef.current
+        ) {
+          bootReadyRef.current = true;
+          setBootReady(true);
         }
         if (mountedRef.current && rerunRef.current) {
           rerunRef.current = false;
@@ -242,9 +262,25 @@ export function AutoRefreshProvider({
     };
   }, []);
 
+  // `/` and unknown paths render only the redirect so it can land on a real route; that
+  // target is then gated by its own refresh scope. `/tasks` has no refresh scope and is
+  // never held back. Once a refresh scope has settled, gate stays open for the session.
+  const waitingForFirstRefresh =
+    !bootReady && autoRefreshScopeForPath(location.pathname) !== 'none';
+
   return (
     <AutoRefreshRevisionContext.Provider value={revision}>
-      {children}
+      {waitingForFirstRefresh ? (
+        <div className="startup-gate">
+          <StatePanel
+            kind="loading"
+            title="正在刷新最新数据…"
+            description="正在确认各来源的状态，完成后显示页面。"
+          />
+        </div>
+      ) : (
+        children
+      )}
     </AutoRefreshRevisionContext.Provider>
   );
 }

@@ -1,6 +1,6 @@
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
-import { MemoryRouter } from 'react-router-dom';
+import { Link, MemoryRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { DesktopApi, Source } from './api';
@@ -66,6 +66,16 @@ function Probe() {
       {revision}:{afterCount}
     </p>
   );
+}
+
+function deferred() {
+  let resolve!: (value: undefined) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<undefined>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
 }
 
 afterEach(() => {
@@ -173,9 +183,11 @@ describe('auto refresh scope and source refresh', () => {
 });
 
 describe('AutoRefreshProvider', () => {
-  it('refreshes the entered page on mount and again on the ten-minute interval, then notifies pages', async () => {
+  it('holds the first page behind its startup refresh, then still refreshes on the interval', async () => {
+    const pending = deferred();
     const intervalSpy = vi.spyOn(window, 'setInterval');
     const api = makeApi([makeSource({ id: 'agent_codex' })]);
+    (api.refreshSource as ReturnType<typeof vi.fn>).mockReturnValueOnce(pending.promise);
     render(
       <MemoryRouter initialEntries={['/agents']}>
         <AutoRefreshProvider api={api}>
@@ -184,9 +196,16 @@ describe('AutoRefreshProvider', () => {
       </MemoryRouter>,
     );
 
-    expect(screen.getByTestId('auto-refresh-probe').textContent).toBe('0:0');
+    expect(screen.queryByTestId('auto-refresh-probe')).toBeNull();
+    expect(screen.getByText('正在刷新最新数据…')).toBeTruthy();
     await waitFor(() => expect(api.refreshSource).toHaveBeenCalledWith('agent_codex'));
-    await waitFor(() => expect(screen.getByTestId('auto-refresh-probe').textContent).toBe('1:1'));
+    expect(screen.queryByTestId('auto-refresh-probe')).toBeNull();
+
+    await act(async () => {
+      pending.resolve(undefined);
+    });
+    await screen.findByTestId('auto-refresh-probe');
+    expect(screen.getByTestId('auto-refresh-probe').textContent).toBe('1:0');
 
     const timer = intervalSpy.mock.calls.find((call) => call[1] === AUTO_REFRESH_INTERVAL_MS)?.[0];
     expect(timer).toBeTypeOf('function');
@@ -194,6 +213,121 @@ describe('AutoRefreshProvider', () => {
       (timer as () => void)();
     });
     await waitFor(() => expect(api.refreshSource).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(screen.getByTestId('auto-refresh-probe').textContent).toBe('2:2'));
+    await waitFor(() => expect(screen.getByTestId('auto-refresh-probe').textContent).toBe('2:1'));
+  });
+
+  it('waits for the startup refresh after the index route redirects to /overview', async () => {
+    const pending = deferred();
+    const api = makeApi([makeSource({ id: 'agent_codex' })]);
+    (api.refreshSource as ReturnType<typeof vi.fn>).mockReturnValueOnce(pending.promise);
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <AutoRefreshProvider api={api}>
+          <Routes>
+            <Route path="/" element={<Navigate to="/overview" replace />} />
+            <Route path="/overview" element={<Probe />} />
+          </Routes>
+        </AutoRefreshProvider>
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(api.refreshSource).toHaveBeenCalledWith('agent_codex'));
+    expect(screen.queryByTestId('auto-refresh-probe')).toBeNull();
+    expect(screen.getByText('正在刷新最新数据…')).toBeTruthy();
+
+    await act(async () => {
+      pending.resolve(undefined);
+    });
+    // The redirect's no-op route entry also published a revision; the page mounts at 2.
+    expect((await screen.findByTestId('auto-refresh-probe')).textContent).toBe('2:0');
+  });
+
+  it('does not hold a no-refresh route, then holds the first refreshable route it enters', async () => {
+    const pending = deferred();
+    const api = makeApi([makeSource({ id: 'agent_codex' })]);
+    (api.refreshSource as ReturnType<typeof vi.fn>).mockReturnValueOnce(pending.promise);
+    render(
+      <MemoryRouter initialEntries={['/tasks']}>
+        <AutoRefreshProvider api={api}>
+          <Routes>
+            <Route path="/tasks" element={<Link to="/overview">open-overview</Link>} />
+            <Route path="/overview" element={<Probe />} />
+          </Routes>
+        </AutoRefreshProvider>
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByRole('link', { name: 'open-overview' })).toBeTruthy();
+    expect(api.refreshSource).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('link', { name: 'open-overview' }));
+
+    expect(screen.queryByTestId('auto-refresh-probe')).toBeNull();
+    expect(screen.getByText('正在刷新最新数据…')).toBeTruthy();
+    await waitFor(() => expect(api.refreshSource).toHaveBeenCalledWith('agent_codex'));
+
+    await act(async () => {
+      pending.resolve(undefined);
+    });
+    expect((await screen.findByTestId('auto-refresh-probe')).textContent).toBe('2:0');
+  });
+
+  it('keeps later route entries immediate and silent once the startup refresh settled', async () => {
+    const pending = deferred();
+    const api = makeApi([makeSource({ id: 'agent_codex' })]);
+    (api.refreshSource as ReturnType<typeof vi.fn>)
+      .mockResolvedValueOnce(undefined)
+      .mockReturnValueOnce(pending.promise);
+    render(
+      <MemoryRouter initialEntries={['/overview']}>
+        <AutoRefreshProvider api={api}>
+          <Routes>
+            <Route path="/overview" element={<Link to="/agents">open-agents</Link>} />
+            <Route path="/agents" element={<Probe />} />
+          </Routes>
+        </AutoRefreshProvider>
+      </MemoryRouter>,
+    );
+
+    const link = await screen.findByRole('link', { name: 'open-agents' });
+    expect(api.refreshSource).toHaveBeenCalledTimes(1);
+    fireEvent.click(link);
+
+    // The page mounts immediately; its refresh runs in the background.
+    expect(screen.getByTestId('auto-refresh-probe').textContent).toBe('1:0');
+    await waitFor(() => expect(api.refreshSource).toHaveBeenCalledTimes(2));
+
+    await act(async () => {
+      pending.resolve(undefined);
+    });
+    await waitFor(() => expect(screen.getByTestId('auto-refresh-probe').textContent).toBe('2:1'));
+  });
+
+  it('releases the gate when the startup refresh source rejects', async () => {
+    const api = makeApi([makeSource({ id: 'agent_codex' })]);
+    (api.refreshSource as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('codex failed'));
+    render(
+      <MemoryRouter initialEntries={['/agents']}>
+        <AutoRefreshProvider api={api}>
+          <Probe />
+        </AutoRefreshProvider>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByTestId('auto-refresh-probe')).toBeTruthy();
+  });
+
+  it('releases the gate when the startup source listing fails', async () => {
+    const api = makeApi([makeSource({ id: 'agent_codex' })]);
+    (api.listSources as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('database busy'));
+    render(
+      <MemoryRouter initialEntries={['/agents']}>
+        <AutoRefreshProvider api={api}>
+          <Probe />
+        </AutoRefreshProvider>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByTestId('auto-refresh-probe')).toBeTruthy();
+    expect(api.refreshSource).not.toHaveBeenCalled();
   });
 });

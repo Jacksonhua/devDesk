@@ -10,6 +10,7 @@
 ## 2. 进入页面刷新 + 每 10 分钟静默刷新
 
 - 新增 `apps/desktop/src/autoRefresh.tsx` 的 `AutoRefreshProvider`，仅由默认 `App` 包裹（位于 Router 与 StartupGate 内）。每次实际路由进入（`location.key` 变化）以及每 `AUTO_REFRESH_INTERVAL_MS = 10 * 60 * 1000` 触发一次；窗口重新可见时也补一次（定时器在隐藏时跳过）。`/` 与未知路径先重定向，不启动重复刷新。
+- 冷启动（StartupGate 放行后）先等当前路由的首轮刷新结束再显示页面：`AutoRefreshProvider` 在 `autoRefreshScopeForPath(...) !== 'none'` 的首次 `refreshDataForScope` 结束（成功或失败）前不渲染页面，改为显示 `.startup-gate` + `StatePanel(kind="loading")` 的“正在刷新最新数据…”面板。否则 Overview 会在刷新在途时先读到上一次会话存下的旧 Source 行（例如“数据已过期「Claude Code」”），再等静默重读跳成新状态。`/` 与未知路径仍只渲染重定向，`/tasks` 这类无刷新范围的页面不等待；门控只作用于启动后的首轮，完成后后续路由切回“立即显示 + 静默刷新 + `useAfterAutoRefresh` revision”。首轮刷新失败（`listSources` 或单个 `refreshSource` 拒绝）同样释放门控，页面按真实错误／已存数据显示。
 - 刷新范围按当前页面：
   - `/overview`、`/projects`（含详情）、`/activity`、`/settings`（含 `/` 重定向后的 Overview）：刷新所有已启用非 GitHub Source；`PROJECT_SCANNER` 只有曾成功扫描（`lastSuccessAt !== null`）才重扫，避免新安装时因未选扫描目录制造假失败。若 GitHub 来源启用且连接为 `CONNECTED`，再顺序调用 `syncGithubRepos / syncGithubPullRequests / syncGithubIssues`。
   - `/agents`：只刷新已启用 `AGENT` Source。
@@ -47,3 +48,10 @@
 
 - 受影响测试：`Overview.test.tsx`、`overviewModel.test.ts`、`overviewAgentModel.test.ts`（新增 2）、`autoRefresh.test.tsx`（新增 6）、`Projects.test.tsx`（扫描反馈新增 1）、`Tasks.responsive.test.ts`、`App.test.tsx`、`App.navigation.test.tsx`、`StartupRecovery.test.tsx` 等通过；最终全量见任务报告。
 - 真实窗口（`start-dev.cmd` + WebView2 CDP）：核对启动落 Overview、Overview AI Coding 真实列表、项目上限与 Provider 刷新；详细结果在最终汇报。
+
+## 7. 冷启动首轮刷新门控（0060）
+
+- 问题：StartupGate 放行后 OverviewPage 立即挂载并 `loadOverview()`，在首轮 `refreshDataForScope` 结束前读取并渲染了上次会话存下的旧 Source 行（“数据已过期「Claude Code」”等 Needs Attention 项）；刷新完成后仅凭静默重读跳成新状态。
+- `AutoRefreshProvider` 新增启动门控：冷启动第一个有刷新范围的路由在首轮 `refreshDataForScope` 结束（成功、部分失败或抛错）前渲染“正在刷新最新数据…”加载面板而不是 children。刷新结束后才首次挂载页面，页面首次读取即见刷新后的数据。门控不改变刷新范围、TTL、后端契约或外部只读边界。
+- 边界：`/` 与未知路径仍渲染重定向（再由目标路由自己的范围门控）；`/tasks` 等 `scope === 'none'` 页面不等待。`bootReady` 在首个刷新范围结束后保持为真，后续路由切换保持原静默刷新（立即挂载 + revision 重读）。`finally` 总会释放门控；StrictMode 去重、10 分钟定时器、`visibilitychange` 与可见性恢复刷新、手动刷新按钮不变。
+- 测试：`autoRefresh.test.tsx` 覆盖启动等待顺序、`/` → `/overview` 重定向、`/tasks` 不等待及之后首个可刷新路由的门控、启动完成后路由即时挂载并静默重读、单个来源失败与来源列表失败释放门控；`startupRefresh.test.tsx` 用真实 OverviewPage 断言刷新在途时不渲染旧“数据已过期”条目，刷新完成后首次读取即为无过期项状态。
