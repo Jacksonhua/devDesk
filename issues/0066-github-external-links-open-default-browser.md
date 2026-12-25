@@ -24,7 +24,7 @@ started_at: 2026-12-25T14:44:27.025Z
 ## Acceptance criteria
 
 - [x] 全部 15 个 GitHub 外部链接（Project 卡片 / GitHub 页 / Settings 连接面板与 device flow verificationUri / GitHubRepo 详情两处 / PR 与 Issue 详情及其评论、Review、Commit、CI Check）都走统一入口，不再用裸 target="_blank" 新窗口请求；点击后调用系统默认浏览器打开对应 GitHub HTTPS URL。
-- [ ] 后端 open_external_url 只接受 https://github.com/...（默认端口、无 userinfo）；拒绝 http、其他主机/协议、凭据、自定义端口与非法 URL，并以 Rust 单元测试证明被拒绝的输入不会触达浏览器启动路径。
+- [x] 后端 open_external_url 只接受 https://github.com/...（默认端口、无 userinfo）；拒绝 http、其他主机/协议、凭据、自定义端口与非法 URL，并以 Rust 单元测试证明被拒绝的输入不会触达浏览器启动路径。
 - [ ] 浏览器启动失败时界面显示可读的 role="alert" 错误，不静默无反应；成功路径不渲染错误。不存在任何 shell 命令拼接或新增 GitHub 读取/mutation/数据库写入。
 - [ ] 链接仍保留可访问性：有 href、target="_blank"、原 rel/className/aria 属性，键盘 Enter 激活也会走同一打开路径；相关既有测试通过。
 - [ ] 新增专注前端回归测试证明点击外链会 preventDefault 并调用 open_external_url（失败有可见错误），不是只断言 href/target 属性。
