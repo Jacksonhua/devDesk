@@ -1,6 +1,6 @@
 # DevDesk V1 本地工单
 
-本文件由任务看板从 issues/*.md 生成。共 5 个里程碑、66 个任务；已完成 60／进行中 2／待开始 4。初始 V1 范围为 35 项，0036 是本地任务看板工作流。状态由 pnpm board／pnpm board:build 维护，不要手工改这张表。
+本文件由任务看板从 issues/*.md 生成。共 5 个里程碑、66 个任务；已完成 61／进行中 2／待开始 3。初始 V1 范围为 35 项，0036 是本地任务看板工作流。状态由 pnpm board／pnpm board:build 维护，不要手工改这张表。
 
 范围以 [V1 基线决定](../README.md) 为准，术语以 [GLOSSARY](../GLOSSARY.md) 为准，阶段目标以 [开发计划](../DevDesk_Documentation/development/DEVELOPMENT_PLAN.md) 为准。
 
@@ -59,7 +59,7 @@
 | 0031 | [TaskLink 到 GitHub PR／Issue](0031-task-link-github-objects.md) | M3 | AFK | done | 0020, 0028, 0029 |
 | 0032 | [WAL 安全的备份、校验与恢复](0032-wal-safe-backup-restore.md) | M4 | AFK | in_progress | 0031 |
 | 0033 | [跨来源故障、升级与恢复演练](0033-cross-source-failure-drills.md) | M4 | AFK | open | 0031 |
-| 0034 | [性能、资源与 TTL／周期校准](0034-performance-ttl-calibration.md) | M4 | AFK | open | 0031 |
+| 0034 | [性能、资源与 TTL／周期校准](0034-performance-ttl-calibration.md) | M4 | AFK | in_progress | 0031 |
 | 0035 | [V1 候选版人工验收与签署](0035-v1-human-acceptance.md) | M4 | HITL | open | 0032, 0033, 0034 |
 | 0036 | [任务看板与 Git worktree 工作流](0036-task-board-workflow.md) | M0 | AFK | done | 无 |
 | 0037 | [DevDesk 应用导航壳与共用 UI 基座](0037-app-navigation-ui-foundation.md) | M0 | AFK | done | 0001 |
@@ -91,7 +91,7 @@
 | 0063 | [GitHub Issues / Pull Requests 列表与详情页面重构（含字段扩展）](0063-github-issue-pr-pages-rework.md) | M3 | AFK | done | 无 |
 | 0064 | [GitHub Issue / PR 深度字段采集：Review、CI、讨论、Commits/Files](0064-github-pr-issue-detail-collection.md) | M3 | AFK | done | 无 |
 | 0065 | [V1 1.0 的 GitHub 产品首页 README](0065-v1-github-product-readme.md) | M4 | AFK | open | 无 |
-| 0066 | [修复 GitHub 外部链接点击无反应：改为在系统默认浏览器打开](0066-github-external-links-open-default-browser.md) | M3 | AFK | in_progress | 无 |
+| 0066 | [修复 GitHub 外部链接点击无反应：改为在系统默认浏览器打开](0066-github-external-links-open-default-browser.md) | M3 | AFK | done | 无 |
 
 ## 不在工单中
 
