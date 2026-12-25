@@ -4,9 +4,10 @@ title: "页面进入自动刷新：15 分钟内已有数据直接复用"
 milestone: M4
 type: AFK
 label: ready-for-agent
-status: in_progress
+status: done
 blocked_by: []
 started_at: 2026-12-25T15:51:24.296Z
+completed_at: 2026-12-25T15:58:55.216Z
 ---
 
 # 0068 — 页面进入自动刷新：15 分钟内已有数据直接复用

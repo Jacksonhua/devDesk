@@ -1,6 +1,6 @@
 # DevDesk V1 本地工单
 
-本文件由任务看板从 issues/*.md 生成。共 5 个里程碑、68 个任务；已完成 64／进行中 3／待开始 1。初始 V1 范围为 35 项，0036 是本地任务看板工作流。状态由 pnpm board／pnpm board:build 维护，不要手工改这张表。
+本文件由任务看板从 issues/*.md 生成。共 5 个里程碑、68 个任务；已完成 65／进行中 2／待开始 1。初始 V1 范围为 35 项，0036 是本地任务看板工作流。状态由 pnpm board／pnpm board:build 维护，不要手工改这张表。
 
 范围以 [V1 基线决定](../README.md) 为准，术语以 [GLOSSARY](../GLOSSARY.md) 为准，阶段目标以 [开发计划](../DevDesk_Documentation/development/DEVELOPMENT_PLAN.md) 为准。
 
@@ -93,7 +93,7 @@
 | 0065 | [V1 1.0 的 GitHub 产品首页 README](0065-v1-github-product-readme.md) | M4 | AFK | done | 无 |
 | 0066 | [修复 GitHub 外部链接点击无反应：改为在系统默认浏览器打开](0066-github-external-links-open-default-browser.md) | M3 | AFK | done | 无 |
 | 0067 | [Settings 页面最终 UI/UX 整改](0067-settings-final-ui-ux-remediation.md) | M1 | AFK | in_progress | 无 |
-| 0068 | [页面进入自动刷新：15 分钟内已有数据直接复用](0068-page-entry-refresh-reuse-15-min.md) | M4 | AFK | in_progress | 无 |
+| 0068 | [页面进入自动刷新：15 分钟内已有数据直接复用](0068-page-entry-refresh-reuse-15-min.md) | M4 | AFK | done | 无 |
 
 ## 不在工单中
 
