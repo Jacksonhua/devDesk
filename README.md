@@ -33,6 +33,7 @@
 | [docs/design/tasks-medium-six-column-0054.md](docs/design/tasks-medium-six-column-0054.md) | 0054 Tasks 中屏六列自适应看板：1200–1899px 等宽弹性列、列头/卡片紧凑处理、全屏与窄屏回归与真实窗口验证 |
 | [docs/design/projects-folder-picker-0038.md](docs/design/projects-folder-picker-0038.md) | 0038 Projects 原生目录选择器、最小 dialog 权限与扫描表单对齐 |
 | [docs/design/sources-0011.md](docs/design/sources-0011.md) | 0011 Source 健康、同步结果、覆盖、鲜度与内部 TTL 实现说明 |
+| [docs/design/database-backup-restore-0032.md](docs/design/database-backup-restore-0032.md) | 0032 WAL 安全的本地数据库备份、校验、受保护恢复与 Settings 入口 |
 | [docs/design/github-device-flow-0024.md](docs/design/github-device-flow-0024.md) | 0024 GitHub App device flow、OS 凭据库、刷新／清除与错误映射 |
 | [docs/design/github-sync-repository-selection-0025.md](docs/design/github-sync-repository-selection-0025.md) | 0025 显式 GitHub 同步仓库范围、只读安装目录与软移除／重选 |
 | [docs/design/github-repo-sync-0026.md](docs/design/github-repo-sync-0026.md) | 0026 GitHubRepo 基础快照、稳定外部 ID、ETag／覆盖、原子批次与 GitHub 页面 |
@@ -74,7 +75,8 @@ pnpm --dir apps/desktop install --frozen-lockfile
 - **安装包路径**：`apps/desktop/src-tauri/target/release/bundle/nsis/DevDesk_0.1.0_x64-setup.exe`（若设置 `CARGO_TARGET_DIR`，位于该目录的 `release/bundle/nsis/`）。`bundle.targets` 固定为 `nsis`，`installMode` 为 `currentUser`，默认安装到 `%LOCALAPPDATA%\DevDesk`，不需要管理员权限。安装器未签名，SmartScreen 可能提示未知发布者；用 `pnpm desktop:verify:bundle` 输出的 SHA-256 核对产物。
 - **安装／启动**：运行安装器按向导安装（静默安装加 `/S` 并等待结束）；从开始菜单 **DevDesk** 或 `%LOCALAPPDATA%\DevDesk\DevDesk.exe` 启动。默认进入 Settings，应显示 `READY` 与真实数据库路径；写入持久化探针，完全退出后重开仍在。
 - **数据位置**：`%APPDATA%\com.devdesk.desktop\data\devdesk.db`（`-wal` / `-shm` 同目录）。安装／升级／卸载不改变此路径，也不写工作目录。日志在 `%LOCALAPPDATA%\com.devdesk.desktop\logs\devdesk.log`。
-- **升级／重装／卸载**：同版本重装与普通升级覆盖程序文件并保留用户数据；`allowDowngrades=false` 拒绝旧版覆盖新版。Tauri 2 NSIS 卸载器移除程序与快捷方式；卸载确认页有一个**默认未勾选**的“删除应用程序数据”复选框（静默卸载对应显式 `/DELETEAPPDATA` 参数），**不要勾选／不要传该参数**。默认卸载／重装流程不删除用户数据目录；本任务不实现自动保留期或物理清除。备份需复制整个 `data` 目录（含 WAL／SHM）；WAL 安全备份属于后续 0032。
+- **升级／重装／卸载**：同版本重装与普通升级覆盖程序文件并保留用户数据；`allowDowngrades=false` 拒绝旧版覆盖新版。Tauri 2 NSIS 卸载器移除程序与快捷方式；卸载确认页有一个**默认未勾选**的“删除应用程序数据”复选框（静默卸载对应显式 `/DELETEAPPDATA` 参数），**不要勾选／不要传该参数**。默认卸载／重装流程不删除用户数据目录；不实现自动保留期或物理清除。
+- **备份与恢复（0032）**：Settings 提供手工备份、完整性校验与需确认的恢复。备份通过 SQLite 一致性快照包含主库与 WAL 中已提交内容，完整写入并校验通过后才显示可恢复；恢复先校验副本、关闭当前连接并停用旧 WAL/SHM，失败还原原库。备份只在本机，不上传，也不自动删除旧备份。实现与边界见 [database-backup-restore-0032.md](docs/design/database-backup-restore-0032.md)。
 - **脱敏诊断**：本地 JSON Lines 日志在数据库启动之前初始化，数据库／Migration 失败时仍写入；凭据类字段、Agent 对话／工具输出／转录字段被阻断，路径替换为 `<APP_DATA>` / `<APP_LOG>` / `<redacted-path>`。规则与测试见 [apps/desktop/README.md](apps/desktop/README.md)。
 - **启动失败**：数据库打开或 Migration 失败时显示恢复界面（恢复建议、可复制的脱敏诊断、`重试初始化`），不渲染应用壳或 READY；Rust 侧是真实失败状态，不会伪造数据库句柄。
 - **边界**：本切片不引入自动更新、云服务、分析或遥测；没有 GitHub／Agent 数据采集，也不修改外部只读边界。

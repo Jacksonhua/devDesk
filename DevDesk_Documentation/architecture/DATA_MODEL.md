@@ -237,7 +237,7 @@ Task 当前状态表是事实源。Task Service 处理创建、状态变更、�
 - Task 逻辑删除后保留记录、TaskLink 与 Activity 历史，默认查询、看板与 Needs Attention 一致排除，可恢复。
 - 目标 AgentSession／GitHub PR／Issue 暂不可用或缺失时保留 TaskLink 并标为不可用，不把它当删除证明。
 - V1 不做自动保留期清理，不提供 Project／Task／ActivityEvent 物理删除或清空历史入口；归档、逻辑删除与未验证目标都保留数据，ActivityEvent 继续追加。存储诊断仅报告体积异常；未来保留期或彻底删除须另行决策，并明确 WAL、备份、同步记录与关联数据的处理。
-- 数据库备份必须考虑 WAL。
+- 数据库备份必须考虑 WAL。**0032 实现（无新 migration／表）：** 手工备份、校验和恢复只作用于本地应用数据库，沿用现有 `_sqlx_migrations` 作为兼容性证据；不新增备份记录表、历史表或自动保留策略。备份由 SQLite 一致性快照（`VACUUM INTO`）生成，包含 WAL 中已提交数据；临时产出完整写入、SQLite 完整性／外键检查和 Migration 版本／checksum 校验通过后才成为可恢复文件，并返回 SHA-256。恢复不修改原备份，先复制到应用数据目录并再次校验；确认后关闭连接池、把原库及 `-wal`／`-shm`／`-journal` 移至同目录回滚位置，再以备份副本重新初始化／应用旧备份缺少的 Migration。成功清理回滚临时文件并替换运行时数据库句柄，失败还原原文件并重开原库；磁盘上的用户备份从不被自动清理。体积仅作诊断，不影响数据库健康或 Source Health。详见 [WAL 安全的备份、校验与恢复（0032）](../../docs/design/database-backup-restore-0032.md)。
 
 ## 6. 尚待细化
 

@@ -8,7 +8,7 @@ use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePool, SqlitePo
 
 pub type AppError = Box<dyn std::error::Error + Send + Sync>;
 
-static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
+pub(crate) static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
 
 /// The part of database initialization that failed. Keeping the phase lets startup logging
 /// and recovery guidance distinguish "cannot reach the data directory/file" from
