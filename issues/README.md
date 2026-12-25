@@ -1,6 +1,6 @@
 # DevDesk V1 本地工单
 
-本文件由任务看板从 issues/*.md 生成。共 5 个里程碑、61 个任务；已完成 56／进行中 0／待开始 5。初始 V1 范围为 35 项，0036 是本地任务看板工作流。状态由 pnpm board／pnpm board:build 维护，不要手工改这张表。
+本文件由任务看板从 issues/*.md 生成。共 5 个里程碑、61 个任务；已完成 56／进行中 1／待开始 4。初始 V1 范围为 35 项，0036 是本地任务看板工作流。状态由 pnpm board／pnpm board:build 维护，不要手工改这张表。
 
 范围以 [V1 基线决定](../README.md) 为准，术语以 [GLOSSARY](../GLOSSARY.md) 为准，阶段目标以 [开发计划](../DevDesk_Documentation/development/DEVELOPMENT_PLAN.md) 为准。
 
@@ -86,7 +86,7 @@
 | 0058 | [AgentSession 项目关联可见性：分组折叠与 Projects 标记](0058-agents-projects-session-visibility.md) | M2 | AFK | done | 0018 |
 | 0059 | [GitHub 页面重构：仓库主体信息架构](0059-github-page-rework.md) | M3 | AFK | done | 无 |
 | 0060 | [冷启动首页等待首轮刷新完成后再显示，避免闪现过期提醒](0060-startup-refresh-before-first-paint.md) | M1 | AFK | done | 无 |
-| 0061 | [加速启动与页面进入的来源刷新](0061-faster-source-refresh.md) | M1 | AFK | open | 无 |
+| 0061 | [加速启动与页面进入的来源刷新](0061-faster-source-refresh.md) | M1 | AFK | in_progress | 无 |
 
 ## 不在工单中
 

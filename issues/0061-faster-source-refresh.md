@@ -4,8 +4,9 @@ title: "加速启动与页面进入的来源刷新"
 milestone: M1
 type: AFK
 label: ready-for-agent
-status: open
+status: in_progress
 blocked_by: []
+started_at: 2026-12-25T11:43:11.204Z
 ---
 
 # 0061 — 加速启动与页面进入的来源刷新
