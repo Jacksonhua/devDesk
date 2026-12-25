@@ -113,9 +113,11 @@ pnpm --dir apps/desktop build
 |---|---|
 | 新增 `cross_source_drills` | 6 passed; 0 failed（6.12s） |
 | 聚焦旧回归（19 个测试二进制） | **234 passed; 0 failed**（19 个二进制全部 ok） |
-| 前端 autoRefresh 隔离用例 | 见下方补记 |
-| `cargo fmt --all -- --check` / `cargo clippy --all-targets -- -D warnings` | 见下方补记 |
-| 合并后最终树全量 Rust / 前端 test / build | 见下方补记 |
+| 前端 autoRefresh 聚焦（合并 main 前） | 17 passed; 0 failed（`src/autoRefresh.test.tsx`） |
+| `cargo fmt --all -- --check` / `cargo clippy --all-targets -- -D warnings` | 均退出 0（fmt check 无输出；clippy 含全部 test target，耗时 1m45s） |
+| 合并 main（含 0068）后最终树全量 Rust | **397 passed; 0 failed**（30 个 `test result` 组，包含 6 个新演练） |
+| 合并后最终树前端全量 test | **551 passed; 1 skipped**（42 个文件通过、1 个文件跳过；`performance.test.tsx` 按设计在未设置性能探针环境变量时跳过） |
+| 合并后最终树 build | 退出 0；仅既有 Vite “chunk > 500 kB” 提示（`tsc --noEmit` 通过，2315 modules transformed） |
 
 > 门禁原始日志保存在 worktree 外的 `F:/AI_space/devdesk-artifacts/0033/`；日志只做计数与失败名摘要，不提交个人路径或完整输出。
 
