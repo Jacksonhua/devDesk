@@ -33,6 +33,7 @@
 | [docs/design/tasks-medium-six-column-0054.md](docs/design/tasks-medium-six-column-0054.md) | 0054 Tasks 中屏六列自适应看板：1200–1899px 等宽弹性列、列头/卡片紧凑处理、全屏与窄屏回归与真实窗口验证 |
 | [docs/design/projects-folder-picker-0038.md](docs/design/projects-folder-picker-0038.md) | 0038 Projects 原生目录选择器、最小 dialog 权限与扫描表单对齐 |
 | [docs/design/sources-0011.md](docs/design/sources-0011.md) | 0011 Source 健康、同步结果、覆盖、鲜度与内部 TTL 实现说明 |
+| [docs/design/performance-ttl-calibration-0034.md](docs/design/performance-ttl-calibration-0034.md) | 0034 性能、资源与逐来源内部刷新周期／TTL 校准：可重复合成负载、实测、失败边界与最终默认值 |
 | [docs/design/github-device-flow-0024.md](docs/design/github-device-flow-0024.md) | 0024 GitHub App device flow、OS 凭据库、刷新／清除与错误映射 |
 | [docs/design/github-sync-repository-selection-0025.md](docs/design/github-sync-repository-selection-0025.md) | 0025 显式 GitHub 同步仓库范围、只读安装目录与软移除／重选 |
 | [docs/design/github-repo-sync-0026.md](docs/design/github-repo-sync-0026.md) | 0026 GitHubRepo 基础快照、稳定外部 ID、ETag／覆盖、原子批次与 GitHub 页面 |
@@ -117,7 +118,7 @@ pnpm --dir apps/desktop install --frozen-lockfile
 34. 首次登记 Git 仓库时，在有限最近窗口内把本地提交作为明确标记的 Historical Backfill 导入；`occurred_at` 取 committer 时间而非 author 时间，`collected_at` 取导入时间，窗口与条数有界，不把旧提交记成刚刚发生（[ADR-0021](DevDesk_Documentation/adr/0021-git-history-backfill-uses-committer-time.md)）。
 35. GitHub 只使用与事件严格对应的语义时间（如 `created_at`、`merged_at`）作为 `occurred_at`；通用 `updated_at` 不是事件时间。仅由轮询快照推断、没有对应事件时间的变化，其 `occurred_at` 保持未知并以检测时间展示。
 36. V1 不做自动保留期清理，不提供 Project／Task／ActivityEvent 的物理删除或清空历史入口；归档、逻辑删除、未验证目标均保留数据，ActivityEvent 追加。未来保留期或彻底删除须另行决策并覆盖 WAL、备份、同步记录与关联数据；存储诊断只报告体积异常。
-37. V1 只提供 Source 启用／停用和手动刷新；刷新周期与鲜度 TTL 使用按来源声明的内部固定默认值，Settings 不暴露可编辑的频率／TTL。待默认值经真实测量校准且两者关系有规则后再开放高级配置。
+37. V1 只提供 Source 启用／停用和手动刷新；刷新周期与鲜度 TTL 使用按来源声明、经 0034 真实测量校准的内部固定默认值，Settings 不暴露可编辑的频率／TTL。周期控制自动刷新到期，TTL 独立判定鲜度；待未来有明确的高级配置规则后再开放编辑。
 38. V1 Needs Attention 只包含两类确定规则：①已启用 Source 的权限拒绝／不支持／错误／不可用、同步部分完成或数据超过 TTL；②未逻辑删除且非 DONE／CANCELLED 的 Task 已超过本机 `due_date`。每项显示来源、原因、时间；停用 Source 不出现；不做 AI 推断、PR 评分、积压预测、临近截止提醒或任意逾期通知。
 
 39. Git 分支／工作区活动只来自同一 ProjectPath 相邻完整成功观察的净差异：V1 仅 `GIT_CHECKOUT_CHANGED`（命名分支互切或分支↔分离 HEAD）与 `GIT_WORKTREE_CHANGED`（`CLEAN`／`CHANGES`／`CONFLICTED` 粗类别转换）；`occurred_at` 未知，只显示检测时间，不生产 `GIT_BRANCH_CREATED`／`GIT_BRANCH_UPDATED`、不做历史回填；首次只建基线，观察链中断后恢复只重建基线；事件与基线／转换序号原子提交（[ADR-0022](DevDesk_Documentation/adr/0022-git-change-events-from-observed-net-differences.md)）。

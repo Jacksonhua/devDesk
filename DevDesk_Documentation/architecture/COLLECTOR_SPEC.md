@@ -83,7 +83,7 @@ pub trait Collector: Send + Sync {
 - **Sync Result**：每次运行完整成功、部分完成、失败或取消，以及实际覆盖范围。部分分页失败时必须指出哪些范围或对象没有刷新。
 - **Data Freshness**：取值为 `UNVERIFIED`、`FRESH`、`STALE`，纯粹比较“当前时间－最近成功确认时间”与来源声明 TTL。尚无成功确认时为 `UNVERIFIED`；TTL 内为 `FRESH`；超过 TTL 为 `STALE`。`STALE` 是叠加在数据上的标志，不是 `AVAILABLE` 的替代值。
 
-来源可用、本次同步被限流或请求失败、数据仍在 TTL 内因此为 FRESH，可以同时成立；这类请求失败属于 Sync Result，不会立即改变 Source Health 或把鲜度改成 STALE。成功的未变化扫描重置 TTL 计时，但不推进内容变化时间，不生成 ActivityEvent。部分同步按实际覆盖范围／对象分别计算鲜度。TTL 初始取内部声明值并在实现前以刷新周期与测试校准。缺少信息不能被解释为“已完成”“已删除”或“刚刚发生”。
+来源可用、本次同步被限流或请求失败、数据仍在 TTL 内因此为 FRESH，可以同时成立；这类请求失败属于 Sync Result，不会立即改变 Source Health 或把鲜度改成 STALE。成功的未变化扫描重置 TTL 计时，但不推进内容变化时间，不生成 ActivityEvent。部分同步按实际覆盖范围／对象分别计算鲜度。TTL 使用 §5 已校准的内部声明值，不是由刷新周期计算出来的。缺少信息不能被解释为“已完成”“已删除”或“刚刚发生”。
 
 ### 4.7 发生时间证据
 
@@ -102,18 +102,21 @@ pub trait Collector: Send + Sync {
 - **中断与恢复。** 对某 ProjectPath，不可用／失联、权限不足、非 Git／不支持、读取失败、超时、截断或输出不完整、Source 停用后重新启用、路径移除后恢复、Project 归档后恢复，或该轮没有真正完成对该路径的观察：作废该路径可比较基线。恢复后的首次完整成功观察只建新基线，不报告跨缺口的前后差异，也不补造中间过程。其他路径不受影响；未变化成功观察只推进确认信息，不产生事件。
 - **身份、去重与原子提交。** 事件 `source_type='GIT'`、`source_id=projectPathId`、`project_id` 为观察时 Project；同一 Project 的 linked worktree 独立，共享根按各 Project 分别归因。标题只陈述粗状态转换，不推断用户动作；payload 只含转换种类与前后粗状态，不含绝对路径、文件名、diff、内容或原始命令输出。持久化每路径基线、有效性和单调转换序号／generation；去重实例是这次确认的净转换而非永久状态对。事件、新基线／序号、同步记录与覆盖必须原子提交；注入失败回滚，陈旧 generation 不写，重试恰好一次。复用 Git Source 既有只读成功观察入口，不新增 Source／调度／网络／通知或写 Git 命令，不改变 Source Health／Sync／Coverage／Freshness 规则。
 
-## 5. 调度策略（初始建议）
+## 5. 内部刷新周期与鲜度 TTL（0034 已校准）
 
-| Collector | 初始策略 |
-|---|---|
-| Project Scanner | 启动时、用户手动扫描；后续可按目录变更优化 |
-| Agent Collector | 1–3 分钟增量扫描，需实测资源消耗 |
-| Git Collector | 3–5 分钟读取状态，支持手动刷新 |
-| GitHub PR | 5–10 分钟，按 API 限流调整 |
-| GitHub Issue | 10–15 分钟 |
-| GitHub Repo | 30 分钟或按需（不采集远端 Branch，分支来自本地 Git） |
+下表是 V1 每个唯一 Source 身份最终采用的内部固定默认值。它们已写入 `sources.refresh_interval_ms` 与 `sources.refresh_ttl_ms`（migration `0024_source_refresh_calibration.sql`），并由后端 `SourcePolicy` 常量与测试保持同一口径。`refresh_interval_ms` 只控制自动刷新最早何时到期；`ttl_ms` 独立比较当前时间与最近成功确认。二者不是 SLA，也没有统一的推导公式。
 
-以上是初始建议值，不是硬性 SLA，也不能直接充当新鲜度阈值。V1 的刷新周期与鲜度 TTL 是按来源声明的内部固定默认值，须在实现前用真实测量与测试校准；Settings 不暴露可编辑的频率／TTL，只提供启用／停用与手动刷新。调整采集频率与判定过期是两件事，待两者关系有明确规则后再开放高级配置。
+| Source 身份 | 刷新周期 | TTL | 取值理由 |
+|---|---:|---:|---|
+| Project Scanner (`project_scanner`) | 15 分钟 | 30 分钟 | 全目录遍历并校验已发现的 Git 工作树，是本地来源中最重的一类；实测仍远低于周期，15 分钟留出充分余量。目录变化通常不要求近实时，30 分钟允许一次错过的周期后仍保留已确认数据。 |
+| Git (`git`) | 5 分钟 | 15 分钟 | 本地分支、工作区和提交变化需要较快被观察到；5 分钟周期与实测耗时相比仍有很大余量。15 分钟让短暂失败或关闭期间保留旧确认，不立即把本地数据标成过期。 |
+| Codex (`agent_codex`) | 5 分钟 | 15 分钟 | 多个会话文件需要逐文件读取首条元数据；实测周期成本为秒级以下到约 1 秒，5 分钟足够跟随活跃会话而不持续扫描。TTL 独立按可接受的新鲜度窗口设为 15 分钟。 |
+| OpenCode (`agent_opencode`) | 5 分钟 | 15 分钟 | 单个本地 SQLite 的只读投影，实测是 Agent 组中最轻的；与其它 Agent 保持一致的 5 分钟感知周期，TTL 按会话元数据的新鲜度窗口独立设为 15 分钟。 |
+| Claude Code (`agent_claude_code`) | 5 分钟 | 15 分钟 | 逐 JSONL 文件读取白名单元数据，实测开销低；5 分钟周期覆盖活跃会话变化，15 分钟 TTL 允许两次错过的自动周期。 |
+| DSH (`agent_dsh`) | 5 分钟 | 15 分钟 | 每个会话需要解压 zstd 首行并读取可选标题投影；实测仍明显低于周期，5 分钟足以发现会话变化，15 分钟 TTL 与其它 Agent 一致但不共享计算关系。 |
+| GitHub (`github`) | 15 分钟 | 30 分钟 | 一个 Source 统一拥有 Repo／PR／Issue 的选中仓库范围与覆盖；网络请求和分页受 GitHub 延迟与限流影响，本地 probe 只测确定性写入部分，未把网络等待当作固定成本。15 分钟避免高频 API 轮询，30 分钟允许一次远程刷新失败后仍保留最近确认，超过后才标为 STALE。 |
+
+GitHub 按 ADR-0019 只有一个 Source 实例；页面只同步与当前视图相关的远端端点，但共享上表的 Source 级周期与 TTL。旧文档中的“1–3 分钟”“5–10 分钟”等是校准前建议，不是本表默认值，也不得被称为 SLA 或 TTL。Settings 不暴露可编辑的频率／TTL；保留启用／停用与手动刷新。可重复测量、环境、失败边界与理由见 [性能、资源与 TTL／周期校准（0034）](../../docs/design/performance-ttl-calibration-0034.md)。
 
 ## 6. 失败与重试
 

@@ -2,7 +2,7 @@
 
 - 日期：2026-12-24（Asia/Shanghai）
 - 范围：第四个 Agent Provider —— 本机 DSH Desktop 0.3.0-rc.4，只读会话元数据接入现有 Source / Agents / Project 关联 / TaskLink 链路。
-- 迁移：`apps/desktop/src-tauri/migrations/0021_dsh_agent_source.sql` 只向 DevDesk 自己的 `agent_providers`、`sources` 注册静态 Provider `dsh` 与唯一 Source `agent_dsh`（enabled、UNKNOWN、TTL 300000）；不创建或修改任何 DSH 文件、数据库或配置。
+- 迁移：`apps/desktop/src-tauri/migrations/0021_dsh_agent_source.sql` 只向 DevDesk 自己的 `agent_providers`、`sources` 注册静态 Provider `dsh` 与唯一 Source `agent_dsh`（enabled、UNKNOWN、当时 TTL 300000）；0034 终值为周期 300000、TTL 900000，见 [0034 校准记录](performance-ttl-calibration-0034.md)。不创建或修改任何 DSH 文件、数据库或配置。
 
 ## 探测与数据位置
 

@@ -62,12 +62,11 @@ function isGithubSource(source: Source): boolean {
 
 /**
  * Automatic refresh is scheduled from the separately declared refresh cadence,
- * never from TTL. STALE / UNVERIFIED data and a recent failed or partial sync
- * still get an automatic retry; a FRESH Source becomes due when the oldest
- * current confirmation has reached its own `refreshIntervalMs`.
+ * never from TTL. A recent failed or partial sync still gets an automatic
+ * retry; otherwise the Source becomes due when its oldest current confirmation
+ * has reached its own `refreshIntervalMs` (or when it has no confirmation).
  */
 export function sourceNeedsAutoRefresh(source: Source, now = Date.now()): boolean {
-  if (source.freshness !== 'FRESH') return true;
   if (source.latestSync !== null && source.latestSync.result !== 'SUCCEEDED') return true;
   const intervalMs =
     source.refreshIntervalMs > 0 ? source.refreshIntervalMs : AUTO_REFRESH_INTERVAL_MS;

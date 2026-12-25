@@ -9,7 +9,7 @@
   返回 `opencode v2.4.1`；本机桌面版安装目录为 `%LOCALAPPDATA%\Programs\ai.opencode.desktop`。
 - 支持矩阵当前只有精确版本 `2.4.1`。未验证版本在原 Source 上报告 `UNSUPPORTED` 与 `opencode-version-unsupported`，不影响其他来源；不把旧内部 Schema 当永久契约。
 - 会话数据库位于用户 Home 下的 `.local/share/opencode/opencode.db`（支持 `XDG_DATA_HOME` 覆盖数据根）。它由 OpenCode 桌面版维护；DevDesk 仅以 `read_only(true)` + `busy_timeout` 打开，不复制主文件当完整数据、不 checkpoint、不运行迁移、不写源库。活动的 `-wal`/`-shm` 通过 SQLite 的普通只读 WAL 视图读取。
-- 迁移 `0019_opencode_agent_source.sql` 只向 DevDesk 自己的 `agent_providers`/`sources` 登记静态 `opencode` Provider 与唯一 `agent_opencode` Source（enabled、health=UNKNOWN、内部 TTL=300000）；不触碰 OpenCode 的表。
+- 迁移 `0019_opencode_agent_source.sql` 只向 DevDesk 自己的 `agent_providers`/`sources` 登记静态 `opencode` Provider 与唯一 `agent_opencode` Source（enabled、health=UNKNOWN、当时内部 TTL=300000）；0034 终值为周期 300000、TTL 900000，见 [0034 校准记录](performance-ttl-calibration-0034.md)。不触碰 OpenCode 的表。
 
 ## 白名单读取与映射
 
