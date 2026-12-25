@@ -30,7 +30,7 @@ use crate::sources::{SourceHealthStatus, SourceReason};
 
 pub const DSH_PROVIDER_KEY: &str = "dsh";
 pub const DSH_SOURCE_ID: &str = "agent_dsh";
-pub const DSH_TTL_MS: i64 = 5 * 60 * 1000;
+pub use crate::sources::{DSH_REFRESH_INTERVAL_MS, DSH_TTL_MS};
 pub const DSH_SESSION_SCOPE_KEY: &str = "dsh_sessions";
 pub const DSH_SESSION_SCOPE_LABEL: &str = "DSH 会话记录";
 pub const SUPPORTED_DSH_CLI_VERSIONS: &[&str] = &["0.3.0-rc.4"];

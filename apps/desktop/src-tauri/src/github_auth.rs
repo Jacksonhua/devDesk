@@ -20,7 +20,7 @@ use crate::domain::ProjectError;
 use crate::github_auth_repository::{GitHubAuthRepository, GitHubConnectionRow};
 use crate::source_repository::{NewSyncRecord, SourceRepository};
 use crate::sources::{
-    SourceHealthStatus, SourceReason, SourceType, SyncResult, GITHUB_SOURCE_ID, GITHUB_TTL_MS,
+    SourceHealthStatus, SourceReason, SourceType, SyncResult, GITHUB_POLICY, GITHUB_SOURCE_ID,
 };
 
 /// Non-secret Client ID recorded by 0023 for the DevDesk-Jacksonhua GitHub App.
@@ -601,7 +601,7 @@ impl<'a> GitHubAuthService<'a> {
                 GITHUB_SOURCE_ID,
                 SourceType::GitHub,
                 "GitHub",
-                GITHUB_TTL_MS,
+                GITHUB_POLICY,
                 now,
             )
             .await?;

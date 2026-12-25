@@ -2,12 +2,18 @@ use std::fs;
 use std::path::Path;
 use std::process::{Command, Output};
 
+use devdesk_lib::agents::CODEX_SOURCE_ID;
+use devdesk_lib::claude_code::CLAUDE_SOURCE_ID;
 use devdesk_lib::database::{initialize_database, Database};
+use devdesk_lib::dsh::DSH_SOURCE_ID;
+use devdesk_lib::opencode::OPENCODE_SOURCE_ID;
 use devdesk_lib::projects::{confirm_candidate, scan_directory};
+use devdesk_lib::source_repository::SourceRepository;
 use devdesk_lib::sources::{
     evaluate_freshness, get_source, list_sources, refresh_source, set_source_enabled,
-    DataFreshness, SourceHealthStatus, SyncResult, GIT_SOURCE_ID, GIT_TTL_MS,
-    PROJECT_SCANNER_SOURCE_ID,
+    DataFreshness, SourceHealthStatus, SourcePolicy, SourceType, SyncResult, CLAUDE_CODE_POLICY,
+    CODEX_POLICY, DSH_POLICY, GITHUB_POLICY, GITHUB_SOURCE_ID, GIT_POLICY, GIT_SOURCE_ID,
+    OPENCODE_POLICY, PROJECT_SCANNER_POLICY, PROJECT_SCANNER_SOURCE_ID,
 };
 use tempfile::tempdir;
 
@@ -81,7 +87,66 @@ fn freshness_boundaries_follow_injected_clock() {
         evaluate_freshness(confirmed - 1, Some(confirmed), ttl),
         DataFreshness::Fresh
     );
-    const { assert!(GIT_TTL_MS > 0) };
+}
+
+#[tokio::test]
+async fn calibrated_policies_are_explicit_per_source_and_ttl_is_independent_of_cadence() {
+    let policies: [(&str, SourcePolicy); 7] = [
+        (PROJECT_SCANNER_SOURCE_ID, PROJECT_SCANNER_POLICY),
+        (GIT_SOURCE_ID, GIT_POLICY),
+        (GITHUB_SOURCE_ID, GITHUB_POLICY),
+        (CODEX_SOURCE_ID, CODEX_POLICY),
+        (OPENCODE_SOURCE_ID, OPENCODE_POLICY),
+        (CLAUDE_SOURCE_ID, CLAUDE_CODE_POLICY),
+        (DSH_SOURCE_ID, DSH_POLICY),
+    ];
+    for (source_id, policy) in policies {
+        assert!(policy.refresh_interval_ms > 0, "{source_id}");
+        assert!(policy.ttl_ms > 0, "{source_id}");
+        assert!(
+            policy.ttl_ms > policy.refresh_interval_ms,
+            "{source_id} must allow a full cadence before data becomes stale"
+        );
+        assert_ne!(policy.refresh_interval_ms, policy.ttl_ms, "{source_id}");
+    }
+
+    let (_app_data, database) = open_db().await;
+    let sources = list_sources(&database, 0).await.unwrap();
+    for (source_id, policy) in &policies[..2] {
+        let source = sources
+            .iter()
+            .find(|source| source.id == *source_id)
+            .unwrap_or_else(|| panic!("seeded source {source_id}"));
+        assert_eq!(source.refresh_interval_ms, policy.refresh_interval_ms);
+        assert_eq!(source.ttl_ms, policy.ttl_ms);
+    }
+    for (source_id, policy) in &policies[3..] {
+        let source = sources
+            .iter()
+            .find(|source| source.id == *source_id)
+            .unwrap_or_else(|| panic!("seeded source {source_id}"));
+        assert_eq!(source.refresh_interval_ms, policy.refresh_interval_ms);
+        assert_eq!(source.ttl_ms, policy.ttl_ms);
+    }
+
+    // GitHub is created lazily on authorization; ensure_source must use the same
+    // calibrated policy as the other Sources instead of a leftover placeholder.
+    SourceRepository::new(database.pool())
+        .ensure_source(
+            GITHUB_SOURCE_ID,
+            SourceType::GitHub,
+            "GitHub",
+            GITHUB_POLICY,
+            0,
+        )
+        .await
+        .unwrap();
+    let github = get_source(&database, GITHUB_SOURCE_ID, 0).await.unwrap();
+    assert_eq!(
+        github.refresh_interval_ms,
+        GITHUB_POLICY.refresh_interval_ms
+    );
+    assert_eq!(github.ttl_ms, GITHUB_POLICY.ttl_ms);
 }
 
 #[tokio::test]
@@ -213,11 +278,32 @@ async fn git_refresh_records_success_coverage_and_freshness_boundaries() {
         .unwrap();
     assert_eq!(stale.freshness, DataFreshness::Stale);
 
+    let activity_before: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM activity_events")
+        .fetch_one(database.pool())
+        .await
+        .unwrap();
     let t1 = t0 + 1_000;
     let unchanged = refresh_source(&database, GIT_SOURCE_ID, t1).await.unwrap();
     assert_eq!(unchanged.last_success_at, Some(t1));
     assert_eq!(unchanged.history.len(), 2);
     assert_eq!(unchanged.freshness, DataFreshness::Fresh);
+    assert_eq!(unchanged.scopes[0].last_confirmed_at, Some(t1));
+    let activity_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM activity_events")
+        .fetch_one(database.pool())
+        .await
+        .unwrap();
+    assert_eq!(
+        activity_count, activity_before,
+        "an unchanged successful confirmation must not synthesize Activity"
+    );
+    let after_reset = get_source(&database, GIT_SOURCE_ID, t1 + GIT_POLICY.ttl_ms)
+        .await
+        .unwrap();
+    assert_eq!(after_reset.freshness, DataFreshness::Fresh);
+    let stale_after_reset = get_source(&database, GIT_SOURCE_ID, t1 + GIT_POLICY.ttl_ms + 1)
+        .await
+        .unwrap();
+    assert_eq!(stale_after_reset.freshness, DataFreshness::Stale);
     let project_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM projects")
         .fetch_one(database.pool())
         .await
@@ -295,7 +381,7 @@ async fn git_partial_refresh_only_advances_confirmed_scopes() {
     assert!(scope_view_b.reason.is_some());
     assert_eq!(partial.freshness, DataFreshness::Fresh);
 
-    let at = get_source(&database, GIT_SOURCE_ID, t0 + GIT_TTL_MS + 1)
+    let at = get_source(&database, GIT_SOURCE_ID, t0 + GIT_POLICY.ttl_ms + 1)
         .await
         .unwrap();
     let scope_a_at = at

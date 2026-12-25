@@ -48,7 +48,8 @@ function makeSource(overrides: Partial<Source> = {}): Source {
     displayName: 'Git',
     enabled: true,
     health: { status: 'AVAILABLE', reason: null, checkedAt: T0 },
-    ttlMs: 300_000,
+    refreshIntervalMs: 300_000,
+    ttlMs: 900_000,
     freshness: 'STALE',
     lastSuccessAt: T0,
     latestSync,
@@ -80,7 +81,8 @@ function makeScanner(overrides: Partial<Source> = {}): Source {
     id: 'project_scanner',
     sourceType: 'PROJECT_SCANNER',
     displayName: 'Project Scanner',
-    ttlMs: 900_000,
+    refreshIntervalMs: 900_000,
+    ttlMs: 1_800_000,
     health: { status: 'UNKNOWN', reason: null, checkedAt: null },
     freshness: 'UNVERIFIED',
     lastSuccessAt: null,
@@ -130,7 +132,8 @@ describe('SourcesPanel', () => {
     expect(git.getByText('已刷新')).toBeTruthy();
     expect(git.getAllByText(/未覆盖/).length).toBeGreaterThan(0);
     expect(git.getByText('同步历史（1）')).toBeTruthy();
-    expect(git.getByText('内部 TTL：5 分钟（只读）')).toBeTruthy();
+    expect(git.getByText('内部刷新周期：5 分钟（只读）')).toBeTruthy();
+    expect(git.getByText('内部 TTL：15 分钟（只读）')).toBeTruthy();
     expect(git.queryByRole('spinbutton')).toBeNull();
     expect(git.queryByRole('textbox')).toBeNull();
 

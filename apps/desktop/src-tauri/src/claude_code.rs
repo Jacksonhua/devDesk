@@ -23,7 +23,7 @@ use crate::sources::{SourceHealthStatus, SourceReason};
 
 pub const CLAUDE_PROVIDER_KEY: &str = "claude_code";
 pub const CLAUDE_SOURCE_ID: &str = "agent_claude_code";
-pub const CLAUDE_TTL_MS: i64 = 5 * 60 * 1000;
+pub use crate::sources::{CLAUDE_CODE_REFRESH_INTERVAL_MS, CLAUDE_TTL_MS};
 pub const CLAUDE_SESSION_SCOPE_KEY: &str = "claude_code_sessions";
 pub const CLAUDE_SESSION_SCOPE_LABEL: &str = "Claude Code 会话记录";
 pub const SUPPORTED_CLAUDE_CLI_VERSIONS: &[&str] = &["2.1.185"];

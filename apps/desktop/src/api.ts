@@ -484,6 +484,8 @@ export interface Source {
   displayName: string;
   enabled: boolean;
   health: SourceHealth;
+  /** Internal fixed refresh cadence; read-only in V1, never an editable setting. */
+  refreshIntervalMs: number;
   /** Internal fixed threshold; read-only in V1, never an editable setting. */
   ttlMs: number;
   /** Weakest current scope freshness; never replaces Health. */
