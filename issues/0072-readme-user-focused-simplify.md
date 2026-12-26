@@ -4,8 +4,9 @@ title: "面向最终用户的简洁双语 README 整改"
 milestone: M4
 type: AFK
 label: ready-for-agent
-status: open
+status: in_progress
 blocked_by: []
+started_at: 2026-12-26T02:46:59.004Z
 ---
 
 # 0072 — 面向最终用户的简洁双语 README 整改
