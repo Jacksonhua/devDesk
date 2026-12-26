@@ -25,7 +25,7 @@ started_at: 2026-12-26T01:39:54.143Z
 
 ## Acceptance criteria
 
-- [ ] 新品牌标志完成：基于附件 2 重新设计为三片珊瑚面＋炭黑圆角底板；README、AppShell 侧栏、应用图标与 Tauri 图标集使用同一母版，DESIGN.md 补充品牌规则。
+- [x] 新品牌标志完成：基于附件 2 重新设计为三片珊瑚面＋炭黑圆角底板；README、AppShell 侧栏、应用图标与 Tauri 图标集使用同一母版，DESIGN.md 补充品牌规则。
 - [ ] README.md 重构为简体中文产品官网式首页，新增结构对应的 README.en.md，顶部可互相切换，不照搬红猫视觉。
 - [ ] 首屏包含语言切换、品牌横幅、一句话定位、诚实状态徽章、五个入口，以及品牌更新后重新捕获的真实 Overview 截图。
 - [ ] 界面预览使用品牌更新后的真实截图覆盖 Overview、Projects、Tasks、Activity、Agents、GitHub（必要时脱敏），旧的不一致截图替换，具有双语 alt 与图注。
