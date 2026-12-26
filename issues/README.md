@@ -1,6 +1,6 @@
 # DevDesk V1 本地工单
 
-本文件由任务看板从 issues/*.md 生成。共 5 个里程碑、71 个任务；已完成 69／进行中 1／待开始 1。初始 V1 范围为 35 项，0036 是本地任务看板工作流。状态由 pnpm board／pnpm board:build 维护，不要手工改这张表。
+本文件由任务看板从 issues/*.md 生成。共 5 个里程碑、71 个任务；已完成 70／进行中 0／待开始 1。初始 V1 范围为 35 项，0036 是本地任务看板工作流。状态由 pnpm board／pnpm board:build 维护，不要手工改这张表。
 
 范围以 [V1 基线决定](../README.md) 为准，术语以 [GLOSSARY](../GLOSSARY.md) 为准，阶段目标以 [开发计划](../DevDesk_Documentation/development/DEVELOPMENT_PLAN.md) 为准。
 
@@ -96,7 +96,7 @@
 | 0068 | [页面进入自动刷新：15 分钟内已有数据直接复用](0068-page-entry-refresh-reuse-15-min.md) | M4 | AFK | done | 无 |
 | 0069 | [修复 Agents／Overview 页面进入仍等待数秒：重复静默加载、Overview 刷新态卡住、listAgents 慢探针](0069-fix-agents-overview-entry-slow.md) | M4 | AFK | done | 无 |
 | 0070 | [GitHub 标签发布工作流与 Latest Release 下载入口](0070-github-tag-release-workflow.md) | M4 | AFK | done | 无 |
-| 0071 | [产品官网式双语 README 与 DevDesk 品牌视觉升级](0071-brand-readme-landing.md) | M4 | AFK | in_progress | 无 |
+| 0071 | [产品官网式双语 README 与 DevDesk 品牌视觉升级](0071-brand-readme-landing.md) | M4 | AFK | done | 无 |
 
 ## 不在工单中
 
