@@ -4,8 +4,9 @@ title: "GitHub 标签发布工作流与 Latest Release 下载入口"
 milestone: M4
 type: AFK
 label: ready-for-agent
-status: open
+status: in_progress
 blocked_by: []
+started_at: 2026-12-26T01:14:09.083Z
 ---
 
 # 0070 — GitHub 标签发布工作流与 Latest Release 下载入口
