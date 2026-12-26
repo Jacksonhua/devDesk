@@ -72,3 +72,8 @@
 - 10 分钟定时器与窗口重新可见仍用 `sourceNeedsAutoRefresh`（Source `refreshIntervalMs` 与失败重试，不受 15 分钟窗口影响）；手动刷新不变。Provider 的路由 effect 以 `page-entry` 触发，定时器／可见性以 `background` 触发；`refreshDataForScope` 默认仍为 `background`。
 - 冷启动首轮若命中复用窗口，`refreshDataForScope` 只读本地 `listSources()` 后返回，启动门控立即放行页面（不再等待被跳过的获取）。
 - Project 详情进入的自动 `refreshProject` 同样在全部 `ProjectPath.lastVerifiedAt` 不足 15 分钟时跳过；任一缺失或到期仍自动观察一次；手动「刷新观察」、失败重试与竞态保护不变。详见 [页面进入 15 分钟复用窗口（0068）](page-entry-refresh-reuse-0068.md)。
+
+## 10. 页面进入性能修复（0069）
+
+- 0068 的复用命中本身不发起获取，但 Provider 仍每次递增 revision，导致页面挂载后的首次非静默读取被立刻发起的静默重读作废并重复一遍；Overview 还会因此把「正在刷新…」与禁用的刷新按钮永久留下。0069 起 `refreshDataForScope` 返回本轮是否真正发起过 refresh／sync（失败也算已发起），Provider 只在 `didRefresh` 时递增 revision；Overview 在最新一次加载提交后无条件 `setRefreshing(false)`。
+- Agents／Overview 共用的 `listAgents()` 现在先对有界去重后的 cwd 与 Project 根并发执行 Git common dir 探测（最多 8 个一批），再按原有语义计算候选；`find_bundled_codex_executable()` 的 PowerShell Appx 查询结果做 15 分钟进程内缓存（命中滑动续期）。不改周期／TTL、候选规则或数据库。详见 [Agents／Overview 页面进入性能修复（0069）](agents-overview-entry-performance-0069.md)。

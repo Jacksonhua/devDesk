@@ -341,7 +341,10 @@ export default function OverviewPage({ api = tauriApi }: { api?: DesktopApi }) {
     setGithub((prev) => settle(prev, githubResult));
     setSources((prev) => settle(prev, sourcesResult));
     setAgents((prev) => settle(prev, agentsResult));
-    if (!silent) setRefreshing(false);
+    // A silent re-read may supersede an in-flight non-silent load (and invalidate its
+    // request id). Whichever load commits the newest result owns the refreshing state and
+    // must clear it, otherwise “正在刷新…” and the disabled refresh button stick forever.
+    setRefreshing(false);
     setLastLoadedAt(Date.now());
   }
 

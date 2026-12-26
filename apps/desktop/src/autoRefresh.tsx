@@ -121,22 +121,26 @@ function sourceNeedsRefresh(
     : sourceNeedsAutoRefresh(source, now);
 }
 
-async function tryRefreshSource(api: DesktopApi, source: Source): Promise<void> {
+/** Returns true when a refresh was actually attempted (its success is recorded by the Source). */
+async function tryRefreshSource(api: DesktopApi, source: Source): Promise<boolean> {
   try {
     await api.refreshSource(source.id);
   } catch {
     // Automatic refresh is best-effort. The Source records its own real sync result/error,
     // and the next page reload shows that truth without interrupting the user with a modal.
   }
+  return true;
 }
 
-async function trySync(api: DesktopApi, action: () => Promise<unknown>): Promise<void> {
+/** Returns true when a sync was actually attempted. */
+async function trySync(api: DesktopApi, action: () => Promise<unknown>): Promise<boolean> {
   try {
     await action();
   } catch {
     // Same as above: a background sync failure is persisted by the backend when applicable
     // and must never interrupt reading or editing the page.
   }
+  return true;
 }
 
 async function githubConnected(api: DesktopApi): Promise<boolean> {
@@ -153,21 +157,23 @@ async function syncGithubForScope(
   scope: AutoRefreshScope,
   now: number,
   trigger: AutoRefreshTrigger,
-): Promise<void> {
+): Promise<boolean> {
   const github = sources.find(isGithubSource);
   if (github === undefined || !github.enabled || !sourceNeedsRefresh(github, trigger, now)) {
-    return;
+    return false;
   }
-  if (!(await githubConnected(api))) return;
+  if (!(await githubConnected(api))) return false;
+  let refreshed = false;
   if (scope === 'github-pull-requests' || scope === 'all') {
-    await trySync(api, () => api.syncGithubPullRequests());
+    refreshed = (await trySync(api, () => api.syncGithubPullRequests())) || refreshed;
   }
   if (scope === 'github-issues' || scope === 'all') {
-    await trySync(api, () => api.syncGithubIssues());
+    refreshed = (await trySync(api, () => api.syncGithubIssues())) || refreshed;
   }
   if (scope === 'github-repos' || scope === 'all') {
-    await trySync(api, () => api.syncGithubRepos());
+    refreshed = (await trySync(api, () => api.syncGithubRepos())) || refreshed;
   }
+  return refreshed;
 }
 
 /**
@@ -185,24 +191,27 @@ async function syncGithubForScope(
  * turn. Two chains stay ordered because they share persisted state: Project Scanner first
  * (it can also record a Git batch for the paths it re-validates), then Git; and GitHub
  * Pull Requests -> Issues -> Repositories (the same Source and token refresh path).
+ *
+ * Returns whether at least one refresh or sync was actually attempted in this run. The
+ * provider only publishes a revision (and thus the page's silent re-read) in that case;
+ * a page entry that reused existing data must not reload the page a second time.
  */
 export async function refreshDataForScope(
   api: DesktopApi,
   scope: AutoRefreshScope,
   trigger: AutoRefreshTrigger = 'background',
-): Promise<void> {
-  if (scope === 'none') return;
+): Promise<boolean> {
+  if (scope === 'none') return false;
   let sources: Source[];
   try {
     sources = await api.listSources();
   } catch {
-    return;
+    return false;
   }
   const now = Date.now();
 
   if (scope === 'github-repos' || scope === 'github-pull-requests' || scope === 'github-issues') {
-    await syncGithubForScope(api, sources, scope, now, trigger);
-    return;
+    return syncGithubForScope(api, sources, scope, now, trigger);
   }
 
   const refreshable = sources.filter((source) => {
@@ -219,8 +228,8 @@ export async function refreshDataForScope(
   });
 
   if (scope === 'agents') {
-    await Promise.all(refreshable.map((source) => tryRefreshSource(api, source)));
-    return;
+    const results = await Promise.all(refreshable.map((source) => tryRefreshSource(api, source)));
+    return results.some(Boolean);
   }
 
   // scope === 'all'
@@ -235,20 +244,27 @@ export async function refreshDataForScope(
       source.sourceType !== 'AGENT',
   );
 
-  await Promise.all([
+  const results = await Promise.all([
     (async () => {
+      let refreshed = false;
       for (const source of localChain) {
-        await tryRefreshSource(api, source);
+        refreshed = (await tryRefreshSource(api, source)) || refreshed;
       }
+      return refreshed;
     })(),
-    Promise.all(agentSources.map((source) => tryRefreshSource(api, source))),
+    Promise.all(agentSources.map((source) => tryRefreshSource(api, source))).then((flags) =>
+      flags.some(Boolean),
+    ),
     (async () => {
+      let refreshed = false;
       for (const source of remainingSources) {
-        await tryRefreshSource(api, source);
+        refreshed = (await tryRefreshSource(api, source)) || refreshed;
       }
+      return refreshed;
     })(),
     syncGithubForScope(api, sources, 'all', now, trigger),
   ]);
+  return results.some(Boolean);
 }
 
 const AutoRefreshRevisionContext = createContext(0);
@@ -323,9 +339,10 @@ export function AutoRefreshProvider({
     const startedPath = pathRef.current;
     const startedScope = autoRefreshScopeForPath(startedPath);
     void (async () => {
+      let didRefresh = false;
       try {
         if (startedScope !== 'none') {
-          await refreshDataForScope(apiRef.current, startedScope, trigger);
+          didRefresh = await refreshDataForScope(apiRef.current, startedScope, trigger);
         }
       } catch {
         // Keep the app usable even if an unexpected refresh helper fails; the page's own
@@ -333,7 +350,9 @@ export function AutoRefreshProvider({
       } finally {
         runningRef.current = false;
         const samePath = pathRef.current === startedPath;
-        if (mountedRef.current && samePath) {
+        // Only a run that actually fetched something changes what the page would read.
+        // Reusing existing data must not immediately supersede the page's own initial load.
+        if (mountedRef.current && samePath && didRefresh) {
           setRevision((value) => value + 1);
         }
         if (

@@ -7,12 +7,13 @@
 //! Ambiguous matches and shared-Git-common-dir evidence remain candidates
 //! until the user explicitly chooses a Project or keeps the session unlinked.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use sqlx::sqlite::{SqliteConnection, SqlitePool};
 use sqlx::Row;
+use tokio::task::JoinSet;
 
 use crate::agent_repository::AgentSessionRow;
 use crate::database::Database;
@@ -202,35 +203,110 @@ fn candidate_list(values: impl IntoIterator<Item = CandidateHit>) -> Vec<AgentPr
     candidates
 }
 
+async fn git_common_key_uncached(path: &str) -> Option<String> {
+    let output = run_git_safe(Path::new(path), &["rev-parse", "--git-common-dir"])
+        .await
+        .ok()?;
+    if !output.success {
+        return None;
+    }
+    let raw = String::from_utf8_lossy(&output.stdout);
+    let text = raw.lines().next()?.trim();
+    if text.is_empty() || text.len() > 1024 {
+        return None;
+    }
+    let common = PathBuf::from(text);
+    let absolute = if common.is_absolute() {
+        common
+    } else {
+        Path::new(path).join(common)
+    };
+    canonical_fs_path(&absolute)
+        .ok()
+        .map(|path| path_key(&path.to_string_lossy()))
+}
+
 async fn git_common_key(path: &str, cache: &mut HashMap<String, Option<String>>) -> Option<String> {
     if let Some(cached) = cache.get(path) {
         return cached.clone();
     }
-    let result = async {
-        let output = run_git_safe(Path::new(path), &["rev-parse", "--git-common-dir"])
-            .await
-            .ok()?;
-        if !output.success {
-            return None;
-        }
-        let raw = String::from_utf8_lossy(&output.stdout);
-        let text = raw.lines().next()?.trim();
-        if text.is_empty() || text.len() > 1024 {
-            return None;
-        }
-        let common = PathBuf::from(text);
-        let absolute = if common.is_absolute() {
-            common
-        } else {
-            Path::new(path).join(common)
-        };
-        canonical_fs_path(&absolute)
-            .ok()
-            .map(|path| path_key(&path.to_string_lossy()))
-    }
-    .await;
+    let result = git_common_key_uncached(path).await;
     cache.insert(path.to_string(), result.clone());
     result
+}
+
+/// Upper bound on concurrent `git rev-parse --git-common-dir` probes.
+const GIT_COMMON_PROBE_CONCURRENCY: usize = 8;
+
+/// Prefetch the Git-common-dir probes that [`resolve_session_association`] would
+/// otherwise run one after another while resolving weak candidates.
+///
+/// Only unassociated sessions that match no active Project path consult Git. Their
+/// unique working directories and the active Project roots are probed in bounded
+/// batches and stored in the same caches the resolver already uses, so the result
+/// (including every failure and non-Git `None`) is exactly the same as before; only
+/// the wall-clock cost of the sequential process spawns disappears.
+pub(crate) async fn prefetch_git_common_keys<'a>(
+    sessions: impl IntoIterator<Item = &'a AgentSessionRow>,
+    projects: &[Project],
+    roots: &[ActiveRoot],
+    root_common_cache: &mut HashMap<String, Option<String>>,
+    cwd_common_cache: &mut HashMap<String, Option<String>>,
+) {
+    let mut paths = Vec::new();
+    let mut seen = HashSet::new();
+    for row in sessions {
+        if row.project_id.is_some() || row.project_association_source.as_deref() == Some("USER") {
+            continue;
+        }
+        let Some(cwd) = session_canonical(row) else {
+            continue;
+        };
+        let (exact, ancestors) = match_by_path(&cwd, roots);
+        if !exact.is_empty() || !ancestors.is_empty() {
+            continue;
+        }
+        if cwd_common_cache.contains_key(&cwd) {
+            continue;
+        }
+        if seen.insert(cwd.clone()) {
+            paths.push(cwd);
+        }
+    }
+    if paths.is_empty() {
+        return;
+    }
+    // Active Project roots are compared against the cwd's common dir only for the
+    // weak-candidate check; include them in the same bounded batch.
+    for project in projects {
+        if project.status != ProjectStatus::Active || project.merged_into_project_id.is_some() {
+            continue;
+        }
+        for path in &project.paths {
+            if root_common_cache.contains_key(&path.root_path) {
+                continue;
+            }
+            if seen.insert(path.root_path.clone()) {
+                paths.push(path.root_path.clone());
+            }
+        }
+    }
+    for chunk in paths.chunks(GIT_COMMON_PROBE_CONCURRENCY) {
+        let mut set = JoinSet::new();
+        for path in chunk {
+            let path = path.clone();
+            set.spawn(async move {
+                let key = git_common_key_uncached(&path).await;
+                (path, key)
+            });
+        }
+        while let Some(joined) = set.join_next().await {
+            if let Ok((path, key)) = joined {
+                cwd_common_cache.insert(path.clone(), key.clone());
+                root_common_cache.insert(path, key);
+            }
+        }
+    }
 }
 
 /// Build the visible association state for one AgentSession. `USER` is the
