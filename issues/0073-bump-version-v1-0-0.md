@@ -4,9 +4,10 @@ title: "将 DevDesk 版本统一升级为 v1.0.0"
 milestone: M4
 type: AFK
 label: ready-for-agent
-status: in_progress
+status: done
 blocked_by: []
 started_at: 2026-12-26T03:10:43.320Z
+completed_at: 2026-12-26T03:14:16.237Z
 ---
 
 # 0073 — 将 DevDesk 版本统一升级为 v1.0.0
