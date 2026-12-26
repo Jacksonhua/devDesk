@@ -1,11 +1,12 @@
 import { NavLink, Outlet } from 'react-router-dom';
 
+import devdeskMarkUrl from './assets/devdesk-mark.svg';
 import { MODULES, NAV_GROUPS } from './navigation';
 
 export function BrandLockup() {
   return (
     <div className="brand-lockup">
-      <span className="brand-mark" aria-hidden="true">D</span>
+      <img className="brand-mark" src={devdeskMarkUrl} alt="" aria-hidden="true" />
       <div>
         <div className="brand-name">DevDesk</div>
         <div className="brand-subtitle">本地开发者工作台</div>

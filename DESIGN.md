@@ -16,6 +16,13 @@
 - 动效克制：只给 hover、焦点、展开等必要反馈。尊重 `prefers-reduced-motion`。
 - 深色背景和文本、按钮要核对对比度；状态始终配合文字或图标，焦点环清晰可见。
 
+## 品牌标志
+
+- 矢量母版是 [docs/assets/brand/devdesk-mark.svg](docs/assets/brand/devdesk-mark.svg)；应用侧栏引用 [apps/desktop/src/assets/devdesk-mark.svg](apps/desktop/src/assets/devdesk-mark.svg)，两者必须保持逐字节一致。
+- 标志由炭黑圆角底板（`#161a20`）与三片珊瑚面（`#ff6854` / `#ffb9ad` / `#ff8b78`）构成，底板发丝线为 `#2a3038`。珊瑚色是品牌标志及 README 品牌横幅的专用品牌色，不替代 Muted Indigo 的链接、选中态与主按钮语义。
+- 不拉伸、旋转、拆分三片面、重新着色，不添加渐变、光晕或投影。最小使用尺寸为 16px，并保留 16px 栅格中的负空间；带字标组合时保留安全空间。
+- 应用图标从 1024px 母版 `docs/assets/brand/devdesk-mark-1024.png` 经 `pnpm --dir apps/desktop exec tauri icon docs/assets/brand/devdesk-mark-1024.png --output apps/desktop/src-tauri/icons` 重新生成，`apps/desktop/app-icon.png` 使用同一母版渲染。README 品牌横幅使用 `docs/assets/readme/hero.zh.png` 与 `hero.en.png`，其 SVG 源位于 `docs/assets/brand/`。
+
 ## 双主题：Graphite Ledger / Daylight Paper
 
 - **Graphite Ledger** 是默认暗色主题。**Daylight Paper** 是 0042 新增的浅色主题：暖米色画布、柔白表面、深蓝灰文字、低饱和蓝主交互和暖琥珀提醒，参考用户提供的暖色工作台色系，但不照搬其布局或组件。
