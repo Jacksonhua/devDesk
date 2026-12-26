@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 600" width="1600" height="600">
+  <defs><clipPath id="frame"><rect x="2" y="2" width="1596" height="596" rx="30"/></clipPath></defs>
+  <g clip-path="url(#frame)">
+    <rect x="2" y="2" width="1596" height="596" fill="#14171c"/>
+    <g stroke="#2a3038" stroke-width="2" opacity=".7">
+      <path d="M86 96 H300 M86 106 H190 M1300 96 H1514 M1410 106 H1514"/>
+      <path d="M86 500 H190 M86 510 H300 M1300 510 H1514 M1410 500 H1514"/>
+    </g>
+    <g fill="#5967c4"><rect x="86" y="91" width="10" height="10" rx="2"/><rect x="1504" y="91" width="10" height="10" rx="2"/></g>
+    <g fill="#ff6854"><circle cx="86" cy="505" r="4"/><circle cx="1514" cy="505" r="4"/></g>
+    <g transform="translate(730 48) scale(0.13671875)">
+      <rect x="20" y="20" width="984" height="984" rx="224" fill="#161a20"/>
+      <rect x="24" y="24" width="976" height="976" rx="220" fill="none" stroke="#2a3038" stroke-width="5"/>
+      <path d="M 277.8 203.7 Q 300.0 168.0 342.0 168.0 L 682.0 168.0 Q 724.0 168.0 746.2 203.7 L 891.8 438.3 Q 914.0 474.0 872.0 474.0 L 152.0 474.0 Q 110.0 474.0 132.2 438.3 Z" fill="#ff6854"/>
+<path d="M 124.7 568.6 Q 104.0 532.0 146.0 532.0 L 368.0 532.0 Q 410.0 532.0 433.3 566.9 L 466.7 617.1 Q 490.0 652.0 465.1 685.8 L 362.9 824.2 Q 338.0 858.0 320.0 870.0 L 320.0 870.0 Q 302.0 882.0 281.3 845.4 Z" fill="#ffb9ad"/>
+<path d="M 580.3 565.3 Q 606.0 532.0 648.0 532.0 L 850.0 532.0 Q 892.0 532.0 878.5 571.8 L 801.5 798.2 Q 788.0 838.0 772.0 860.0 L 772.0 860.0 Q 756.0 882.0 714.0 882.0 L 378.0 882.0 Q 336.0 882.0 361.7 848.7 Z" fill="#ff8b78"/>
+    </g>
+    <text x="800" y="330" text-anchor="middle" fill="#eef1f4" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="126" font-weight="600" letter-spacing="-5">DevDesk</text>
+    <text x="800" y="405" text-anchor="middle" fill="#c4cbd4" font-family="Microsoft YaHei UI, Microsoft YaHei, Noto Sans SC, Segoe UI, sans-serif" font-size="36" font-weight="400">把本地项目、任务和开发动态，收进一张桌面工作台。</text>
+    <text x="800" y="465" text-anchor="middle" fill="#838d99" font-family="Microsoft YaHei UI, Microsoft YaHei, Noto Sans SC, Segoe UI, sans-serif" font-size="23" letter-spacing=".2">Windows 10/11  ·  本地 SQLite  ·  外部只读</text>
+  </g>
+  <rect x="2" y="2" width="1596" height="596" rx="30" fill="none" stroke="#2a3038" stroke-width="3"/>
+</svg>
