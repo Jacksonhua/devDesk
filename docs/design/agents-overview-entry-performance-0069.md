@@ -55,6 +55,10 @@
 - 首次调用仍同步执行原有查找。TTL 内直接复用；到期后返回旧值且只由一个后台线程重新执行原有 WindowsApps 目录 + PowerShell Appx 查询，下一次调用使用刷新后的值。因此新装／升级 Codex 在 TTL 到期后的后台复查中就会被发现，同时不阻塞页面进入或 Codex 刷新。
 - 不改发现逻辑本身、不新增持久化；`CodexAdapter::for_current_user()` 的调用方（readyness 与刷新）自动受益。
 
+### 2.5 StrictMode 下的重复读取去重（开发态）
+
+真实窗口经 Vite dev 运行，React `StrictMode` 会把每个页面挂载时的读取 effect 执行两次：第一次 effect 的 cleanup 使请求序号失效，但已经发出的 IPC 读取仍然在跑。`tauriApi` 的只读方法现在经 `readDedupe.ts` 的 `dedupeInFlightRead` 合并同一 key 的在途 promise：同一次挂载的两个 effect（以及页面进入与后续重读重叠时）共享同一次 `listAgents`／`listProjects`／`listSources`／`getAgentOpenReadiness` 等调用。promise settle 后条目立即删除，**不是缓存**，之后的调用仍读取最新数据；变更命令与选择对话框不包裹。`readDedupe.test.ts` 覆盖同 key 共享、结束后释放、不同 key 不共享、失败后可重试。
+
 ## 3. 边界
 
 - 不改 Source 的 `refreshIntervalMs`（300000／900000）与 TTL（900000／1800000）、15 分钟页面进入复用窗口逻辑；不新增设置、不写 DB migration。
@@ -65,8 +69,8 @@
 
 ### 自动检查（2026-12-26，任务 worktree）
 
-- `pnpm --dir apps/desktop exec vitest run src/autoRefresh.test.tsx src/startupRefresh.test.tsx --maxWorkers=2`：2 文件／25 项通过。
-- `pnpm --dir apps/desktop exec vitest run --maxWorkers=2 --testTimeout=20000`：44 文件通过、1 个性能探针文件按条件跳过；571 项通过、1 项跳过。
+- `pnpm --dir apps/desktop exec vitest run src/autoRefresh.test.tsx src/startupRefresh.test.tsx src/readDedupe.test.ts --maxWorkers=2`：3 文件／27 项通过。
+- `pnpm --dir apps/desktop exec vitest run --maxWorkers=2 --testTimeout=20000`：45 文件通过、1 个性能探针文件按条件跳过；573 项通过、1 项跳过。
 - `pnpm --dir apps/desktop build`：`tsc --noEmit` 与 Vite 生产构建通过（仅既有 >500 kB chunk 提示）。
 - `cargo test --lib agents::tests`：19 passed（82 filtered）；`cargo test --lib external_open::tests`：10 passed；`cargo test --test agent_projects`：6 passed。
 - `cargo fmt --all -- --check` 通过；`cargo clippy --all-targets -- -D warnings` 通过。

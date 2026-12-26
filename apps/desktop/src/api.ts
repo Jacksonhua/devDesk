@@ -1,6 +1,8 @@
 import { invoke } from '@tauri-apps/api/core';
 import { open as openDialog } from '@tauri-apps/plugin-dialog';
 
+import { dedupeInFlightRead } from './readDedupe';
+
 export type HealthState = 'ready' | 'attention';
 
 export interface MigrationRecord {
@@ -1204,7 +1206,7 @@ export interface DesktopApi {
   listActivityEvents(): Promise<ActivityEvent[]>;
 }
 
-export const tauriApi: DesktopApi = {
+const rawTauriApi: DesktopApi = {
   getStartupStatus: () => invoke<StartupStatus>('get_startup_status'),
   retryStartup: () => invoke<StartupStatus>('retry_startup'),
   getHealth: () => invoke<HealthReport>('get_database_health'),
@@ -1385,6 +1387,55 @@ export const tauriApi: DesktopApi = {
     invoke<TaskLink[]>('unlink_task_link', { taskId, linkId }),
   listActivityEvents: () => invoke<ActivityEvent[]>('list_activity_events'),
 };
+
+/**
+ * Read-only IPC calls join an identical in-flight request. React StrictMode mounts
+ * page effects twice in development, and page loads plus their follow-up reads can
+ * overlap; sharing the pending promise avoids doing the same DB/filesystem read
+ * twice. Entries vanish on settle, so this never serves stale data to a later call.
+ * Mutations and dialog/picker commands stay untouched.
+ */
+const IN_FLIGHT_DEDUPED_READS = new Set<string>([
+  'getStartupStatus',
+  'getHealth',
+  'listPersistenceChecks',
+  'listProjects',
+  'getProject',
+  'listSources',
+  'listAgents',
+  'getAgentOpenReadiness',
+  'listProjectRepoGithubMatches',
+  'getGitHubConnection',
+  'listGithubSyncRepositories',
+  'listGithubAvailableRepositories',
+  'listGithubRepos',
+  'getGithubRepo',
+  'listGithubPullRequests',
+  'getGithubPullRequest',
+  'listGithubIssues',
+  'getGithubIssue',
+  'listTasks',
+  'listDeletedTasks',
+  'listTaskLinks',
+  'listActivityEvents',
+]);
+
+export const tauriApi: DesktopApi = new Proxy(rawTauriApi, {
+  get(target, property, receiver) {
+    const value = Reflect.get(target, property, receiver) as unknown;
+    if (
+      typeof property !== 'string' ||
+      !IN_FLIGHT_DEDUPED_READS.has(property) ||
+      typeof value !== 'function'
+    ) {
+      return value;
+    }
+    return (...args: unknown[]) =>
+      dedupeInFlightRead(`${property}:${JSON.stringify(args)}`, () =>
+        (value as (...inner: unknown[]) => Promise<unknown>).apply(target, args),
+      );
+  },
+});
 
 export function isApiError(error: unknown): error is ApiError {
   if (typeof error !== 'object' || error === null) return false;
