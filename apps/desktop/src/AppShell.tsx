@@ -1,5 +1,6 @@
 import { NavLink, Outlet } from 'react-router-dom';
 
+import desktopPackage from '../package.json';
 import devdeskMarkUrl from './assets/devdesk-mark.svg';
 import { MODULES, NAV_GROUPS } from './navigation';
 
@@ -50,7 +51,7 @@ export function AppShell() {
 
         <div className="sidebar-footer">
           <span className="local-mark"><i aria-hidden="true" />LOCAL-FIRST</span>
-          <span className="sidebar-version">v0.1.0</span>
+          <span className="sidebar-version">v{desktopPackage.version}</span>
         </div>
       </aside>
 

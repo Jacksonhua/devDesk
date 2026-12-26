@@ -30,7 +30,7 @@ pnpm --dir apps/desktop install --frozen-lockfile
 
 ```
 apps/desktop/src-tauri/target/release/DevDesk.exe
-apps/desktop/src-tauri/target/release/bundle/nsis/DevDesk_0.1.0_x64-setup.exe
+apps/desktop/src-tauri/target/release/bundle/nsis/DevDesk_1.0.0_x64-setup.exe
 ```
 
 如果设置了 `CARGO_TARGET_DIR`，上面两个路径位于该目录下（`release/...`）。`pnpm desktop:verify:bundle` 会自动使用 `CARGO_TARGET_DIR`，也支持 `node apps/desktop/scripts/verify-windows-bundle.mjs --target-dir <dir>`；`--config-only` 只检查配置。验证脚本不安装、不卸载、不访问用户数据。
@@ -47,8 +47,8 @@ apps/desktop/src-tauri/target/release/bundle/nsis/DevDesk_0.1.0_x64-setup.exe
 ### 安装与启动
 
 1. 运行 `pnpm desktop:build`，再运行 `pnpm desktop:verify:bundle`，确认输出 `Windows installer verification passed` 并记录安装器路径与 SHA-256。
-2. 双击 `apps/desktop/src-tauri/target/release/bundle/nsis/DevDesk_0.1.0_x64-setup.exe` 按向导安装。配置为 **NSIS `currentUser`**，默认安装到 `%LOCALAPPDATA%\DevDesk`，不需要管理员权限；HKCU 下写入卸载信息与开始菜单快捷方式。
-   - 静默安装（用于脚本验证）：`& '.\DevDesk_0.1.0_x64-setup.exe' /S`，等待进程结束后再继续。
+2. 双击 `apps/desktop/src-tauri/target/release/bundle/nsis/DevDesk_1.0.0_x64-setup.exe` 按向导安装。配置为 **NSIS `currentUser`**，默认安装到 `%LOCALAPPDATA%\DevDesk`，不需要管理员权限；HKCU 下写入卸载信息与开始菜单快捷方式。
+   - 静默安装（用于脚本验证）：`& '.\DevDesk_1.0.0_x64-setup.exe' /S`，等待进程结束后再继续。
 3. 从开始菜单 **DevDesk** 或运行 `%LOCALAPPDATA%\DevDesk\DevDesk.exe` 启动。
 4. 进入 Settings（默认页）应显示 `READY` 与真实数据库路径 `%APPDATA%\com.devdesk.desktop\data\devdesk.db`。写入一条“持久化探针”，完全退出后重新打开，记录应仍然存在。
 
