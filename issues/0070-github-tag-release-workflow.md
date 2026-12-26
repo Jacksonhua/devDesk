@@ -24,7 +24,7 @@ started_at: 2026-12-26T01:14:09.083Z
 - [x] 发布前校验 tag 的语义版本与 package.json、apps/desktop/package.json、apps/desktop/src-tauri/Cargo.toml、tauri.conf.json 的版本一致；不一致或非 v<semver> tag 时明确失败且不发布。
 - [x] 构建后用 apps/desktop/scripts/verify-windows-bundle.mjs 校验安装包，并产出安装包与 SHA256SUMS.txt；将两者上传为 workflow artifact。
 - [x] 对稳定版 tag 创建或更新对应的正式 GitHub Release（非 draft/prerelease），使用 GITHUB_TOKEN 最小权限、自动 notes，并上传校验通过的安装包和 SHA256SUMS.txt；上传完成前不把 Release 标成 Latest。
-- [ ] 预发布 tag 创建 prerelease，不抢占 Latest Release；重复运行或已存在同 tag Release 时可安全重试，不生成重复 Release。
+- [x] 预发布 tag 创建 prerelease，不抢占 Latest Release；重复运行或已存在同 tag Release 时可安全重试，不生成重复 Release。
 - [ ] README 首屏与安装段的下载入口指向 https://github.com/Jacksonhua/devDesk/releases/latest，并说明 Release 提供 Windows x64 安装包与 SHA256SUMS；不再保留“v1.0.0 尚未发布、暂无下载”的旧说明。
 - [ ] 提供面向维护者的发布步骤/故障恢复说明，覆盖版本字段更新、tag 推送、手动干跑、预发布与失败重试；不修改产品代码、不升版本号、不创建 tag、不 push、不实际发 Release。
 - [ ] 验证工作流 YAML/表达式与脚本语法、版本校验的成功/失败场景、README 链接；在报告中记录未能本地执行 GitHub 托管的实际构建/发布这一步。
