@@ -21,7 +21,7 @@ started_at: 2026-12-26T01:14:09.083Z
 
 - [x] 新增 .github/workflows/release.yml：push v* tag 触发，workflow_dispatch 可手动构建验证但不创建 Release。
 - [x] 工作流使用 windows-latest，安装 Node.js 24、固定版本 pnpm 与 Rust stable，使用锁文件安装依赖，并运行项目已有的测试和 NSIS 发布构建脚本。
-- [ ] 发布前校验 tag 的语义版本与 package.json、apps/desktop/package.json、apps/desktop/src-tauri/Cargo.toml、tauri.conf.json 的版本一致；不一致或非 v<semver> tag 时明确失败且不发布。
+- [x] 发布前校验 tag 的语义版本与 package.json、apps/desktop/package.json、apps/desktop/src-tauri/Cargo.toml、tauri.conf.json 的版本一致；不一致或非 v<semver> tag 时明确失败且不发布。
 - [ ] 构建后用 apps/desktop/scripts/verify-windows-bundle.mjs 校验安装包，并产出安装包与 SHA256SUMS.txt；将两者上传为 workflow artifact。
 - [ ] 对稳定版 tag 创建或更新对应的正式 GitHub Release（非 draft/prerelease），使用 GITHUB_TOKEN 最小权限、自动 notes，并上传校验通过的安装包和 SHA256SUMS.txt；上传完成前不把 Release 标成 Latest。
 - [ ] 预发布 tag 创建 prerelease，不抢占 Latest Release；重复运行或已存在同 tag Release 时可安全重试，不生成重复 Release。
