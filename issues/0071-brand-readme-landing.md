@@ -29,7 +29,7 @@ started_at: 2026-12-26T01:39:54.143Z
 - [x] README.md 重构为简体中文产品官网式首页，新增结构对应的 README.en.md，顶部可互相切换，不照搬红猫视觉。
 - [x] 首屏包含语言切换、品牌横幅、一句话定位、诚实状态徽章、五个入口，以及品牌更新后重新捕获的真实 Overview 截图。
 - [x] 界面预览使用品牌更新后的真实截图覆盖 Overview、Projects、Tasks、Activity、Agents、GitHub（必要时脱敏），旧的不一致截图替换，具有双语 alt 与图注。
-- [ ] 徽章与下载文案不虚构：不加 LICENSE 徽章、不宣称开源许可，不写死 v1.0.0、Release 或 SHA-256；保留 0070 的 Latest Release 下载入口与 SHA256SUMS 说明，更新日志指向 GitHub Releases。
+- [x] 徽章与下载文案不虚构：不加 LICENSE 徽章、不宣称开源许可，不写死 v1.0.0、Release 或 SHA-256；保留 0070 的 Latest Release 下载入口与 SHA256SUMS 说明，更新日志指向 GitHub Releases。
 - [ ] 双语文档的内部链接、锚点、图片路径校验通过；本地 GitHub 风格渲染在深/浅宿主与桌面/窄屏下检查通过。
 - [ ] 新图标在 16/32/128/1024px 可辨识，Tauri 图标资源有效；受影响的 AppShell／导航测试通过，并运行 pnpm --dir apps/desktop build。
 
