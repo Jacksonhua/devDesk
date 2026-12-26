@@ -35,7 +35,7 @@ started_at: 2026-12-26T01:09:38.043Z
 - [x] OverviewPage 被 silent 加载顶掉的在途非 silent 加载不再让“正在刷新…”与“刷新 Overview”禁用状态永久残留；任何一次成功提交结果（含 silent）都会清除 refreshing，并保留既有的旧数据/错误/超时语义。有确定性回归测试复现“先非静默、后被静默顶掉”的顺序。
 - [x] list_agents 不再串行 spawn 每个 cwd 的 git common dir 查询：去重后的 cwd/项目根探测有界并发执行；结果与排序/弱候选（GitCommon）及既有测试一致，不把非 Git/无权限路径误当有效 Git common dir。
 - [x] Agents 入口的 getAgentOpenReadiness 与 Codex 刷新不再每次支付 PowerShell Appx 查询：bundled Codex 可执行文件查找在有效期内复用（含对 None 的缓存与到期重查），不改变打开/可用性判定的结果语义。
-- [ ] 聚焦回归测试与受影响旧测试通过（autoRefresh、startupRefresh、Overview、Agents、Projects、Rust agent_projects 测试等），`pnpm --dir apps/desktop build`、cargo fmt/clippy（含 tests）与相关 Rust 测试通过；记录修复前后的实际 timed 证据（如页面加载耗时、调用次数、探针次数）。
+- [x] 聚焦回归测试与受影响旧测试通过（autoRefresh、startupRefresh、Overview、Agents、Projects、Rust agent_projects 测试等），`pnpm --dir apps/desktop build`、cargo fmt/clippy（含 tests）与相关 Rust 测试通过；记录修复前后的实际 timed 证据（如页面加载耗时、调用次数、探针次数）。
 - [ ] 文档记录根因、修复与实测结果；不改 DB migration、来源周期/TTL、外部只读边界与页面业务语义。
 
 ## Blocked by
