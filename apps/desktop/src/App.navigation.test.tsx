@@ -2,6 +2,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 
+import desktopPackage from '../package.json';
 import { ApplicationRoutes } from './App';
 import type { DesktopApi, HealthReport } from './api';
 
@@ -128,6 +129,11 @@ describe('application navigation shell', () => {
     expect(within(nav).getByText('工作台')).toBeTruthy();
     expect(within(nav).getByText('连接')).toBeTruthy();
     expect(within(nav).getByText('系统')).toBeTruthy();
+  });
+
+  it('shows the current desktop package version in the sidebar', () => {
+    renderAt('/settings');
+    expect(screen.getByText(`v${desktopPackage.version}`)).toBeTruthy();
   });
 
   it('sends the root route to Overview and marks Overview current', async () => {

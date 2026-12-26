@@ -77,7 +77,7 @@ pnpm --dir apps/desktop install --frozen-lockfile
 | `pnpm desktop:verify:bundle` | 校验安装器配置与产物（MZ 头、大小、版本、产物新于源码、SHA-256） |
 | `pnpm test` | 看板测试 + 桌面测试 |
 
-- **安装包路径**：`apps/desktop/src-tauri/target/release/bundle/nsis/DevDesk_0.1.0_x64-setup.exe`（若设置 `CARGO_TARGET_DIR`，位于该目录的 `release/bundle/nsis/`）。`bundle.targets` 固定为 `nsis`，`installMode` 为 `currentUser`，默认安装到 `%LOCALAPPDATA%\DevDesk`，不需要管理员权限。安装器未签名，SmartScreen 可能提示未知发布者；用 `pnpm desktop:verify:bundle` 输出的 SHA-256 核对产物。
+- **安装包路径**：`apps/desktop/src-tauri/target/release/bundle/nsis/DevDesk_1.0.0_x64-setup.exe`（若设置 `CARGO_TARGET_DIR`，位于该目录的 `release/bundle/nsis/`）。`bundle.targets` 固定为 `nsis`，`installMode` 为 `currentUser`，默认安装到 `%LOCALAPPDATA%\DevDesk`，不需要管理员权限。安装器未签名，SmartScreen 可能提示未知发布者；用 `pnpm desktop:verify:bundle` 输出的 SHA-256 核对产物。
 - **安装／启动**：运行安装器按向导安装（静默安装加 `/S` 并等待结束）；从开始菜单 **DevDesk** 或 `%LOCALAPPDATA%\DevDesk\DevDesk.exe` 启动。默认进入 Settings，应显示 `READY` 与真实数据库路径；写入持久化探针，完全退出后重开仍在。
 - **数据位置**：`%APPDATA%\com.devdesk.desktop\data\devdesk.db`（`-wal` / `-shm` 同目录）。安装／升级／卸载不改变此路径，也不写工作目录。日志在 `%LOCALAPPDATA%\com.devdesk.desktop\logs\devdesk.log`。
 - **升级／重装／卸载**：同版本重装与普通升级覆盖程序文件并保留用户数据；`allowDowngrades=false` 拒绝旧版覆盖新版。Tauri 2 NSIS 卸载器移除程序与快捷方式；卸载确认页有一个**默认未勾选**的“删除应用程序数据”复选框（静默卸载对应显式 `/DELETEAPPDATA` 参数），**不要勾选／不要传该参数**。默认卸载／重装流程不删除用户数据目录；不实现自动保留期或物理清除。
