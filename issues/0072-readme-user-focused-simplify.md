@@ -20,7 +20,7 @@ started_at: 2026-12-26T02:46:59.004Z
 ## Acceptance criteria
 
 - [x] 用户打开 README 能立即理解 DevDesk 是什么：Hero 仅保留产品名、定位“你的本地开发工作台”、简短介绍、Windows 10/11、本地优先/数据自主标签以及“下载最新版”“查看界面”“开始使用”入口，不堆徽章或技术栈。
-- [ ] Download 是醒目的主要操作区：入口指向 https://github.com/Jacksonhua/devDesk/releases/latest，不伪造安装包名、版本号或文件大小；当前未有正式安装包时明确说明暂未发布，并为版本、发布时间、Windows x64 安装包、大小、SHA256、历史版本/更新日志预留清晰结构。
+- [x] Download 是醒目的主要操作区：入口指向 https://github.com/Jacksonhua/devDesk/releases/latest，不伪造安装包名、版本号或文件大小；当前未有正式安装包时明确说明暂未发布，并为版本、发布时间、Windows x64 安装包、大小、SHA256、历史版本/更新日志预留清晰结构。
 - [ ] Features 只呈现四个核心能力且内容与需求一致：Projects 项目管理、Tasks 任务看板、Agents AI Coding 会话（仅元数据、不读取正文）、GitHub 仓库动态（仅明确选择的授权仓库），每项 1–3 条简洁说明。
 - [ ] Preview 只保留 Overview、Projects、Tasks 三张现有真实截图，复用现有图片不重新生成，宽度统一、说明简短，其他页面不在 README 展示。
 - [ ] Trust 简洁准确说明本地 SQLite、无需云账号、无云同步/遥测/分析、Git 与 GitHub 只读、AI 仅会话元数据、不修改源码/Git 分支/远程；不展示数据库路径、日志路径或备份实现细节。
