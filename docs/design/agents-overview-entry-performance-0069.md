@@ -63,4 +63,27 @@
 
 ## 4. 测试与验证
 
-（待任务完成后补充实测结果与命令计数。）
+### 自动检查（2026-12-26，任务 worktree）
+
+- `pnpm --dir apps/desktop exec vitest run src/autoRefresh.test.tsx src/startupRefresh.test.tsx --maxWorkers=2`：2 文件／25 项通过。
+- `pnpm --dir apps/desktop exec vitest run --maxWorkers=2 --testTimeout=20000`：44 文件通过、1 个性能探针文件按条件跳过；571 项通过、1 项跳过。
+- `pnpm --dir apps/desktop build`：`tsc --noEmit` 与 Vite 生产构建通过（仅既有 >500 kB chunk 提示）。
+- `cargo test --lib agents::tests`：19 passed（82 filtered）；`cargo test --lib external_open::tests`：10 passed；`cargo test --test agent_projects`：6 passed。
+- `cargo fmt --all -- --check` 通过；`cargo clippy --all-targets -- -D warnings` 通过。
+- 构建 target：`F:\AI_space\devdesk-targets\0069`（本任务独立 target，未复用其它 worktree 的可变目录）。
+
+### 真实数据计时探针（复制自本机数据库，不写回）
+
+数据库快照：`%TEMP%\devdesk-0069-db-snapshot`（187 session，4 provider），与实时业务库隔离；探针是临时 example，测完已删除。
+
+**`list_agents`**（同一构建分别临时停用／启用预取；停用即恢复原串行路径）：
+
+| 轮次 | 停用预取（原串行） | 启用预取（本次修复） |
+|---|---:|---:|
+| 第 1 轮 | 1453 ms | 441 ms |
+| 第 2 轮 | 1441 ms | 550 ms |
+| 第 3 轮 | 1436 ms | 547 ms |
+
+**`agent_open_readiness`**（Codex 缓存启用）：首次冷缓存 924 ms（仍需一次 PowerShell），随后两轮 17 ms。停用预取的对照运行里同一缓存表现为 841 ms → 16 ms → 15 ms，说明重复调用命中缓存，不再反复支付 PowerShell。修复前每次调用都会重新执行 Appx 查询（探针实测单次 0.91 s／0.81 s），因此原先每个进入页面都会反复付费。
+
+对照：本机逐条 `git rev-parse --git-common-dir` 22 个不同 cwd 合计约 1.06 s（单条 44–57 ms）。`list_agents` 每轮约 1.45 s 的串行 git 探测在修复后约 0.44–0.55 s（有界并发预取）；再加上 0069 去掉了页面进入复用命中后的第二次整轮读取，页面进入不再出现原来的数秒等待。
