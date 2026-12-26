@@ -10,6 +10,7 @@
     "board": "node tools/task-board/server.mjs",
     "board:build": "node tools/task-board/cli.mjs build",
     "test:board": "node --test tools/task-board/test/*.test.mjs",
+    "test:release": "node --test tools/release/test/*.test.mjs",
     "desktop:dev": "pnpm --dir apps/desktop tauri dev",
     "desktop:build": "pnpm --dir apps/desktop tauri build",
     "desktop:build:exe": "pnpm --dir apps/desktop tauri build --no-bundle",

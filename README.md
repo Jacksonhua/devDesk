@@ -6,6 +6,8 @@ DevDesk 是一个面向 Windows 的本地优先个人开发工作台。它把本
 
 **V1（1.0）** · Windows 10/11 · 本地 SQLite · 外部只读
 
+[**从 Latest Release 下载 Windows 安装包**](https://github.com/Jacksonhua/devDesk/releases/latest) · 附 `SHA256SUMS.txt`
+
 ![DevDesk Projects 页面：项目卡片显示本地 Git 状态与 GitHub 仓库关联](docs/assets/readme/projects-graphite.png)
 
 DevDesk 不替代 IDE、终端、Git 客户端或 AI Coding Agent，也不替你做决定。它只收集和整理这些工具已经留下的证据。
@@ -48,8 +50,7 @@ DevDesk 观察外部系统，但不会接管它们：
 
 ## 安装与运行
 
-> [!IMPORTANT]
-> **V1（1.0）还在发布收尾中，v1.0.0 的 GitHub Release 与 Windows 安装包尚未发布。** 目前请从源码运行或构建；正式 Release 发布后，再在此补充安装包下载和 SHA-256。
+从 [Latest Release](https://github.com/Jacksonhua/devDesk/releases/latest) 下载最新的 Windows x64 安装包（NSIS）与 `SHA256SUMS.txt`。下载后可用 `Get-FileHash <安装包> -Algorithm SHA256` 与校验文件对照。若尚未发布任何 Release，也可以直接按下面的源码步骤运行或构建。
 
 ### 从源码运行
 
@@ -77,6 +78,7 @@ pnpm desktop:verify:bundle
 - [产品需求文档](DevDesk_Documentation/product/PRD.md)
 - [系统架构](DevDesk_Documentation/architecture/ARCHITECTURE.md) 与 [数据模型](DevDesk_Documentation/architecture/DATA_MODEL.md)
 - [术语表](GLOSSARY.md)
+- [发布流程](docs/workflows/release.md)：版本号、tag、自动构建、Release 资产与失败重试。
 - [内部文档索引](docs/README.md)：设计迭代、决策记录与开发工作流（面向开发与维护者）。
 
 ---
