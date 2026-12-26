@@ -463,6 +463,23 @@ describe('auto refresh scope and source refresh', () => {
     expect(dueGithubIssues.syncGithubRepos).not.toHaveBeenCalled();
     expect(dueGithubIssues.syncGithubPullRequests).not.toHaveBeenCalled();
   });
+
+  it('reports whether a run actually attempted a fetch', async () => {
+    const now = Date.now();
+    const fresh = makeSource({ freshness: 'FRESH', lastSuccessAt: now - 10 * 60_000 });
+    await expect(refreshDataForScope(makeApi([fresh]), 'agents', 'page-entry')).resolves.toBe(
+      false,
+    );
+    await expect(refreshDataForScope(makeApi([fresh]), 'agents', 'background')).resolves.toBe(
+      true,
+    );
+
+    const failedAttempt = makeApi([makeSource({ lastSuccessAt: now - 20 * 60_000 })]);
+    (failedAttempt.refreshSource as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
+      new Error('codex failed'),
+    );
+    await expect(refreshDataForScope(failedAttempt, 'agents', 'page-entry')).resolves.toBe(true);
+  });
 });
 
 describe('AutoRefreshProvider', () => {
@@ -482,7 +499,9 @@ describe('AutoRefreshProvider', () => {
       </MemoryRouter>,
     );
 
-    expect((await screen.findByTestId('auto-refresh-probe')).textContent).toBe('1:0');
+    // Reusing the existing data fetches nothing, so it must not publish a revision
+    // (which would immediately trigger a second, silent page read).
+    expect((await screen.findByTestId('auto-refresh-probe')).textContent).toBe('0:0');
     expect(api.refreshSource).not.toHaveBeenCalled();
   });
 
@@ -503,7 +522,7 @@ describe('AutoRefreshProvider', () => {
       </MemoryRouter>,
     );
 
-    expect((await screen.findByTestId('auto-refresh-probe')).textContent).toBe('1:0');
+    expect((await screen.findByTestId('auto-refresh-probe')).textContent).toBe('0:0');
     expect(api.refreshSource).not.toHaveBeenCalled();
 
     const timer = intervalSpy.mock.calls.find((call) => call[1] === AUTO_REFRESH_INTERVAL_MS)?.[0];
@@ -512,6 +531,7 @@ describe('AutoRefreshProvider', () => {
       (timer as () => void)();
     });
     await waitFor(() => expect(api.refreshSource).toHaveBeenCalledWith('agent_codex'));
+    await waitFor(() => expect(screen.getByTestId('auto-refresh-probe').textContent).toBe('1:1'));
   });
 
   it('holds the first page behind its startup refresh, then still refreshes on the interval', async () => {
@@ -569,8 +589,8 @@ describe('AutoRefreshProvider', () => {
     await act(async () => {
       pending.resolve(undefined);
     });
-    // The redirect's no-op route entry also published a revision; the page mounts at 2.
-    expect((await screen.findByTestId('auto-refresh-probe')).textContent).toBe('2:0');
+    // A no-op route entry does not publish a revision; only the real refresh does.
+    expect((await screen.findByTestId('auto-refresh-probe')).textContent).toBe('1:0');
   });
 
   it('does not hold a no-refresh route, then holds the first refreshable route it enters', async () => {
@@ -599,7 +619,7 @@ describe('AutoRefreshProvider', () => {
     await act(async () => {
       pending.resolve(undefined);
     });
-    expect((await screen.findByTestId('auto-refresh-probe')).textContent).toBe('2:0');
+    expect((await screen.findByTestId('auto-refresh-probe')).textContent).toBe('1:0');
   });
 
   it('keeps later route entries immediate and silent once the startup refresh settled', async () => {

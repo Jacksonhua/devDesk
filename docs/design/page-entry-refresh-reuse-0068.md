@@ -75,3 +75,7 @@
 - `pnpm --dir apps/desktop build`：`tsc --noEmit` 与 Vite 生产构建通过（仅既有 >500 kB chunk 提示）。
 - 前端全量 `pnpm --dir apps/desktop exec vitest run --maxWorkers=2 --testTimeout=20000`：42 文件通过、1 个性能探针文件按条件跳过；551 项通过、1 项跳过。
 - 无 Rust 代码改动；未跑 Rust 全量。未做真实窗口走查（本任务无 UI 视觉/交互变更；行为由上述组件测试覆盖）。
+
+## 6. 后续修正（0069）
+
+0068 之后用户反馈每次进入 Agents／Overview 仍等待数秒。追查确认：复用命中时 `refreshDataForScope` 没发起获取，Provider 仍发布了 revision，页面首次读取被立即发起的静默重读作废（并让 Overview 的 `refreshing` 卡住）；另有 `listAgents` 中逐个 spawn git 与 `getAgentOpenReadiness` 每次都跑 PowerShell Appx 查询的开销。修复见 [Agents／Overview 页面进入性能修复（0069）](agents-overview-entry-performance-0069.md)：仅在真正发起获取时发布 revision；Overview 由最新提交的加载清除刷新态；Git common dir 探测有界并发；Codex 可执行文件发现结果缓存。15 分钟复用窗口规则本身不变。

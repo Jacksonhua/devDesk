@@ -10,7 +10,8 @@ use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::time::Duration;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use sqlx::sqlite::SqliteConnectOptions;
@@ -19,8 +20,9 @@ use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
 
 use crate::agent_projects::{
-    active_roots, canonical_working_directory, reconcile_auto_associations,
-    resolve_session_association, AgentProjectAssociation, AgentProjectCandidate, AgentProjectRef,
+    active_roots, canonical_working_directory, prefetch_git_common_keys,
+    reconcile_auto_associations, resolve_session_association, AgentProjectAssociation,
+    AgentProjectCandidate, AgentProjectRef,
 };
 use crate::agent_repository::{
     apply_scan_in, AgentRepository, AgentSessionInput, AgentSessionStatus, AgentStatusObservation,
@@ -864,7 +866,86 @@ fn highest_codex_package(candidates: Vec<(Vec<u64>, PathBuf)>) -> Option<PathBuf
 /// Locate the Codex executable from the highest installed Windows package.
 /// Opening does not evaluate the CLI text version: a newer package is still the
 /// right binary to hand off to. The metadata parser keeps its own version gate.
+/// Resolving the bundled Codex executable runs a PowerShell Appx query when the
+/// WindowsApps directory is not readable (the normal unelevated case). That lookup
+/// is used by every Codex refresh and by the Agents page's open-readiness read, so
+/// cache its answer instead of paying for that process spawn on every read.
+///
+/// The answer (including `None`) is reused for 15 minutes. After that the previous
+/// value is returned immediately and one background thread re-runs the original
+/// discovery; the next call sees the refreshed value. A newly installed or upgraded
+/// Codex is therefore discovered shortly after the TTL without blocking a page entry
+/// or a Codex refresh on the PowerShell query.
+struct BundledCodexCache {
+    value: Option<PathBuf>,
+    checked_at: Option<Instant>,
+    refreshing: bool,
+}
+
+impl BundledCodexCache {
+    const fn new() -> Self {
+        Self {
+            value: None,
+            checked_at: None,
+            refreshing: false,
+        }
+    }
+}
+
+static BUNDLED_CODEX_EXECUTABLE: Mutex<BundledCodexCache> = Mutex::new(BundledCodexCache::new());
+const BUNDLED_CODEX_CACHE_TTL: Duration = Duration::from_secs(15 * 60);
+
 fn find_bundled_codex_executable() -> Option<PathBuf> {
+    enum Action {
+        FirstProbe,
+        RefreshInBackground,
+        Reuse,
+    }
+    let (action, cached) = {
+        let Ok(mut cache) = BUNDLED_CODEX_EXECUTABLE.lock() else {
+            return locate_bundled_codex_executable();
+        };
+        match cache.checked_at {
+            None => (Action::FirstProbe, None),
+            Some(checked_at) if checked_at.elapsed() < BUNDLED_CODEX_CACHE_TTL => {
+                (Action::Reuse, cache.value.clone())
+            }
+            Some(_) => {
+                let value = cache.value.clone();
+                if cache.refreshing {
+                    (Action::Reuse, value)
+                } else {
+                    cache.refreshing = true;
+                    (Action::RefreshInBackground, value)
+                }
+            }
+        }
+    };
+    match action {
+        Action::Reuse => cached,
+        Action::FirstProbe => {
+            let resolved = locate_bundled_codex_executable();
+            if let Ok(mut cache) = BUNDLED_CODEX_EXECUTABLE.lock() {
+                cache.value = resolved.clone();
+                cache.checked_at = Some(Instant::now());
+            }
+            resolved
+        }
+        Action::RefreshInBackground => {
+            std::thread::spawn(|| {
+                let resolved = locate_bundled_codex_executable();
+                if let Ok(mut cache) = BUNDLED_CODEX_EXECUTABLE.lock() {
+                    cache.value = resolved;
+                    cache.checked_at = Some(Instant::now());
+                    cache.refreshing = false;
+                }
+            });
+            cached
+        }
+    }
+}
+
+fn locate_bundled_codex_executable() -> Option<PathBuf> {
     #[cfg(windows)]
     {
         fn codex_executable_in(install: &Path) -> Option<PathBuf> {
@@ -989,11 +1070,23 @@ pub async fn list_agents(
         .list_projects()
         .await?;
     let roots = active_roots(&projects);
+    let mut provider_rows = Vec::with_capacity(providers.len());
+    for provider in &providers {
+        provider_rows.push(repository.list_sessions(&provider.id).await?);
+    }
     let mut root_common_cache = HashMap::new();
     let mut cwd_common_cache = HashMap::new();
+    prefetch_git_common_keys(
+        provider_rows.iter().flatten(),
+        &projects,
+        &roots,
+        &mut root_common_cache,
+        &mut cwd_common_cache,
+    )
+    .await;
     let source_repository = SourceRepository::new(database.pool());
     let mut views = Vec::with_capacity(providers.len());
-    for provider in providers {
+    for (provider, rows) in providers.into_iter().zip(provider_rows) {
         let Some(source_row) = source_repository
             .find_agent_source_by_provider_key(&provider.provider_key)
             .await?
@@ -1001,7 +1094,6 @@ pub async fn list_agents(
             continue;
         };
         let source = sources::get_source(database, &source_row.id, now).await?;
-        let rows = repository.list_sessions(&provider.id).await?;
         let mut sessions = Vec::with_capacity(rows.len());
         for row in rows {
             let project = row.project_id.as_ref().and_then(|project_id| {
