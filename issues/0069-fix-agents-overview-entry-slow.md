@@ -4,8 +4,9 @@ title: "修复 Agents／Overview 页面进入仍等待数秒：重复静默加�
 milestone: M4
 type: AFK
 label: ready-for-agent
-status: open
+status: in_progress
 blocked_by: []
+started_at: 2026-12-26T01:09:38.043Z
 ---
 
 # 0069 — 修复 Agents／Overview 页面进入仍等待数秒：重复静默加载、Overview 刷新态卡住、listAgents 慢探针
